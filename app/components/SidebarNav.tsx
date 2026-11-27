@@ -14,7 +14,13 @@ export const GROUPS: { title: string; items: Item[] }[] = [
       { label: "Prompt research", href: (d) => (d ? `/prompts?domain=${d}` : "/prompts"), match: "/prompts", always: true },
     ],
   },
-  { title: "Keyword Research", items: [{ label: "Keyword overview", href: (d) => (d ? `/keywords?domain=${d}` : "/keywords"), match: "/keywords", always: true }] },
+  {
+    title: "SEO Research",
+    items: [
+      { label: "Domain overview", href: (d) => (d ? `/domain?domain=${d}` : "/domain"), match: "/domain", always: true },
+      { label: "Keyword overview", href: (d) => (d ? `/keywords?domain=${d}` : "/keywords"), match: "/keywords", always: true },
+    ],
+  },
   { title: "Brand Performance", items: [{ label: "Brand performance" }, { label: "Perception" }, { label: "Narrative drivers" }, { label: "Questions" }] },
   {
     // AI agents that analyse a domain and do the work; more agents get added here.

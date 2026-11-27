@@ -21,6 +21,7 @@ import { connectListing, disconnect, draftReply, fetchStep, findListings, startF
 import { chooseLocation, disconnectGoogleBusiness, listLocations, postReply, type GbpLocation } from "@/lib/google-business";
 import { isCountry } from "@/lib/countries";
 import { buildReport } from "@/lib/keyword-research";
+import { buildDomainReport, type DomainReport } from "@/lib/domain-overview";
 import { buildPromptReport, getPromptReport, isMatch, isPlatformFilter } from "@/lib/prompt-research";
 import { addPrompts as ptAddPrompts, checkDetail, createCampaign, deleteCampaign, removePrompt as ptRemovePrompt, runStep, startRun, suggestPrompts, updateCampaign, type CampaignInput } from "@/lib/prompt-tracking";
 import { buildExplanation, loadExplanation } from "@/lib/change-explainer";
@@ -482,6 +483,20 @@ export async function researchKeyword(keyword: string, country: string, device: 
     if (!isCountry(country)) return { error: "Pick a country." };
     await buildReport(keyword, country, device === "mobile" ? "mobile" : "desktop");
     return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---- Domain overview ----
+export async function researchDomain(domain: string, country: string): Promise<Fail | { ok: true; report: DomainReport; saved: boolean }> {
+  try {
+    await signedIn("researchDomain", { domain, country });
+    const d = cleanDomain(domain);
+    if (!d) return { error: "Enter a domain, like example.com" };
+    if (!isCountry(country)) return { error: "Pick a country." };
+    const { report, saved } = await buildDomainReport(d, country);
+    return { ok: true, report, saved };
   } catch (err) {
     return fail(err);
   }

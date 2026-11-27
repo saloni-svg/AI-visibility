@@ -4,7 +4,7 @@
 export const SERIES = ["var(--you)", "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
 
 // Progress ring: value out of total, the share in the middle.
-export function Ring({ value, total, label, color = "var(--you)", size = 112 }: { value: number; total: number; label: string; color?: string; size?: number }) {
+export function Ring({ value, total, label, color = "var(--you)", size = 112, center, sub }: { value: number; total: number; label: string; color?: string; size?: number; center?: string; sub?: string }) {
   const r = 42;
   const c = 2 * Math.PI * r;
   const share = total ? value / total : 0;
@@ -16,10 +16,10 @@ export function Ring({ value, total, label, color = "var(--you)", size = 112 }: 
           <circle cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round"
             strokeDasharray={`${c * share} ${c}`} transform="rotate(-90 50 50)" />
         )}
-        <text x="50" y="49" textAnchor="middle" className="mc-ring-big">{Math.round(share * 100)}%</text>
-        <text x="50" y="64" textAnchor="middle" className="mc-ring-sub">{value} of {total}</text>
+        <text x="50" y="49" textAnchor="middle" className="mc-ring-big">{center ?? `${Math.round(share * 100)}%`}</text>
+        <text x="50" y="64" textAnchor="middle" className="mc-ring-sub">{sub ?? `${value} of ${total}`}</text>
       </svg>
-      <span className="mc-ring-label">{label}</span>
+      {label && <span className="mc-ring-label">{label}</span>}
     </div>
   );
 }
