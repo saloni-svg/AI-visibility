@@ -2,6 +2,7 @@ import { COUNTRIES, CURRENCIES, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { config, requireEnv } from "./env";
 import { postJson } from "./http";
+import { cleanResultUrl, resolveSerpUrls } from "./serp-links";
 import { keywordMetrics, metricsSource, plannerKey, type PlannerMetrics } from "./keyword-planner";
 import { db } from "./supabase";
 
@@ -45,6 +46,8 @@ export async function getReport(keyword: string, country: CountryCode, device: "
   const kw = keyword.trim().toLowerCase().replace(/\s+/g, " ");
   if (!refresh) {
     const { data } = await db().from("keyword_research").select("data, created_at").eq("keyword", kw).eq("country", country).eq("device", device).maybeSingle();
+    // Saved with Google's google.com/goto redirect links instead of real addresses: build it again.
+    if (data && ((data.data as KeywordReport).serp?.rows ?? []).some((r) => /\/\/(www\.)?google\.[a-z.]+\/(goto|url)\?/.test(r.url))) return null;
     if (data && Date.now() - new Date(data.created_at).getTime() < MAX_AGE) return data.data as KeywordReport;
     if (data) return data.data as KeywordReport; // show old data; the page offers "Update metrics"
   }
@@ -60,7 +63,9 @@ export async function buildReport(keyword: string, country: CountryCode, device:
 
   const [google, serp, rate] = await Promise.all([
     googleData(kw, loc),
-    safe("SERP", dataForSeo("serp/google/organic/live/advanced", [{ keyword: kw, ...loc, device, depth: 100 }], 60_000).then((r) => r.tasks[0].result?.[0] ?? null), null),
+    // resolve_goto_urls: DataForSEO turns Google's google.com/goto redirect links into the real page
+    // addresses (slower: 1-2 minutes instead of ~20 s, same price).
+    safe("SERP", dataForSeo("serp/google/organic/live/advanced", [{ keyword: kw, ...loc, device, depth: 100, resolve_goto_urls: true }], 170_000).then((r) => r.tasks[0].result?.[0] ?? null), null),
     usdRate(COUNTRIES[country].currency),
   ]);
   // Search volume, average CPC and monthly trend only from Google Keyword Planner (our Google Ads
@@ -121,6 +126,10 @@ export async function buildReport(keyword: string, country: CountryCode, device:
   // ---- SERP ----
   const items: any[] = serp?.items ?? [];
   const organic = items.filter((i) => i.type === "organic").slice(0, 100);
+  // Any redirect links DataForSEO couldn't resolve: the free converter (up to 40 s), otherwise
+  // the address from the result's breadcrumb. Done before looking up traffic and backlinks.
+  await resolveSerpUrls(organic, { limitMs: 40_000 });
+  for (const i of organic) if (typeof i.url === "string") i.url = cleanResultUrl(i.url);
   const urls = organic.map((i) => String(i.url));
   const [traffic, backlinks] = await Promise.all([
     urls.length

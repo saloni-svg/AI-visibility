@@ -8,7 +8,7 @@ import { domainExtras, getDomainReport, isStale, recentDomains } from "@/lib/dom
 import DomainOverview from "../../components/DomainOverview";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export default async function DomainPage({ searchParams }: { searchParams: Promise<{ domain?: string; country?: string }> }) {
   if (!(await currentUser())) redirect("/login");

@@ -1,6 +1,7 @@
 import { requireEnv } from "./env";
 import { postJson } from "./http";
 import { COUNTRIES, type CountryCode } from "./countries";
+import { fixSerpLinks } from "./serp-links";
 
 // DataForSEO uses HTTP Basic auth with your API login and password
 // (dashboard > API Access), not your website password.
@@ -29,7 +30,8 @@ export async function dataForSeo(path: string, tasks: unknown[], timeoutMs = 60_
       continue;
     }
     if (!task || task.status_code >= 40000) throw new Error(`DataForSEO: ${task?.status_message ?? raw?.status_message ?? "no result"}`);
-    return raw;
+    // Google results: real website and address instead of Google's google.com/goto redirect links.
+    return path.startsWith("serp/google/") ? fixSerpLinks(raw) : raw;
   }
 }
 

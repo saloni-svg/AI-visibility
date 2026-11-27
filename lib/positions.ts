@@ -1,3 +1,4 @@
+import { resolveSerpUrls } from "./serp-links";
 import { clearCache } from "./cache";
 import { COUNTRIES, countryFlag, countryName, isCountry } from "./countries";
 import { fetchAll, formatRun, matchesDomain } from "./data";
@@ -322,6 +323,7 @@ async function checkKeyword(
     const anyHit = items.find((i) => isMine(i) || (Array.isArray(i.items) && i.items.some(isMine)));
     row.any_position = anyHit?.rank_absolute ?? null;
     row.any_type = anyHit ? String(anyHit.type) : null;
+    if (mine?.goto_url) await resolveSerpUrls([mine], { limitMs: 20_000 });
     row.url = mine?.url ?? null;
     row.serp_features = [...new Set(items.map((i) => String(i.type)).filter((t) => t !== "organic"))];
     row.ai_overview_present = !!aio;
