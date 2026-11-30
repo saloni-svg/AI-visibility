@@ -6,7 +6,30 @@ import { NextResponse, type NextRequest } from "next/server";
 // /share/ = read-only report links (checked by their signature in app/share/[token]).
 const PUBLIC_PATHS = ["/login", "/signup", "/auth/", "/share/"];
 
+// Claude connector: Claude connects to the site's own address (https://portal.digitalryze.com).
+// Its requests to "/" are JSON-RPC POSTs (pages' own form actions carry a Next-Action header and
+// are left alone), and it reads the standard sign-in details under /.well-known/. These go to the
+// connector's routes; browsers keep getting the normal pages.
+function claudeConnector(request: NextRequest): NextResponse | null {
+  const path = request.nextUrl.pathname;
+  const to = (target: string) => NextResponse.rewrite(new URL(target, request.url));
+  if (path === "/") {
+    const h = request.headers;
+    const json = (h.get("content-type") ?? "").includes("application/json");
+    if (request.method === "POST" && json && !h.has("next-action")) return to("/api/mcp");
+    if (request.method === "DELETE" && h.has("mcp-session-id")) return to("/api/mcp");
+    return null;
+  }
+  if (path === "/.well-known/oauth-protected-resource" || path.startsWith("/.well-known/oauth-protected-resource/")) return to("/api/oauth/resource");
+  if (path === "/.well-known/oauth-authorization-server" || path.startsWith("/.well-known/oauth-authorization-server/") || path === "/.well-known/openid-configuration") return to("/api/oauth/metadata");
+  if (path === "/api/mcp" || path.startsWith("/api/oauth/")) return NextResponse.next(); // checked by their own tokens
+  return null;
+}
+
 export async function proxy(request: NextRequest) {
+  const connector = claudeConnector(request);
+  if (connector) return connector;
+
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
