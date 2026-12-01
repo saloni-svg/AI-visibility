@@ -1,9 +1,9 @@
-import { COUNTRIES, CURRENCIES, type CountryCode } from "./countries";
+import { COUNTRIES, CURRENCIES, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { config, requireEnv } from "./env";
 import { postJson } from "./http";
 import { cleanResultUrl, resolveSerpUrls } from "./serp-links";
-import { keywordMetrics, metricsSource, plannerKey, type PlannerMetrics } from "./keyword-planner";
+import { keywordIdeas, keywordMetrics, metricsSource, plannerKey, type PlannerMetrics } from "./keyword-planner";
 import { db } from "./supabase";
 
 // Keyword Overview: everything about one keyword in one country. Search volume, CPC and trend from
@@ -132,7 +132,7 @@ export async function buildReport(keyword: string, country: CountryCode, device:
   for (const i of organic) if (typeof i.url === "string") i.url = cleanResultUrl(i.url);
   const urls = organic.map((i) => String(i.url));
   const [traffic, backlinks] = await Promise.all([
-    urls.length
+    urls.length && labsCovers(loc.location_code) // Labs has no traffic estimates for some countries (e.g. Kuwait)
       ? safe("Search traffic", dataForSeo("dataforseo_labs/google/bulk_traffic_estimation/live", [{ targets: urls, ...loc, item_types: ["organic"] }], 60_000)
         .then((r) => new Map<string, { etv: number; count: number }>(((r.tasks[0].result?.[0]?.items ?? []) as any[]).map((t) => [t.target, { etv: t.metrics?.organic?.etv ?? 0, count: t.metrics?.organic?.count ?? 0 }]))),
         new Map<string, { etv: number; count: number }>())
@@ -227,6 +227,14 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
     dataForSeo("dataforseo_labs/google/bulk_keyword_difficulty/live", [{ keywords: [kw], ...loc }], 45_000)
       .then((r) => r.tasks[0].result?.[0]?.items?.[0]?.keyword_difficulty ?? null).catch(() => null),
   ]);
+  // DataForSEO Labs doesn't cover this country (e.g. Kuwait): ideas and questions from Google
+  // Keyword Planner's own idea list instead.
+  if (!labsCovers(loc.location_code)) {
+    const planner = await keywordIdeas(kw, loc.location_code).catch(() => []);
+    const ideas: Idea[] = planner.map((i) => ({ keyword: i.keyword, volume: null, kd: null, cpc: null, intent: null }));
+    const questions = ideas.filter((i) => new RegExp(`^(${QUESTION_WORDS}) `).test(i.keyword));
+    return { split, ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: (intent?.keyword_intent?.label ?? null) as string | null, kd: null as number | null };
+  }
   // Volume and CPC are filled in from Google Keyword Planner afterwards, never from DataForSEO.
   const toIdeas = (sets: any[]): Idea[] => sets.flatMap((r) => (r?.items ?? []) as any[]).map((i) => ({
     keyword: i.keyword, volume: null, kd: i.keyword_properties?.keyword_difficulty ?? null,

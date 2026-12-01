@@ -1,4 +1,4 @@
-import { COUNTRIES, type CountryCode } from "./countries";
+import { COUNTRIES, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { keywordMetrics, metricsSource, plannerKey } from "./keyword-planner";
 import { findBrand } from "./brands";
@@ -41,6 +41,9 @@ export type DomainReport = {
   } | null;
   volumeSource: "google_ads" | null;
   problems: string[];
+  // Set when DataForSEO Labs doesn't cover the country (e.g. Kuwait): only backlinks and
+  // traffic by country are available.
+  notice?: string;
 };
 
 // Live extras from RyzeIQ's own data (not saved with the report).
@@ -86,7 +89,11 @@ export async function buildDomainReport(input: string, country: CountryCode): Pr
   const problems: string[] = [];
   const safe = <T,>(label: string, p: Promise<T>, fallback: T) => p.catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return fallback; });
   const result = (r: any) => r?.tasks?.[0]?.result?.[0] ?? null;
-  const labs = (path: string, task: object) => dataForSeo(`dataforseo_labs/google/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
+  // Labs lookups for one country are skipped where Labs has no data for it (they'd only fail).
+  const covered = labsCovers(loc.location_code);
+  const labs = (path: string, task: object) => ("location_code" in task && !covered)
+    ? Promise.resolve(null)
+    : dataForSeo(`dataforseo_labs/google/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
   const links = (path: string, task: object) => dataForSeo(`backlinks/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
 
   const yearAgo = new Date(Date.now() - 365 * 86_400_000);
@@ -182,6 +189,8 @@ export async function buildDomainReport(input: string, country: CountryCode): Pr
     } : null,
     volumeSource: planner ? "google_ads" : null,
     problems,
+    notice: covered ? undefined
+      : `DataForSEO's traffic and keyword database doesn't cover ${COUNTRIES[country].name} yet, so organic traffic, keywords, competitors, top pages and ads can't be shown for it. Authority, backlinks and traffic in other countries are below.`,
   };
 
   const { error } = await db().from("domain_overview").upsert({ domain, country, data: report, created_at: report.createdAt }, { onConflict: "domain,country" });

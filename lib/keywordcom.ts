@@ -8,7 +8,7 @@ export const hasKeywordCom = () => !!process.env.KEYWORDCOM_API_TOKEN;
 // Google region per country, as Keyword.com names them.
 export const KC_REGIONS: Record<string, string> = {
   US: "google.com", GB: "google.co.uk", IN: "google.co.in", AU: "google.com.au", CA: "google.ca",
-  AE: "google.ae", SG: "google.com.sg", DE: "google.de", FR: "google.fr",
+  AE: "google.ae", SG: "google.com.sg", DE: "google.de", FR: "google.fr", KW: "google.com.kw",
 };
 
 // Rate limits are per token: 60 requests/minute (30 for competitor history). Calls are

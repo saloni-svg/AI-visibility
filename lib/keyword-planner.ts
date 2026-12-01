@@ -169,6 +169,25 @@ export async function keywordMetrics(keywords: string[], locationCode: number | 
   return out;
 }
 
+// Keyword ideas for a seed keyword straight from Google Keyword Planner (used where DataForSEO
+// Labs has no data, e.g. Kuwait), with their volume and CPC.
+export async function keywordIdeas(seed: string, locationCode: number, limit = 1000): Promise<{ keyword: string; volume: number; cpc: number | null }[]> {
+  if (!(await metricsSource())) throw new Error("Connect Google Ads (Keyword Planner) to get keyword ideas.");
+  const { perUsd } = await toUsdRate();
+  const r = await ads(":generateKeywordIdeas", {
+    language: "languageConstants/1000",
+    geoTargetConstants: [`geoTargetConstants/${locationCode}`],
+    keywordPlanNetwork: "GOOGLE_SEARCH",
+    keywordSeed: { keywords: [seed] },
+    pageSize: limit,
+  });
+  return ((r?.results ?? []) as any[]).map((x) => ({
+    keyword: norm(String(x.text ?? "")),
+    volume: Number(x.keywordIdeaMetrics?.avgMonthlySearches ?? 0),
+    cpc: x.keywordIdeaMetrics?.averageCpcMicros == null ? null : Math.round((Number(x.keywordIdeaMetrics.averageCpcMicros) / 1e6 / perUsd) * 100) / 100,
+  })).filter((x) => x.keyword);
+}
+
 const monthKey = (year: unknown, month: number) => `${year}-${String(month).padStart(2, "0")}`;
 
 // Our own Google Ads API access (KeywordPlanIdeaService). Prices come in the account's currency.

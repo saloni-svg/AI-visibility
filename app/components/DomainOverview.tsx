@@ -133,6 +133,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
         <span>Estimates from DataForSEO{r.volumeSource ? "; search volume & CPC from Google Keyword Planner" : ""}</span>
         <button type="button" className="btn-secondary btn-small" onClick={onRefresh} disabled={busy}><Icon name="trend" size={14} /> Update data</button>
       </p>
+      {r.notice && <p className="note do-warn">{r.notice}</p>}
       {!saved && <p className="note do-warn">Results aren&apos;t saved yet: run <code>supabase/migrations/0016_domain_overview.sql</code> in the Supabase SQL editor so they load instantly next time.</p>}
 
       {/* ---- Headline numbers ---- */}
@@ -142,10 +143,10 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
           <Ring value={r.authority ?? 0} total={100} label="" size={92} color="var(--you)" center={r.authority == null ? "n/a" : String(r.authority)} sub="of 100" />
           <span className="note">From backlinks, 0–100</span>
         </div>
-        <Kpi label="Organic traffic" value={compact(r.organic.traffic)} sub={`Traffic value ${money(r.organic.trafficCost)} / month`} />
-        <Kpi label="Organic keywords" value={compact(r.organic.keywords)}
-          sub={<><span className="delta delta-up">+{compact(r.organic.moves.new)} new</span> <span className="delta delta-down">−{compact(r.organic.moves.lost)} lost</span></>} />
-        <Kpi label="Paid keywords" value={compact(r.paid.keywords)} sub={`Paid traffic ${compact(r.paid.traffic)} · ${money(r.paid.cost)}`} />
+        <Kpi label="Organic traffic" value={r.notice ? "n/a" : compact(r.organic.traffic)} sub={r.notice ? "Not available in this country" : `Traffic value ${money(r.organic.trafficCost)} / month`} />
+        <Kpi label="Organic keywords" value={r.notice ? "n/a" : compact(r.organic.keywords)}
+          sub={r.notice ? "Not available in this country" : <><span className="delta delta-up">+{compact(r.organic.moves.new)} new</span> <span className="delta delta-down">−{compact(r.organic.moves.lost)} lost</span></>} />
+        <Kpi label="Paid keywords" value={r.notice ? "n/a" : compact(r.paid.keywords)} sub={r.notice ? "Not available in this country" : `Paid traffic ${compact(r.paid.traffic)} · ${money(r.paid.cost)}`} />
         <Kpi label="Backlinks" value={bl ? compact(bl.total) : "n/a"} sub={bl ? `${compact(bl.refDomains)} referring domains` : "Not available"} />
       </section>
 
@@ -175,8 +176,8 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
       )}
 
       {/* ---- Trend and countries ---- */}
-      <section className="do-grid do-grid-wide">
-        <div className="card do-panel">
+      <section className={r.notice ? "do-grid" : "do-grid do-grid-wide"}>
+        {!r.notice && <div className="card do-panel">
           <h2>Organic traffic trend</h2>
           <p className="note">Estimated monthly visits from Google, last 12 months.</p>
           {r.trend.length > 1 ? (
@@ -184,7 +185,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
               series={[{ key: "organic", label: "Organic", color: "var(--you)" }, ...(r.trend.some((t) => t.paid) ? [{ key: "paid", label: "Paid", color: "var(--c3)" }] : [])]}
               points={r.trend.map((t) => ({ label: fmtMonth(t.month), byProvider: { organic: t.traffic, paid: t.paid } }))} />
           ) : <p className="note do-empty">Not enough history for a trend.</p>}
-        </div>
+        </div>}
         <div className="card do-panel">
           <h2>Distribution by country</h2>
           <p className="note">Estimated organic traffic per country.</p>
@@ -194,6 +195,8 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
         </div>
       </section>
 
+      {/* Organic research, competitors, top pages and ads: not available where Labs has no data. */}
+      {!r.notice && (<>
       {/* ---- Organic research ---- */}
       <h2 className="do-section">Organic research</h2>
       <section className="do-grid do-grid-wide">
@@ -327,6 +330,8 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
           <div><b>No Google Ads found</b><p className="note">This site isn&apos;t running search ads in {regionName(r.country)} that DataForSEO has seen.</p></div>
         </section>
       )}
+
+      </>)}
 
       {/* ---- Backlinks ---- */}
       <h2 className="do-section">Backlinks</h2>
