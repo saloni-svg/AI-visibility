@@ -1,0 +1,93 @@
+/* Agency dashboard. Its own file, so browsers always load the latest version. */
+.ag-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.ag-kpi { display: grid; gap: 4px; padding: 16px 18px; text-align: left; font: inherit; color: inherit; cursor: pointer; position: relative; overflow: hidden; }
+.ag-kpi:disabled { cursor: default; }
+.ag-kpi:not(:disabled):hover { box-shadow: var(--raise-hover); }
+.ag-kpi::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--grad); }
+.ag-kpi-bad::before { background: var(--bad); }
+.ag-kpi-good::before { background: var(--good); }
+.ag-kpi-icon { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--select-bg); color: var(--you); margin-bottom: 4px; }
+.ag-kpi-bad .ag-kpi-icon { background: var(--bad-soft); color: var(--bad); }
+.ag-kpi-good .ag-kpi-icon { background: var(--good-soft); color: var(--good); }
+.ag-kpi-label { font-size: 12.5px; font-weight: 650; color: var(--text-secondary); }
+.ag-kpi-value { font: 700 30px/1.1 var(--font-display); color: var(--brand-ink); }
+.ag-kpi-sub { margin: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .ag-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ag-kpis { grid-template-columns: minmax(0, 1fr 1fr); } }
+
+.ag-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.ag-panel { padding: 18px 20px; min-width: 0; }
+.ag-panel h2 { margin: 0 0 2px; font-size: 16px; }
+.ag-panel > .note { margin: 0 0 14px; font-size: 12.5px; }
+@media (max-width: 1000px) { .ag-charts { grid-template-columns: minmax(0, 1fr); } }
+
+.ag-list { padding: 0; overflow: hidden; }
+.ag-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; }
+.ag-list-head h2 { margin: 0; font-size: 17px; }
+.ag-list-head .btn-primary { height: 40px; padding: 0 18px; margin: 0; }
+.ag-filters { display: grid; grid-template-columns: minmax(200px, 1.6fr) repeat(4, minmax(130px, 1fr)); gap: 10px; padding: 0 20px 14px; }
+.ag-filters input, .ag-filters select { height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13.5px; min-width: 0; }
+@media (max-width: 1000px) { .ag-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.ag-pad { padding: 0 20px 16px; }
+.ag-empty { display: grid; justify-items: center; gap: 8px; padding: 36px 20px 40px; text-align: center; }
+.ag-empty h3 { margin: 4px 0 0; }
+.ag-empty .note { margin: 0 0 6px; }
+
+.ag-table-wrap { overflow-x: auto; }
+.ag-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 960px; }
+.ag-table th { position: static !important; text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 9px 14px; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); background: var(--surface-2); white-space: nowrap; }
+.ag-table th:first-child, .ag-table td:first-child { padding-left: 20px; }
+.ag-table td { padding: 12px 14px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+.ag-table tbody tr:last-child td { border-bottom: 0; }
+.ag-name { display: block; font-size: 14px; }
+.ag-sub { display: block; font-size: 12px; margin-top: 2px; }
+.ag-contact { color: var(--text-muted); overflow-wrap: anywhere; }
+.ag-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ag-pill-active { background: var(--good-soft); color: var(--good); }
+.ag-pill-hold { background: rgba(202, 138, 4, 0.12); color: #a16207; }
+.ag-pill-ended { background: var(--surface-2); color: var(--text-muted); }
+.ag-health { height: 32px; padding: 0 28px 0 10px; border-radius: 999px; border: 1px solid transparent; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+.ag-health-static { display: inline-flex; align-items: center; padding: 0 12px; cursor: default; }
+.ag-health-working { background: var(--select-bg); color: var(--you); border-color: rgba(47, 91, 255, 0.25); }
+.ag-health-attention { background: var(--bad-soft); color: var(--bad); border-color: rgba(209, 52, 59, 0.25); }
+.ag-health-happy { background: var(--good-soft); color: var(--good); border-color: rgba(21, 128, 61, 0.25); }
+.ag-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 260px; }
+.ag-chip { padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.ag-team { display: flex; flex-wrap: wrap; gap: 4px; }
+.ag-avatar { width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--grad); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
+.ag-avatar-sm { width: 22px; height: 22px; font-size: 10px; }
+.ag-dates { white-space: nowrap; }
+.ag-dates span { display: block; }
+.ag-left { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+.ag-left.is-soon { color: #a16207; font-weight: 650; }
+.ag-left.is-over { color: var(--bad); font-weight: 650; }
+.ag-actions { text-align: right; }
+
+.ag-modal { position: fixed; inset: 0; z-index: 80; background: rgba(7, 13, 38, 0.45); display: grid; place-items: center; padding: 20px; }
+.ag-form { width: min(760px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; box-shadow: 0 24px 60px rgba(7, 13, 38, 0.35); overflow: hidden; }
+.ag-form-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--grid); }
+.ag-form-head h2 { margin: 0; font-size: 18px; }
+.ag-form-body { padding: 8px 22px 18px; overflow-y: auto; display: grid; gap: 6px; }
+.ag-form fieldset { border: 0; margin: 0; padding: 10px 0 6px; min-width: 0; }
+.ag-form legend { padding: 0; margin-bottom: 10px; font-size: 13px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: 0.05em; }
+.ag-form legend .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.ag-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 14px; }
+@media (max-width: 640px) { .ag-grid { grid-template-columns: minmax(0, 1fr); } }
+.ag-field { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.ag-field input, .ag-field select, .ag-form textarea, .ag-custom input { height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 400; width: 100%; min-width: 0; }
+.ag-form textarea { height: auto; padding: 10px 12px; resize: vertical; }
+.ag-toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+.ag-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; cursor: pointer; user-select: none; background: var(--surface); }
+.ag-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.ag-toggle.is-on { background: var(--select-bg); border-color: var(--select-line); color: var(--brand); font-weight: 650; }
+.ag-toggle:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ag-toggle:has(input:disabled) { cursor: not-allowed; opacity: 0.75; }
+.ag-person { padding: 5px 12px 5px 5px; }
+.ag-custom { display: flex; gap: 8px; margin-top: 10px; max-width: 360px; }
+.ag-form-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--grid); background: var(--surface-2); }
+.ag-form-foot .btn-primary, .ag-form-foot .btn-secondary { height: 40px; padding: 0 18px; margin: 0; }
+.ag-delete { margin-right: auto; border: 0; background: none; color: var(--bad); font: inherit; font-weight: 600; cursor: pointer; padding: 8px 4px; }
+/* Team avatars side by side, slightly overlapping */
+.ag-team { flex-wrap: nowrap; gap: 0; }
+.ag-team .ag-avatar + .ag-avatar { margin-left: -7px; }
+.ag-team .ag-avatar { box-shadow: 0 0 0 2px var(--surface); }

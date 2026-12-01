@@ -1,0 +1,315 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { CLIENT_STATUS, HEALTH, SERVICES, type AgencyClient, type ClientInput, type ClientStatus, type Health, type TeamMember } from "@/lib/agency-shared";
+import { changeClientHealth, removeClient, saveClient } from "../(dashboard)/agency/actions";
+import Icon from "./Icon";
+import { HBars, StackRows } from "./MiniCharts";
+
+const HEALTH_COLOR: Record<Health, string> = { working: "var(--you)", attention: "var(--bad)", happy: "var(--good)" };
+const STATUS_PILL: Record<ClientStatus, string> = { active: "ag-pill-active", on_hold: "ag-pill-hold", ended: "ag-pill-ended" };
+const DAY = 86_400_000;
+const today = () => new Date(new Date().toDateString()).getTime();
+const fmtDate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–");
+const daysLeft = (end: string | null) => (end ? Math.round((new Date(`${end}T00:00:00`).getTime() - today()) / DAY) : null);
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+const EMPTY: ClientInput = {
+  name: "", website: null, contact_name: null, contact_email: null, contact_phone: null, location: null,
+  status: "active", health: "working", services: [], team: [], start_date: null, end_date: null, notes: null,
+};
+
+export default function AgencyDashboard({ clients, team, meId, canAdd }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState<AgencyClient | "new" | null>(null);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<ClientStatus | "all">("all");
+  const [health, setHealth] = useState<Health | "all">("all");
+  const [service, setService] = useState("all");
+  const [member, setMember] = useState("all");
+  const [error, setError] = useState("");
+  const [, start] = useTransition();
+  const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
+  const canEdit = (c: AgencyClient) => canAdd || c.team.includes(meId);
+
+  // ---- numbers ----
+  const active = clients.filter((c) => c.status === "active");
+  const ending = active.filter((c) => { const d = daysLeft(c.end_date); return d !== null && d >= 0 && d <= 30; });
+  const serviceCounts = [...SERVICES, ...new Set(clients.flatMap((c) => c.services).filter((s) => !(SERVICES as readonly string[]).includes(s)))]
+    .map((s) => ({ label: s, value: active.filter((c) => c.services.includes(s)).length })).filter((x) => x.value).sort((a, b) => b.value - a.value);
+  const workload = team.map((t) => ({ label: t.name, value: active.filter((c) => c.team.includes(t.id)).length })).filter((x) => x.value).sort((a, b) => b.value - a.value);
+
+  const shown = clients.filter((c) =>
+    (status === "all" || c.status === status) && (health === "all" || c.health === health) &&
+    (service === "all" || c.services.includes(service)) && (member === "all" || c.team.includes(member)) &&
+    (!q.trim() || [c.name, c.website, c.contact_name, c.contact_email, c.location].some((v) => v?.toLowerCase().includes(q.trim().toLowerCase()))));
+
+  function quickHealth(c: AgencyClient, h: Health) {
+    setError("");
+    start(async () => {
+      const r = await changeClientHealth(c.id, h);
+      if ("error" in r) setError(r.error);
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <section className="ag-kpis">
+        <Kpi icon="users" label="Total clients" value={clients.length} sub={`${active.length} active`} onClick={() => { setStatus("all"); setHealth("all"); }} />
+        <Kpi icon="check" label="Active" value={active.length} sub={`${clients.filter((c) => c.status === "on_hold").length} on hold · ${clients.filter((c) => c.status === "ended").length} ended`} onClick={() => setStatus("active")} />
+        <Kpi icon="alert" label="Needs attention" value={clients.filter((c) => c.health === "attention" && c.status !== "ended").length} sub="Clients to look at first" tone="bad" onClick={() => setHealth("attention")} />
+        <Kpi icon="sparkles" label="Happy & satisfied" value={clients.filter((c) => c.health === "happy" && c.status !== "ended").length} sub={`${clients.filter((c) => c.health === "working" && c.status !== "ended").length} working well`} tone="good" onClick={() => setHealth("happy")} />
+        <Kpi icon="list" label="Ending in 30 days" value={ending.length} sub={ending.length ? ending.slice(0, 2).map((c) => c.name).join(", ") : "No contracts ending soon"} />
+      </section>
+
+      {clients.length > 0 && (
+        <section className="ag-charts">
+          <div className="card ag-panel">
+            <h2>Project health</h2>
+            <p className="note">Active and on-hold clients.</p>
+            <StackRows
+              keys={(Object.keys(HEALTH) as Health[]).map((h) => ({ key: h, label: HEALTH[h], color: HEALTH_COLOR[h] }))}
+              rows={(["active", "on_hold"] as ClientStatus[]).map((s) => ({
+                label: CLIENT_STATUS[s],
+                parts: Object.fromEntries((Object.keys(HEALTH) as Health[]).map((h) => [h, clients.filter((c) => c.status === s && c.health === h).length])),
+              }))} />
+          </div>
+          <div className="card ag-panel">
+            <h2>Active clients by service</h2>
+            <p className="note">How many active clients use each service.</p>
+            {serviceCounts.length ? <HBars rows={serviceCounts.slice(0, 7)} color="var(--c1)" /> : <p className="note">No services added yet.</p>}
+          </div>
+          <div className="card ag-panel">
+            <h2>Team workload</h2>
+            <p className="note">Active clients per person.</p>
+            {workload.length ? <HBars rows={workload.slice(0, 7)} /> : <p className="note">Nobody assigned yet.</p>}
+          </div>
+        </section>
+      )}
+
+      <section className="card ag-list">
+        <div className="ag-list-head">
+          <h2>Clients <span className="muted">({shown.length}{shown.length !== clients.length ? ` of ${clients.length}` : ""})</span></h2>
+          {canAdd && <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add client</button>}
+        </div>
+        <div className="ag-filters">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients, websites, contacts…" aria-label="Search clients" />
+          <select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | "all")} aria-label="Client status">
+            <option value="all">All statuses</option>
+            {(Object.keys(CLIENT_STATUS) as ClientStatus[]).map((s) => <option key={s} value={s}>{CLIENT_STATUS[s]}</option>)}
+          </select>
+          <select value={health} onChange={(e) => setHealth(e.target.value as Health | "all")} aria-label="Project status">
+            <option value="all">All project statuses</option>
+            {(Object.keys(HEALTH) as Health[]).map((h) => <option key={h} value={h}>{HEALTH[h]}</option>)}
+          </select>
+          <select value={service} onChange={(e) => setService(e.target.value)} aria-label="Service">
+            <option value="all">All services</option>
+            {[...new Set([...SERVICES, ...clients.flatMap((c) => c.services)])].map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select value={member} onChange={(e) => setMember(e.target.value)} aria-label="Team member">
+            <option value="all">Whole team</option>
+            {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+        {error && <p className="field-error ag-pad" role="alert">{error}</p>}
+
+        {clients.length === 0 ? (
+          <div className="ag-empty">
+            <span className="empty-icon"><Icon name="users" size={22} /></span>
+            <h3>No clients yet</h3>
+            <p className="note">{canAdd ? "Add your first client to start tracking services, team and project status." : "An owner or admin can add clients."}</p>
+            {canAdd && <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add client</button>}
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="note ag-pad">No clients match these filters.</p>
+        ) : (
+          <div className="ag-table-wrap">
+            <table className="ag-table">
+              <thead>
+                <tr><th>Client</th><th>Status</th><th>Project status</th><th>Services</th><th>Team</th><th>Contract</th><th aria-label="Actions" /></tr>
+              </thead>
+              <tbody>
+                {shown.map((c) => {
+                  const left = daysLeft(c.end_date);
+                  return (
+                    <tr key={c.id}>
+                      <td>
+                        <b className="ag-name">{c.name}</b>
+                        {c.website && <a href={`https://${c.website}`} target="_blank" rel="noreferrer" className="url ag-sub">{c.website}</a>}
+                        {(c.contact_name || c.contact_email || c.contact_phone) && (
+                          <span className="ag-sub ag-contact">{[c.contact_name, c.contact_email, c.contact_phone].filter(Boolean).join(" · ")}</span>
+                        )}
+                      </td>
+                      <td><span className={`ag-pill ${STATUS_PILL[c.status]}`}>{CLIENT_STATUS[c.status]}</span></td>
+                      <td>
+                        {canEdit(c) ? (
+                          <select className={`ag-health ag-health-${c.health}`} value={c.health} onChange={(e) => quickHealth(c, e.target.value as Health)} aria-label={`Project status for ${c.name}`}>
+                            {(Object.keys(HEALTH) as Health[]).map((h) => <option key={h} value={h}>{HEALTH[h]}</option>)}
+                          </select>
+                        ) : <span className={`ag-health ag-health-${c.health} ag-health-static`}>{HEALTH[c.health]}</span>}
+                      </td>
+                      <td><span className="ag-chips">{c.services.length ? c.services.map((s) => <span key={s} className="ag-chip">{s}</span>) : <span className="muted">–</span>}</span></td>
+                      <td>
+                        <span className="ag-team">
+                          {c.team.length ? c.team.map((id) => byId.get(id)).filter(Boolean).map((t) => <span key={t!.id} className="ag-avatar" title={`${t!.name} (${t!.email})`}>{initials(t!.name)}</span>) : <span className="muted">–</span>}
+                        </span>
+                      </td>
+                      <td className="ag-dates">
+                        <span>{fmtDate(c.start_date)} → {fmtDate(c.end_date)}</span>
+                        {left !== null && c.status !== "ended" && (
+                          <span className={`ag-left ${left < 0 ? "is-over" : left <= 30 ? "is-soon" : ""}`}>{left < 0 ? `Ended ${-left} days ago` : left === 0 ? "Ends today" : `${left} days left`}</span>
+                        )}
+                      </td>
+                      <td className="ag-actions">{canEdit(c) && <button type="button" className="btn-secondary btn-small" onClick={() => setEditing(c)}>Edit</button>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {editing && (
+        <ClientForm
+          client={editing === "new" ? null : editing}
+          team={team}
+          canAdd={canAdd}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); router.refresh(); }}
+        />
+      )}
+    </>
+  );
+}
+
+function Kpi({ icon, label, value, sub, tone, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value: number; sub: string; tone?: "good" | "bad"; onClick?: () => void }) {
+  return (
+    <button type="button" className={`card ag-kpi${tone ? ` ag-kpi-${tone}` : ""}`} onClick={onClick} disabled={!onClick}>
+      <span className="ag-kpi-icon"><Icon name={icon} size={17} /></span>
+      <span className="ag-kpi-label">{label}</span>
+      <span className="ag-kpi-value">{value}</span>
+      <span className="note ag-kpi-sub">{sub}</span>
+    </button>
+  );
+}
+
+function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: AgencyClient | null; team: TeamMember[]; canAdd: boolean; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState<ClientInput>(client ? { ...EMPTY, ...client } : EMPTY);
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = <K extends keyof ClientInput>(k: K, v: ClientInput[K]) => setF((x) => ({ ...x, [k]: v }));
+  const toggle = (k: "services" | "team", v: string) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    const r = await saveClient(client?.id ?? null, f);
+    setBusy(false);
+    if ("error" in r) return setError(r.error);
+    onSaved();
+  }
+  async function remove() {
+    if (!client || !confirm(`Remove ${client.name} from the agency dashboard? This can't be undone.`)) return;
+    setBusy(true);
+    const r = await removeClient(client.id, client.name);
+    setBusy(false);
+    if ("error" in r) return setError(r.error);
+    onSaved();
+  }
+  const services = [...new Set([...SERVICES, ...f.services])];
+
+  return (
+    <div className="ag-modal" role="dialog" aria-modal="true" aria-labelledby="ag-form-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="ag-form" onSubmit={submit} noValidate>
+        <div className="ag-form-head">
+          <h2 id="ag-form-title">{client ? `Edit ${client.name}` : "Add client"}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          <fieldset>
+            <legend>Client details</legend>
+            <div className="ag-grid">
+              <Field label="Client name *"><input value={f.name} onChange={(e) => set("name", e.target.value)} required autoFocus /></Field>
+              <Field label="Website"><input value={f.website ?? ""} onChange={(e) => set("website", e.target.value)} placeholder="example.com" /></Field>
+              <Field label="Contact person"><input value={f.contact_name ?? ""} onChange={(e) => set("contact_name", e.target.value)} /></Field>
+              <Field label="Contact email"><input type="email" value={f.contact_email ?? ""} onChange={(e) => set("contact_email", e.target.value)} /></Field>
+              <Field label="Contact phone"><input value={f.contact_phone ?? ""} onChange={(e) => set("contact_phone", e.target.value)} /></Field>
+              <Field label="Location"><input value={f.location ?? ""} onChange={(e) => set("location", e.target.value)} placeholder="City, country" /></Field>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Status and contract</legend>
+            <div className="ag-grid">
+              <Field label="Client status">
+                <select value={f.status} onChange={(e) => set("status", e.target.value as ClientStatus)}>
+                  {(Object.keys(CLIENT_STATUS) as ClientStatus[]).map((s) => <option key={s} value={s}>{CLIENT_STATUS[s]}</option>)}
+                </select>
+              </Field>
+              <Field label="Project status">
+                <select value={f.health} onChange={(e) => set("health", e.target.value as Health)}>
+                  {(Object.keys(HEALTH) as Health[]).map((h) => <option key={h} value={h}>{HEALTH[h]}</option>)}
+                </select>
+              </Field>
+              <Field label="Start date"><input type="date" value={f.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
+              <Field label="End date"><input type="date" value={f.end_date ?? ""} min={f.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Services</legend>
+            <div className="ag-toggles">
+              {services.map((s) => (
+                <label key={s} className={`ag-toggle${f.services.includes(s) ? " is-on" : ""}`}>
+                  <input type="checkbox" checked={f.services.includes(s)} onChange={() => toggle("services", s)} />{s}
+                </label>
+              ))}
+            </div>
+            <div className="ag-custom">
+              <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other service…" aria-label="Other service"
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (custom.trim()) { toggle("services", custom.trim()); setCustom(""); } } }} />
+              <button type="button" className="btn-secondary btn-small" disabled={!custom.trim()} onClick={() => { toggle("services", custom.trim()); setCustom(""); }}>Add</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Team assigned{!canAdd && <span className="muted"> (only owners and admins can change this)</span>}</legend>
+            <div className="ag-toggles">
+              {team.map((t) => (
+                <label key={t.id} className={`ag-toggle ag-person${f.team.includes(t.id) ? " is-on" : ""}`}>
+                  <input type="checkbox" checked={f.team.includes(t.id)} disabled={!canAdd} onChange={() => toggle("team", t.id)} />
+                  <span className="ag-avatar ag-avatar-sm">{initials(t.name)}</span>{t.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Notes</legend>
+            <textarea rows={3} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value)} placeholder="Anything the team should know" />
+          </fieldset>
+          {error && <p className="field-error" role="alert">{error}</p>}
+        </div>
+        <div className="ag-form-foot">
+          {client && canAdd && <button type="button" className="ag-delete" onClick={remove} disabled={busy}>Remove client</button>}
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : client ? "Save changes" : "Add client"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="ag-field"><span>{label}</span>{children}</label>;
+}

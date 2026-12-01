@@ -24,6 +24,7 @@ const QUERIES: Record<string, string> = {
 };
 // Changes (activity log) with a nicer name than the function name.
 const ACTIVITIES: Record<string, string> = {
+  addClient: "Added agency client", updateClient: "Edited agency client", setClientHealth: "Changed client project status", removeClient: "Removed agency client",
   updateCompetitors: "Changed competitors", updateCountries: "Changed countries", toggleTopicMonitoring: "Turned topic monitoring on/off",
   updateDraft: "Updated content draft", updatePageFix: "Updated page fix", addTrackedKeywords: "Added tracked keywords",
   removeTrackedKeyword: "Removed tracked keyword", createAuditProject: "Created audit project", saveTrackingLocation: "Saved tracking location",
@@ -40,7 +41,7 @@ const ACTIVITIES: Record<string, string> = {
 // Pages, for "Opened …" entries in the activity log.
 export const PAGE_NAMES: Record<string, string> = {
   "/": "Visibility overview", "/competitors": "Competitor research", "/changes": "Change explainer", "/prompts": "Prompt research",
-  "/keywords": "Keyword overview", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
+  "/keywords": "Keyword overview", "/agency": "Agency dashboard", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
   "/audit": "Site audit", "/reviews": "Review management", "/tracking": "Prompt tracking", "/analyze": "Analysis", "/profile": "Profile",
 };
 

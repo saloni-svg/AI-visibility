@@ -12,7 +12,7 @@ export default function TopTools() {
   const { urlDomain } = useDomain();
   // Keyword and prompt research don't use a domain, so the box is hidden there and the bar
   // shows where you are instead (no empty strip).
-  const showDomain = !(path === "/" && !urlDomain) && !path.startsWith("/keywords") && !path.startsWith("/domain") && !path.startsWith("/prompts") && !path.startsWith("/tracking");
+  const showDomain = !(path === "/" && !urlDomain) && !path.startsWith("/keywords") && !path.startsWith("/domain") && !path.startsWith("/agency") && !path.startsWith("/prompts") && !path.startsWith("/tracking");
   const group = GROUPS.find((g) => g.items.some((i) => i.match && i.match !== "/" && path.startsWith(i.match)));
   const item = group?.items.find((i) => i.match && i.match !== "/" && path.startsWith(i.match));
   return (

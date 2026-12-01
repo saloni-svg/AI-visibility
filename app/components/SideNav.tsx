@@ -14,6 +14,7 @@ function Pending() {
 }
 
 const GROUP_ICON: Record<string, IconName> = {
+  Agency: "users",
   "AI Analysis": "sparkles",
   "SEO Research": "search",
   "Brand Performance": "chart",

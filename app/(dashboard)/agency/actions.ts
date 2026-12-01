@@ -1,0 +1,50 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { logAction } from "@/lib/activity";
+import { cleanInput, createClient, deleteClient, setClientHealth, teamMembers, updateClient, type AgencyClient, type ClientInput, type Health } from "@/lib/agency";
+import { currentProfile } from "@/lib/users";
+
+type Result<T = object> = ({ ok: true } & T) | { error: string };
+
+async function me(action: string, detail: unknown) {
+  const profile = await currentProfile();
+  if (!profile) throw new Error("Your session ended. Log in again.");
+  await logAction({ id: profile.id, email: profile.email }, action, detail);
+  return profile;
+}
+const fail = (e: unknown) => ({ error: (e as Error).message || "Something went wrong." });
+
+export async function saveClient(id: string | null, raw: Partial<ClientInput>): Promise<Result<{ client: AgencyClient }>> {
+  try {
+    const profile = await me(id ? "updateClient" : "addClient", { name: raw.name, website: raw.website });
+    const input = cleanInput(raw, await teamMembers());
+    const client = id ? await updateClient(profile, id, input) : await createClient(profile, input);
+    revalidatePath("/agency");
+    return { ok: true, client };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function changeClientHealth(id: string, health: Health): Promise<Result> {
+  try {
+    const profile = await me("setClientHealth", { id, health });
+    await setClientHealth(profile, id, health);
+    revalidatePath("/agency");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removeClient(id: string, name: string): Promise<Result> {
+  try {
+    const profile = await me("removeClient", { name });
+    await deleteClient(profile, id);
+    revalidatePath("/agency");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
