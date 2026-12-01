@@ -140,7 +140,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
       <section className="do-kpis">
         <div className="card do-kpi do-kpi-as">
           <span className="do-kpi-label">Authority score</span>
-          <Ring value={r.authority ?? 0} total={100} label="" size={92} color="var(--you)" center={r.authority == null ? "n/a" : String(r.authority)} sub="of 100" />
+          <Ring value={r.authority ?? 0} total={100} label="" size={64} color="var(--you)" center={r.authority == null ? "n/a" : String(r.authority)} sub="of 100" />
           <span className="note">From backlinks, 0–100</span>
         </div>
         <Kpi label="Organic traffic" value={r.notice ? "n/a" : compact(r.organic.traffic)} sub={r.notice ? "Not available in this country" : `Traffic value ${money(r.organic.trafficCost)} / month`} />
@@ -176,7 +176,8 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
       )}
 
       {/* ---- Trend and countries ---- */}
-      <section className={r.notice ? "do-grid" : "do-grid do-grid-wide"}>
+      {/* Trend on its own row; countries below in two columns (no empty space beside a short list) */}
+      <section className="do-rows">
         {!r.notice && <div className="card do-panel">
           <h2>Organic traffic trend</h2>
           <p className="note">Estimated monthly visits from Google, last 12 months.</p>
@@ -186,7 +187,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
               points={r.trend.map((t) => ({ label: fmtMonth(t.month), byProvider: { organic: t.traffic, paid: t.paid } }))} />
           ) : <p className="note do-empty">Not enough history for a trend.</p>}
         </div>}
-        <div className="card do-panel">
+        <div className="card do-panel do-countries">
           <h2>Distribution by country</h2>
           <p className="note">Estimated organic traffic per country.</p>
           {r.byCountry.length ? (
@@ -199,7 +200,27 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
       {!r.notice && (<>
       {/* ---- Organic research ---- */}
       <h2 className="do-section">Organic research</h2>
-      <section className="do-grid do-grid-wide">
+      {/* Similar-height cards share a row; the long table gets its own full-width row */}
+      <section className="do-grid">
+          <div className="card do-panel">
+            <h2>Keywords by position</h2>
+            <p className="note">{num(posTotal)} keywords in the top 100.</p>
+            <HBars rows={r.organic.positions.map((p, i) => ({ label: p.label, value: p.count, color: ["var(--good)", "var(--you)", "var(--c1)", "var(--c4)", "var(--baseline)"][i] }))} format={compact} />
+          </div>
+          <div className="card do-panel">
+            <h2>Keywords by intent</h2>
+            <p className="note">Share of the top {num(intentTotal)} keywords.</p>
+            <div className="do-intent-bar" role="img" aria-label="Keywords by intent">
+              {r.intents.map((i) => <span key={i.intent} style={{ flex: i.keywords, background: INTENT_COLOR[i.intent] ?? "var(--baseline)" }} title={`${i.intent}: ${i.keywords}`} />)}
+            </div>
+            <ul className="do-intents">
+              {r.intents.map((i) => (
+                <li key={i.intent}><i className="do-dot" style={{ background: INTENT_COLOR[i.intent] ?? "var(--baseline)" }} />{i.intent}
+                  <b>{intentTotal ? Math.round((i.keywords / intentTotal) * 100) : 0}%</b><span className="muted">{compact(i.traffic)} visits</span></li>
+              ))}
+            </ul>
+          </div>
+      </section>
         <div className="card do-panel do-table-panel">
           <div className="do-panel-head">
             <div><h2>Top organic keywords <span className="muted">({num(r.organic.keywords)})</span></h2>
@@ -228,30 +249,14 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
             </div>
           ) : <p className="note do-empty">No ranking keywords found in this country.</p>}
         </div>
-        <div className="do-stack">
-          <div className="card do-panel">
-            <h2>Keywords by position</h2>
-            <p className="note">{num(posTotal)} keywords in the top 100.</p>
-            <HBars rows={r.organic.positions.map((p, i) => ({ label: p.label, value: p.count, color: ["var(--good)", "var(--you)", "var(--c1)", "var(--c4)", "var(--baseline)"][i] }))} format={compact} />
-          </div>
-          <div className="card do-panel">
-            <h2>Keywords by intent</h2>
-            <p className="note">Share of the top {num(intentTotal)} keywords.</p>
-            <div className="do-intent-bar" role="img" aria-label="Keywords by intent">
-              {r.intents.map((i) => <span key={i.intent} style={{ flex: i.keywords, background: INTENT_COLOR[i.intent] ?? "var(--baseline)" }} title={`${i.intent}: ${i.keywords}`} />)}
-            </div>
-            <ul className="do-intents">
-              {r.intents.map((i) => (
-                <li key={i.intent}><i className="do-dot" style={{ background: INTENT_COLOR[i.intent] ?? "var(--baseline)" }} />{i.intent}
-                  <b>{intentTotal ? Math.round((i.keywords / intentTotal) * 100) : 0}%</b><span className="muted">{compact(i.traffic)} visits</span></li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </section>
 
-      {/* ---- Competitors ---- */}
-      <section className="do-grid do-grid-wide">
+
+      {/* ---- Competitors: map row, then the table ---- */}
+        <div className="card do-panel do-map-wide">
+          <h2>Competitive positioning map</h2>
+          <p className="note">Keywords (across) vs. traffic (up). Bubble size: keywords in common.</p>
+          <PositionMap r={r} />
+        </div>
         <div className="card do-panel do-table-panel">
           <div className="do-panel-head"><div><h2>Main organic competitors</h2><p className="note">Sites ranking for the same keywords.</p></div></div>
           {r.competitors.length ? (
@@ -272,12 +277,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
             </table>
           ) : <p className="note do-empty">No competitors found.</p>}
         </div>
-        <div className="card do-panel">
-          <h2>Competitive positioning map</h2>
-          <p className="note">Keywords (across) vs. traffic (up). Bubble size: keywords in common.</p>
-          <PositionMap r={r} />
-        </div>
-      </section>
+
 
       {/* ---- Top pages ---- */}
       {r.topPages.length > 0 && (
@@ -343,7 +343,6 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
             <Kpi label="Follow links" value={bl.refPages ? `${Math.round(((bl.refPages - bl.refPagesNofollow) / bl.refPages) * 100)}%` : "n/a"} sub={`${compact(bl.refPagesNofollow)} nofollow pages`} />
             <Kpi label="Spam score" value={bl.spamScore != null ? `${bl.spamScore}%` : "n/a"} sub="Share of links from spammy sites (lower is better)" />
           </section>
-          <section className="do-grid do-grid-wide">
             <div className="card do-panel">
               <h2>Referring domains trend</h2>
               <p className="note">Websites linking to {r.domain}, by month.</p>
@@ -352,16 +351,6 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
                   points={bl.history.map((h) => ({ label: fmtMonth(h.month), byProvider: { ref: h.refDomains } }))} />
               ) : <p className="note do-empty">No history yet.</p>}
             </div>
-            <div className="card do-panel">
-              <h2>Link types</h2>
-              <p className="note">Follow vs. nofollow linking domains, and top domain endings.</p>
-              <StackRows keys={[{ key: "follow", label: "Follow", color: "var(--good)" }, { key: "nofollow", label: "Nofollow", color: "var(--baseline)" }]}
-                rows={[{ label: "Referring domains", parts: { follow: Math.max(0, bl.refDomains - bl.refDomainsNofollow), nofollow: bl.refDomainsNofollow } }]} />
-              <div style={{ marginTop: 16 }}>
-                <HBars rows={bl.tlds.map((t) => ({ label: t.tld, value: t.count }))} format={compact} />
-              </div>
-            </div>
-          </section>
           <section className="do-grid">
             <div className="card do-panel do-table-panel">
               <div className="do-panel-head"><div><h2>Top anchors</h2><p className="note">The link text other sites use.</p></div></div>
@@ -378,6 +367,15 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
               </table>
             </div>
           </section>
+            <div className="card do-panel do-linktypes">
+              <h2>Link types</h2>
+              <p className="note">Follow vs. nofollow linking domains, and top domain endings.</p>
+              <StackRows keys={[{ key: "follow", label: "Follow", color: "var(--good)" }, { key: "nofollow", label: "Nofollow", color: "var(--baseline)" }]}
+                rows={[{ label: "Referring domains", parts: { follow: Math.max(0, bl.refDomains - bl.refDomainsNofollow), nofollow: bl.refDomainsNofollow } }]} />
+              <div style={{ marginTop: 16 }}>
+                <HBars rows={bl.tlds.map((t) => ({ label: t.tld, value: t.count }))} format={compact} />
+              </div>
+            </div>
         </>
       ) : (
         <section className="card do-panel do-none"><Icon name="link" size={20} /><div><b>Backlink data unavailable</b><p className="note">The backlinks lookup failed; try Update data.</p></div></section>

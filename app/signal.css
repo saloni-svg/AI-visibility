@@ -397,15 +397,9 @@ html body input:focus, html body input:focus-visible, html body select:focus, ht
 /* No stretched empty space: cards size to their content */
 .sr-grid { align-items: start; }
 .sr-col { display: grid; gap: 20px; align-content: start; min-width: 0; }
-.sr-grid > .sr-span-4, .sr-grid > .sr-span-8 { align-self: stretch; }
-/* Score card fills its height: number at the top, meter and note at the bottom */
-.sr-score { justify-content: space-between; }
-.sr-score .sr-meter-wrap { margin-top: auto; }
 .sr-grid > .sr-dashed { margin: 0; }
 .sr-score { justify-content: flex-start; }
 .sr-score .sr-meter-wrap { margin-top: 0; }
-/* Numbers card: content centred in the row's height (no empty block at the bottom) */
-.sr-signal { display: flex; flex-direction: column; justify-content: center; }
 
 /* Headings and numbers in Inter: semibold, slightly tight, no quirky letterforms */
 h1, h2, h3, .sr-h1, .sr-card-head h2, .sr-score-num, .sr-stat-value, .sr-share, .sr-action h3, .sr-wordmark,
@@ -417,23 +411,39 @@ h1, h2, h3, .sr-h1, .sr-card-head h2, .sr-score-num, .sr-stat-value, .sr-share, 
 .sr-wordmark { font-weight: 700; letter-spacing: -0.03em; }
 
 /* ======================================================================
-   Balanced columns everywhere: no empty space under the shorter column.
+   No empty space: cards always size to their content (never stretched), and only cards of
+   similar height share a row (long tables get their own full-width row).
    ====================================================================== */
-/* Side-by-side card rows (Domain overview and similar): equal heights, content spread inside. */
-html body .do-grid, html body .do-grid-wide, html body .ag-charts, html body .chart-pair { align-items: stretch; }
-html body .do-stack { display: flex; flex-direction: column; gap: 18px; }
-html body .do-stack > .card { flex: 1 1 auto; }
-html body .do-grid > .card, html body .do-stack > .card, html body .ag-charts > .card, html body .chart-pair > .card { display: flex; flex-direction: column; }
-/* Lists and bars grow evenly to fill the card instead of leaving a block of space at the bottom */
-html body .do-panel > .mc-hbars, html body .do-panel > .do-intents, html body .ag-panel > .mc-hbars, html body .chart-pair .mc-hbars,
-html body .do-panel > .mc-stack { flex: 1 1 auto; align-content: space-evenly; }
-html body .do-panel > .do-intent-bar { margin-top: auto; }
-html body .do-panel > .do-intents { align-content: start; margin-bottom: auto; padding-top: 4px; }
-html body .do-map { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
-/* Tables in a stretched card: the last row sits on the card's bottom edge (no dead strip) */
-html body .do-table-panel { justify-content: flex-start; }
+html body .do-grid, html body .do-grid-wide, html body .ag-charts, html body .chart-pair, html body .sr-grid { align-items: start; }
 
 /* Side columns (Content agent runner, Keyword overview metrics, overview aside): follow while scrolling */
 html body .split-layout > .split-side { position: sticky; top: 92px; align-self: start; }
 html body .kw-metrics { top: 92px; }
 @media (max-width: 1000px) { html body .split-layout > .split-side { position: static; } }
+
+/* Domain overview: full-width map with the legend beside it; link types in two columns */
+html body .do-map-wide .do-map { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 24px; align-items: center; }
+html body .do-map-wide .do-map svg { max-height: 340px; }
+html body .do-map-wide .do-map-legend { margin: 0; display: grid; gap: 8px; }
+html body .do-linktypes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 36px; align-items: start; }
+html body .do-linktypes > h2, html body .do-linktypes > .note { grid-column: 1 / -1; }
+html body .do-linktypes > div[style] { margin-top: 0 !important; }
+@media (max-width: 900px) {
+  html body .do-map-wide .do-map, html body .do-linktypes { grid-template-columns: minmax(0, 1fr); }
+}
+/* Overview: score and numbers cards share one natural height */
+.sr-grid > .sr-score, .sr-grid > .sr-signal { align-self: stretch; }
+.sr-signal .sr-dashed { margin-top: 14px; }
+/* Domain overview: stacked rows; countries list in two columns */
+html body .do-rows { display: grid; gap: 18px; }
+html body .do-countries .mc-hbars { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+@media (max-width: 900px) { html body .do-countries .mc-hbars { grid-template-columns: minmax(0, 1fr); } }
+/* Authority score: small ring beside the text, so the number cards share one height */
+html body .do-kpi-as { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 14px; align-items: center; text-align: left; justify-items: start; }
+html body .do-kpi-as .do-kpi-label { grid-column: 1 / -1; }
+html body .do-kpi-as .mc-ring { grid-row: 2; }
+html body .do-kpi-as > .note { grid-row: 2; grid-column: 2; }
+/* Visibility overview topics: tabs in a row above the table (no tall column beside a short table) */
+html body .ov-signal .ov-topics { grid-template-columns: minmax(0, 1fr); }
+html body .ov-signal .ov-vtabs { display: flex; flex-wrap: wrap; gap: 8px; }
+html body .ov-signal .ov-vtabs button { width: auto; flex: 0 0 auto; border-radius: 999px; padding: 8px 16px; gap: 10px; }

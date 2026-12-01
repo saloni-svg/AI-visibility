@@ -149,14 +149,15 @@ export default function OverviewView({
           <p className="note metric-help sr-help">
             Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
           </p>
+          {data.trend.length < 2 && (
+            <p className="sr-dashed">
+              <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
+            </p>
+          )}
         </Card>
 
         {/* Trend: its own full-width row */}
-          {data.trend.length < 2 ? (
-            <p className="sr-dashed sr-span-12">
-              <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
-            </p>
-          ) : (
+          {data.trend.length >= 2 && (
             <Card className="sr-span-12 sr-trend-card"><TrendChart series={metricSeries} points={data.trend} unit="count" /></Card>
           )}
 
