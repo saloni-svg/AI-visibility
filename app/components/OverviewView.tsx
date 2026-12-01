@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { COUNTRIES, COUNTRY_CODES } from "@/lib/countries";
 import type { Overview } from "@/lib/overview";
 import CountriesEditor from "./CountriesEditor";
-import { DarkGlowCard, EyebrowBadge, PastelStatCard, PillButton, ProgressRow, SegmentedTabs, SegmentMeter, StatusPill, Tick } from "./brand";
+import { DarkGlowCard, PastelStatCard, PillButton, ProgressRow, SegmentedTabs, SegmentMeter, StatusPill, Tick } from "./brand";
 import Icon, { type IconName } from "./Icon";
 import InsightsButton from "./InsightsButton";
 import PlatformSelect from "./PlatformSelect";
@@ -85,7 +84,7 @@ export default function OverviewView({
       {/* Dark glow hero: run, title, filters and the main actions */}
       <header className="page-header rz-hero">
         <div className="rz-hero-top">
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Analysis <span aria-hidden="true">›</span> Visibility overview</p>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Visibility overview</p>
           <div className="header-actions">
             <ReportActions kind="overview" domain={domain} shared={shared} title={`AI visibility overview - ${domain} - ${data.run.label}`} />
           </div>
@@ -93,13 +92,12 @@ export default function OverviewView({
         {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (
           <StatusPill><RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></StatusPill>
         )}
-        <h1 className="rz-h1">AI Visibility for <span className="muted-strong">{domain}</span></h1>
-        <p className="subtitle">How ChatGPT, Gemini, Perplexity and Google AI Overview talk about {domain}, from {data.answers} AI answers in this check.</p>
+        <h1 className="rz-h1">Visibility overview: <span className="muted-strong">{domain}</span></h1>
         {!shared && (
           <div className="rz-hero-filters">
             <SegmentedTabs label="Country" items={[
               { href: q({ country: "all" }), label: "🌐 Worldwide", active: params.country === "all" },
-              ...data.countryOptions.map((c) => ({ href: q({ country: c.code }), label: <>{c.flag} {c.name}</>, active: params.country === c.code })),
+              ...data.countryOptions.map((c) => ({ href: q({ country: c.code }), label: <>{c.flag} {c.code}</>, active: params.country === c.code })),
             ]} />
             <CountriesEditor
               domain={domain}
@@ -111,42 +109,41 @@ export default function OverviewView({
         )}
         {!shared && (
           <div className="rz-hero-ctas">
-            <PillButton href={`/analyze?domain=${domain}&force=1`}>Run New Check</PillButton>
-            <PillButton href={`/competitors?domain=${domain}`} variant="secondary">Competitor Research</PillButton>
+            <PillButton href={`/analyze?domain=${domain}&force=1`}>Run new check</PillButton>
+            <PillButton href={`/competitors?domain=${domain}`} variant="secondary">Competitor research</PillButton>
           </div>
         )}
       </header>
 
       {/* Snapshot: score and the three counts */}
       <section id="summary" className="rz-section">
-        <EyebrowBadge>Snapshot</EyebrowBadge>
-        <h2 className="rz-h2">How AI Sees <em>Your Brand</em></h2>
         <div className="rz-stats">
           <DarkGlowCard as="article" className="rz-score">
             <div className="rz-score-head">
-              <h3>AI Visibility</h3>
-              <span className={`rz-level rz-level-${level.toLowerCase().replace("/", "")}`}>{level}</span>
+              <h3>AI visibility</h3>
+              <span className={`rz-level rz-level-${level.toLowerCase().replace("/", "")}`}>{data.band}</span>
             </div>
             <p className="rz-score-num">{data.score ?? "–"}<span>/100</span></p>
             <SegmentMeter value={score} label={`AI visibility score: ${score} out of 100`} />
             <p className="rz-score-note">{data.scoreNote}</p>
           </DarkGlowCard>
-          <PastelStatCard tone="periwinkle" title="Mentions" definition="AI answers that name your brand."
+          <PastelStatCard tone="periwinkle" title="Mentions" definition="" label=""
             value={data.metrics.mentions.value} extra={<Delta value={data.metrics.mentions.value} prev={data.metrics.mentions.prev} />} />
-          <PastelStatCard tone="mustard" title="Citations" definition={`Links to ${domain} inside AI answers.`}
+          <PastelStatCard tone="mustard" title="Citations" definition="" label=""
             value={data.metrics.citations.value} extra={<Delta value={data.metrics.citations.value} prev={data.metrics.citations.prev} />} />
-          <PastelStatCard tone="sage" title="Cited Pages" definition="Different pages of your site that AI linked to."
+          <PastelStatCard tone="sage" title="Cited pages" definition="" label=""
             value={data.metrics.citedPages.value} extra={<Delta value={data.metrics.citedPages.value} prev={data.metrics.citedPages.prev} />} />
         </div>
+        <p className="note metric-help">
+          Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
+        </p>
         {data.trend.length < 2 ? (
           <p className="rz-dashed">
-            <Icon name="trend" size={16} /> Your trend line appears after a second check.
-            {!shared && <Link href={`/analyze?domain=${domain}&force=1`}>Run another check →</Link>}
+            <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
           </p>
         ) : (
           <div className="rz-card rz-trend">
-            <div className="rz-card-head"><h2>Trend</h2></div>
-            <TrendChart series={metricSeries} points={data.trend} unit="count" />
+                        <TrendChart series={metricSeries} points={data.trend} unit="count" />
           </div>
         )}
       </section>
@@ -155,7 +152,7 @@ export default function OverviewView({
       <div className="rz-row-75">
         <section id="distribution" className="rz-card rz-dist">
           <div className="rz-card-head">
-            <h2>Distribution by AI Source</h2>
+            <h2>Distribution by AI source</h2>
             <div className="seg" role="group" aria-label="Show">
               <button type="button" aria-pressed={!showPages} onClick={() => setDist("mentions")}>Mentions</button>
               <button type="button" aria-pressed={showPages} onClick={() => setDist("pages")}>Cited pages</button>
@@ -170,7 +167,7 @@ export default function OverviewView({
               {data.aiOverviewErrors.failed} of {data.aiOverviewErrors.total} Google searches failed on DataForSEO&apos;s side (temporary). The next check asks them again.
             </p>
           ) : data.distribution.some((d) => !d.available) ? (
-            <p className="note ov-notice">n/a: no answers from this source in this check.</p>
+            <p className="note ov-notice">n/a: no answers from this source in this check. AI Overview needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.</p>
           ) : null}
           <ul className="rz-progress-list">
             {data.distribution.map((d) => (
@@ -179,12 +176,11 @@ export default function OverviewView({
                 share={showPages ? d.pageShare : d.mentionShare} count={showPages ? d.pages : d.mentions} />
             ))}
           </ul>
-          <p className="note rz-dist-note">{showPages ? "Share of your cited pages per AI source, and how many." : "Share of your mentions per AI source, and how many answers named you."}</p>
         </section>
 
         <DarkGlowCard id="next" className="rz-next">
           <div className="rz-card-head">
-            <h2>What&apos;s Next?</h2>
+            <h2>What&apos;s next?</h2>
             <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
           </div>
           {data.insights?.length ? (
@@ -195,7 +191,7 @@ export default function OverviewView({
                   <div>
                     <h3>{c.title}</h3>
                     <p>{c.body}</p>
-                    <button type="button" className="rz-arrow-link" onClick={() => goTopics(c.tab)}>{c.action} →</button>
+                    <button type="button" className="rz-arrow-link" onClick={() => goTopics(c.tab)}>{c.action}</button>
                   </div>
                 </li>
               ))}
@@ -207,7 +203,7 @@ export default function OverviewView({
       </div>
 
       <section id="countries" className="rz-card rz-countries">
-        <div className="rz-card-head"><h2>Mentions by Country</h2></div>
+        <div className="rz-card-head"><h2>Mentions by country</h2></div>
         {data.countries.every((c) => c.mentions === 0) ? (
           <div className="inline-empty">
             <Icon name="globe" />
@@ -237,8 +233,7 @@ export default function OverviewView({
       </section>
 
       <section id="topics" className="topics-section">
-        <EyebrowBadge>Topics</EyebrowBadge>
-        <h2 className="rz-h2">Topics &amp; <em>Sources</em></h2>
+        <h2 className="section-title">Topics &amp; sources</h2>
         <div className="ov-topics">
         <div className="ov-vtabs" role="tablist" aria-label="Topics and sources" aria-orientation="vertical">
           {TABS.map((t) => (

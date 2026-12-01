@@ -49,9 +49,9 @@ export function PastelStatCard({ tone, title, definition, label = "This snapshot
   return (
     <article className={`rz-pastel rz-pastel-${tone}`}>
       <h3>{title}</h3>
-      <p>{definition}</p>
+      {definition && <p>{definition}</p>}
       <div className="rz-pastel-inner">
-        <span className="rz-pastel-label">{label}</span>
+        {label && <span className="rz-pastel-label">{label}</span>}
         <span className="rz-pastel-value">{value}</span>
         {extra}
       </div>
