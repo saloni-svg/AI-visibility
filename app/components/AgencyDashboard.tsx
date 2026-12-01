@@ -7,7 +7,7 @@ import { changeClientHealth, removeClient, saveClient } from "../(dashboard)/age
 import Icon from "./Icon";
 import { HBars, StackRows } from "./MiniCharts";
 
-const HEALTH_COLOR: Record<Health, string> = { working: "var(--you)", attention: "var(--bad)", happy: "var(--good)" };
+const HEALTH_COLOR: Record<Health, string> = { healthy: "var(--good)", attention: "#d99a00", at_risk: "var(--bad)" };
 const STATUS_PILL: Record<ClientStatus, string> = { active: "ag-pill-active", on_hold: "ag-pill-hold", ended: "ag-pill-ended" };
 const DAY = 86_400_000;
 const today = () => new Date(new Date().toDateString()).getTime();
@@ -17,7 +17,7 @@ const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").s
 
 const EMPTY: ClientInput = {
   name: "", website: null, contact_name: null, contact_email: null, contact_phone: null, location: null,
-  status: "active", health: "working", services: [], team: [], start_date: null, end_date: null, notes: null,
+  status: "active", health: "healthy", services: [], team: [], start_date: null, end_date: null, notes: null,
 };
 
 export default function AgencyDashboard({ clients, team, meId, canAdd }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean }) {
@@ -57,10 +57,10 @@ export default function AgencyDashboard({ clients, team, meId, canAdd }: { clien
   return (
     <>
       <section className="ag-kpis">
-        <Kpi icon="users" label="Total clients" value={clients.length} sub={`${active.length} active`} onClick={() => { setStatus("all"); setHealth("all"); }} />
-        <Kpi icon="check" label="Active" value={active.length} sub={`${clients.filter((c) => c.status === "on_hold").length} on hold · ${clients.filter((c) => c.status === "ended").length} ended`} onClick={() => setStatus("active")} />
-        <Kpi icon="alert" label="Needs attention" value={clients.filter((c) => c.health === "attention" && c.status !== "ended").length} sub="Clients to look at first" tone="bad" onClick={() => setHealth("attention")} />
-        <Kpi icon="sparkles" label="Happy & satisfied" value={clients.filter((c) => c.health === "happy" && c.status !== "ended").length} sub={`${clients.filter((c) => c.health === "working" && c.status !== "ended").length} working well`} tone="good" onClick={() => setHealth("happy")} />
+        <Kpi icon="users" label="Total clients" value={clients.length} sub={`${active.length} active · ${clients.filter((c) => c.status === "on_hold").length} on hold · ${clients.filter((c) => c.status === "ended").length} ended`} onClick={() => { setStatus("all"); setHealth("all"); }} />
+        <Kpi icon="check" label="Healthy" value={clients.filter((c) => c.health === "healthy" && c.status !== "ended").length} sub="Going well" tone="good" onClick={() => setHealth("healthy")} />
+        <Kpi icon="alert" label="Needs attention" value={clients.filter((c) => c.health === "attention" && c.status !== "ended").length} sub="Clients to look at first" tone="warn" onClick={() => setHealth("attention")} />
+        <Kpi icon="pulse" label="At risk" value={clients.filter((c) => c.health === "at_risk" && c.status !== "ended").length} sub="Could be lost" tone="bad" onClick={() => setHealth("at_risk")} />
         <Kpi icon="list" label="Ending in 30 days" value={ending.length} sub={ending.length ? ending.slice(0, 2).map((c) => c.name).join(", ") : "No contracts ending soon"} />
       </section>
 
@@ -185,7 +185,7 @@ export default function AgencyDashboard({ clients, team, meId, canAdd }: { clien
   );
 }
 
-function Kpi({ icon, label, value, sub, tone, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value: number; sub: string; tone?: "good" | "bad"; onClick?: () => void }) {
+function Kpi({ icon, label, value, sub, tone, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value: number; sub: string; tone?: "good" | "bad" | "warn"; onClick?: () => void }) {
   return (
     <button type="button" className={`card ag-kpi${tone ? ` ag-kpi-${tone}` : ""}`} onClick={onClick} disabled={!onClick}>
       <span className="ag-kpi-icon"><Icon name={icon} size={17} /></span>

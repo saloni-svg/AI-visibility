@@ -117,3 +117,9 @@
 .ag-form .ag-ms-search { padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
 /* The list opens inside the form (not floating), so it's never cut off by the form's scroll area */
 .ag-form .ag-ms-menu { position: static; margin-top: 6px; }
+
+/* Project status: Healthy (green) / Needs attention (amber) / At risk (red) */
+.ag-health-healthy { background: var(--good-soft); color: var(--good); border-color: rgba(43, 138, 87, 0.3); }
+.ag-health-attention { background: rgba(217, 154, 0, 0.13); color: #8a6100; border-color: rgba(217, 154, 0, 0.35); }
+.ag-health-at_risk { background: var(--bad-soft); color: var(--bad); border-color: rgba(194, 65, 45, 0.3); }
+.ag-kpi-warn .ag-kpi-icon { background: rgba(217, 154, 0, 0.13); color: #8a6100; }
