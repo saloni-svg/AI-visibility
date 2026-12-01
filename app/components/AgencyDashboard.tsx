@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CLIENT_STATUS, HEALTH, SERVICES, type AgencyClient, type ClientInput, type ClientStatus, type Health, type TeamMember } from "@/lib/agency-shared";
 import { changeClientHealth, removeClient, saveClient } from "../(dashboard)/agency/actions";
+import AgencyInsights from "./AgencyInsights";
 import Icon from "./Icon";
 import { HBars, StackRows } from "./MiniCharts";
 
@@ -88,6 +89,8 @@ export default function AgencyDashboard({ clients, team, meId, canAdd }: { clien
           </div>
         </section>
       )}
+
+      {clients.length > 0 && <AgencyInsights clients={clients} />}
 
       <section className="card ag-list">
         <div className="ag-list-head">

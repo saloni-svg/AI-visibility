@@ -123,3 +123,57 @@
 .ag-health-attention { background: rgba(217, 154, 0, 0.13); color: #8a6100; border-color: rgba(217, 154, 0, 0.35); }
 .ag-health-at_risk { background: var(--bad-soft); color: var(--bad); border-color: rgba(194, 65, 45, 0.3); }
 .ag-kpi-warn .ag-kpi-icon { background: rgba(217, 154, 0, 0.13); color: #8a6100; }
+
+/* ---------- Agency insights + AI advisor ---------- */
+.ag-insights { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .ag-insights { grid-template-columns: minmax(0, 1fr); } }
+.ag-insights-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.ag-insights-head h2 { margin: 0 0 2px; font-size: 17px; }
+.ag-insights-head .note { margin: 0; font-size: 12.5px; }
+.ag-mgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--grid); border-radius: 14px; overflow: hidden; }
+.ag-metric { display: grid; gap: 3px; padding: 14px 16px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); min-width: 0; }
+.ag-metric:nth-child(3n) { border-right: 0; }
+.ag-metric:nth-last-child(-n + 3) { border-bottom: 0; }
+.ag-metric-label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.ag-metric-value { font: 600 28px/1.1 var(--font-ui); letter-spacing: -0.02em; color: var(--text-primary); }
+.ag-metric-good .ag-metric-value { color: var(--good); }
+.ag-metric-bad .ag-metric-value { color: var(--bad); }
+.ag-metric-sub { margin: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .ag-mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ag-metric { border-right: 1px solid var(--grid) !important; border-bottom: 1px solid var(--grid) !important; } }
+.ag-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; height: 120px; margin-top: 18px; align-items: end; }
+.ag-month { display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 6px; }
+.ag-month-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 100%; border-bottom: 1px solid var(--grid); }
+.ag-month-bars span { width: 40%; max-width: 14px; border-radius: 4px 4px 0 0; min-height: 0; }
+.ag-bar-new { background: var(--good); }
+.ag-bar-churn { background: var(--bad); }
+.ag-month-label { font-size: 11px; color: var(--text-muted); text-align: center; }
+.ag-overdue { display: flex; gap: 6px; align-items: flex-start; margin: 12px 0 0; font-size: 12.5px; }
+.ag-ask { display: flex; gap: 8px; }
+.ag-ask input { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; font: inherit; font-size: 14px; background: #fff; }
+.ag-ask .btn-primary { height: 42px; margin: 0; padding: 0 16px; white-space: nowrap; }
+.ag-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ag-suggest .suggestion { font-size: 12.5px; cursor: pointer; border: 1px solid var(--border); background: #fff; padding: 5px 12px; }
+.ag-report { display: grid; gap: 14px; margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+.ag-report b { display: block; margin-bottom: 4px; color: var(--text-primary); font-size: 13px; }
+.ag-report ul, .ag-report ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ag-summary { margin: 0; color: var(--text-primary); }
+.ag-answer { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.ag-answer p { margin: 0; }
+.ag-risks { list-style: none; padding-left: 0 !important; }
+.ag-risks li { padding: 8px 0; border-top: 1px solid var(--grid); }
+.ag-risks li:first-child { border-top: 0; padding-top: 0; }
+.ag-risk-name { font-weight: 650; color: var(--text-primary); margin-right: 4px; }
+.ag-risk-action { display: block; color: var(--text-primary); font-weight: 500; margin-top: 2px; }
+/* Insights and advisor stacked full width (no empty space beside the shorter one) */
+.ag-insights { grid-template-columns: minmax(0, 1fr); }
+.ag-metrics .ag-mgrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ag-metrics .ag-metric { border-bottom: 0; }
+.ag-metrics .ag-metric:nth-child(3n) { border-right: 1px solid var(--grid); }
+.ag-metrics .ag-metric:last-child { border-right: 0; }
+@media (max-width: 1100px) { .ag-metrics .ag-mgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ag-metrics .ag-metric { border-bottom: 1px solid var(--grid); } }
+/* Charts: Project health and Team workload stacked beside the taller service chart */
+html body .ag-charts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "health service" "team service"; align-items: start; }
+html body .ag-charts > :nth-child(1) { grid-area: health; }
+html body .ag-charts > :nth-child(2) { grid-area: service; }
+html body .ag-charts > :nth-child(3) { grid-area: team; }
+@media (max-width: 1000px) { html body .ag-charts { grid-template-columns: minmax(0, 1fr); grid-template-areas: "health" "service" "team"; } }

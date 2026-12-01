@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { cleanInput, createClient, deleteClient, setClientHealth, teamMembers, updateClient, type AgencyClient, type ClientInput, type Health } from "@/lib/agency";
+import { agencyAdvisor, cleanInput, createClient, deleteClient, setClientHealth, teamMembers, updateClient, type AdvisorReport, type AgencyClient, type ClientInput, type Health } from "@/lib/agency";
 import { currentProfile } from "@/lib/users";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -44,6 +44,15 @@ export async function removeClient(id: string, name: string): Promise<Result> {
     await deleteClient(profile, id);
     revalidatePath("/agency");
     return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function askAgencyAdvisor(question: string): Promise<Result<{ report: AdvisorReport }>> {
+  try {
+    await me("askAgencyAdvisor", { question });
+    return { ok: true, report: await agencyAdvisor(question) };
   } catch (e) {
     return fail(e);
   }

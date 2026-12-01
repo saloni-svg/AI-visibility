@@ -14,7 +14,7 @@ type Who = { id: string | null; email: string | null };
 
 // Searches and runs (query log), with a readable name.
 const QUERIES: Record<string, string> = {
-  startAnalysis: "Visibility analysis", researchKeyword: "Keyword research", researchDomain: "Domain overview", researchPrompts: "Prompt research",
+  startAnalysis: "Visibility analysis", researchKeyword: "Keyword research", researchDomain: "Domain overview", askAgencyAdvisor: "Agency advisor", researchPrompts: "Prompt research",
   suggestTrackedKeywords: "Keyword suggestions", startPositionCheck: "Position check", startSiteAudit: "Site audit",
   startContentAgent: "Content agent run", startSeoPlan: "SEO agent run", explainChanges: "Change explainer",
   searchMySite: "Search own website", startPageFixes: "Page fixes", findTrackingLocations: "Location search",

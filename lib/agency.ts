@@ -90,3 +90,60 @@ export async function deleteClient(me: Profile, id: string) {
   const { error } = await db().from("agency_clients").delete().eq("id", id);
   if (error) throw new Error(dbError(error.message));
 }
+
+// ---- AI advisor ----
+import { claudeJson, hasClaude } from "./claude";
+import { agencyMetrics } from "./agency-metrics";
+
+export type AdvisorReport = {
+  summary: string;
+  highlights: string[];
+  risks: { client: string; reason: string; action: string }[];
+  actions: string[];
+  answer: string;
+};
+
+const ADVISOR_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["summary", "highlights", "risks", "actions", "answer"],
+  properties: {
+    summary: { type: "string" },
+    highlights: { type: "array", items: { type: "string" } },
+    risks: { type: "array", items: { type: "object", additionalProperties: false, required: ["client", "reason", "action"], properties: { client: { type: "string" }, reason: { type: "string" }, action: { type: "string" } } } },
+    actions: { type: "array", items: { type: "string" } },
+    answer: { type: "string" },
+  },
+};
+
+const ADVISOR_SYSTEM = `You are the operations advisor for a digital marketing agency (SEO, ads, social, web).
+You get the agency's client list and calculated metrics (new clients, churn, retention, growth, tenure, contracts ending,
+project status, services, team load). Use only this data; never invent clients, numbers or revenue.
+Return:
+- summary: 2-3 plain sentences on the agency's client health right now, quoting the key numbers (churn rate, new clients, net growth).
+- highlights: 2-4 short observations backed by the data (what's going well or changing).
+- risks: clients that need attention (status At risk / Needs attention, contract ending within 60 days, end date passed but still Active,
+  team unassigned, on hold), each with the reason and one concrete next action. Most urgent first, at most 6.
+- actions: 3-5 concrete next steps for the agency owner this month.
+- answer: if a question is given, answer it directly from the data (say plainly when the data can't answer it, and what to record
+  so it could); otherwise "".
+Mention data limits only when they matter (e.g. churn needs clients marked Ended with an end date; there is no revenue field).
+Plain, friendly English. No markdown.`;
+
+export async function agencyAdvisor(question: string): Promise<AdvisorReport> {
+  if (!hasClaude()) throw new Error("The advisor needs ANTHROPIC_API_KEY in .env.");
+  const [{ clients }, team] = await Promise.all([listClients(), teamMembers()]);
+  if (!clients.length) throw new Error("Add some clients first: the advisor works from your client list.");
+  const names = new Map(team.map((t) => [t.id, t.name]));
+  // Contact details are left out: the advisor doesn't need them.
+  const input = {
+    today: new Date().toISOString().slice(0, 10),
+    metrics: agencyMetrics(clients),
+    clients: clients.map((c) => ({
+      name: c.name, website: c.website, location: c.location, status: c.status, project_status: c.health,
+      services: c.services, team: c.team.map((id) => names.get(id) ?? "unknown"),
+      start_date: c.start_date, end_date: c.end_date, notes: c.notes?.slice(0, 400) ?? null, last_updated: c.updated_at.slice(0, 10),
+    })),
+    question: question.trim().slice(0, 500) || null,
+  };
+  const { data } = await claudeJson<AdvisorReport>({ system: ADVISOR_SYSTEM, input: JSON.stringify(input), schema: ADVISOR_SCHEMA, effort: "medium", maxTokens: 4000 });
+  return data;
+}
