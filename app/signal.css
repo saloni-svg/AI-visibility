@@ -22,7 +22,7 @@
   --sr-perplexity: #b9b3a6;
 
   --font-ui: var(--font-inter), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: var(--font-space), "Space Grotesk", var(--font-ui);
+  --font-display: var(--font-ui);
   --font-mono-sr: var(--font-mono), "JetBrains Mono", ui-monospace, Menlo, monospace;
 
   /* app-wide tokens mapped onto Signal Room */
@@ -406,3 +406,12 @@ html body input:focus, html body input:focus-visible, html body select:focus, ht
 .sr-score .sr-meter-wrap { margin-top: 0; }
 /* Numbers card: content centred in the row's height (no empty block at the bottom) */
 .sr-signal { display: flex; flex-direction: column; justify-content: center; }
+
+/* Headings and numbers in Inter: semibold, slightly tight, no quirky letterforms */
+h1, h2, h3, .sr-h1, .sr-card-head h2, .sr-score-num, .sr-stat-value, .sr-share, .sr-action h3, .sr-wordmark,
+.stat-value, .metric-value, .kw-big, .au-big, .rv-kpi, .gauge-score, .do-kpi-value, .ag-kpi-value, .mc-ring-big {
+  font-family: var(--font-ui) !important; font-weight: 600; letter-spacing: -0.02em;
+}
+.sr-h1 { letter-spacing: -0.025em !important; }
+.sr-score-num, .sr-stat-value { font-weight: 600; letter-spacing: -0.035em; }
+.sr-wordmark { font-weight: 700; letter-spacing: -0.03em; }
