@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CLIENT_STATUS, HEALTH, SERVICES, type AgencyClient, type ClientInput, type ClientStatus, type Health, type TeamMember } from "@/lib/agency-shared";
 import { changeClientHealth, removeClient, saveClient } from "../(dashboard)/agency/actions";
 import Icon from "./Icon";
@@ -284,14 +284,7 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
 
           <fieldset>
             <legend>Team assigned{!canAdd && <span className="muted"> (only owners and admins can change this)</span>}</legend>
-            <div className="ag-toggles">
-              {team.map((t) => (
-                <label key={t.id} className={`ag-toggle ag-person${f.team.includes(t.id) ? " is-on" : ""}`}>
-                  <input type="checkbox" checked={f.team.includes(t.id)} disabled={!canAdd} onChange={() => toggle("team", t.id)} />
-                  <span className="ag-avatar ag-avatar-sm">{initials(t.name)}</span>{t.name}
-                </label>
-              ))}
-            </div>
+            <TeamSelect team={team} value={f.team} disabled={!canAdd} onChange={(ids) => set("team", ids)} />
           </fieldset>
 
           <fieldset>
@@ -312,4 +305,63 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="ag-field"><span>{label}</span>{children}</label>;
+}
+
+// Team assigned: a dropdown with a checkbox per person, so several people can be picked.
+// The picked people show as tags in the box; each tag can be removed with its ×.
+function TeamSelect({ team, value, onChange, disabled }: { team: TeamMember[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const byId = new Map(team.map((t) => [t.id, t]));
+  const picked = value.map((id) => byId.get(id)).filter((t): t is TeamMember => !!t);
+  const shown = team.filter((t) => !q.trim() || `${t.name} ${t.email}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc, true); };
+  }, [open]);
+
+  return (
+    <div className="ag-ms" ref={box}>
+      <div className={`ag-ms-box${open ? " is-open" : ""}${disabled ? " is-disabled" : ""}`}>
+        {picked.length ? picked.map((t) => (
+          <span key={t.id} className="ag-ms-tag">
+            <span className="ag-avatar ag-avatar-sm">{initials(t.name)}</span>{t.name}
+            {!disabled && <button type="button" aria-label={`Remove ${t.name}`} onClick={() => toggle(t.id)}>×</button>}
+          </span>
+        )) : <span className="ag-ms-empty">Nobody assigned yet</span>}
+        <button type="button" className="ag-ms-toggle" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {picked.length ? "Change" : "Select team members"}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+      </div>
+      {open && (
+        <div className="ag-ms-menu" role="listbox" aria-multiselectable="true" aria-label="Team members">
+          <input className="ag-ms-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search team…" aria-label="Search team" autoFocus />
+          <ul>
+            {shown.map((t) => (
+              <li key={t.id}>
+                <label className={value.includes(t.id) ? "is-on" : ""}>
+                  <input type="checkbox" checked={value.includes(t.id)} onChange={() => toggle(t.id)} />
+                  <span className="ag-avatar ag-avatar-sm">{initials(t.name)}</span>
+                  <span className="ag-ms-name">{t.name}<small>{t.email}</small></span>
+                </label>
+              </li>
+            ))}
+            {!shown.length && <li className="ag-ms-none">No one matches.</li>}
+          </ul>
+          <div className="ag-ms-foot">
+            <span>{value.length} selected</span>
+            <button type="button" className="btn-secondary btn-small" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
