@@ -1,6 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk";
 import "./globals.css";
 import "./ryzeiq.css";
+import "./brand.css";
 import { Inter } from "next/font/google";
 
 // Inter everywhere, like digitalryze.com (headings, numbers and body text).

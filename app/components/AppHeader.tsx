@@ -1,6 +1,6 @@
 import "./app-frame-v5.css";
 import { Suspense } from "react";
-import BrandLockup from "./BrandMark";
+import NavDrawerButton from "./NavDrawerButton";
 import NavProgress from "./NavProgress";
 import PageViewLogger from "./PageViewLogger";
 import ProfileMenu from "./ProfileMenu";
@@ -11,8 +11,15 @@ import TopTools from "./TopTools";
 export default function AppHeader({ email, name, role, children }: { email: string; name?: string | null; role?: string | null; children?: React.ReactNode }) {
   return (
     <div className="app-frame">
-      <aside className="leftnav">
-        <BrandLockup />
+      <aside className="leftnav" id="rz-leftnav">
+        <div className="rz-side-brand">
+          <div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/dr-logo-white.png" alt="DigitalRYZE" width={164} height={28} />
+            <span className="rz-side-caption">RyzeIQ · Search &amp; AI visibility</span>
+          </div>
+          <NavDrawerButton />
+        </div>
         <Suspense fallback={<nav aria-label="Main" className="leftnav-groups" />}>
           <SideNav />
         </Suspense>

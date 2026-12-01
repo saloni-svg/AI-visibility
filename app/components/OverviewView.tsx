@@ -5,8 +5,8 @@ import { useState } from "react";
 import { COUNTRIES, COUNTRY_CODES } from "@/lib/countries";
 import type { Overview } from "@/lib/overview";
 import CountriesEditor from "./CountriesEditor";
-import Gauge from "./Gauge";
-import Icon from "./Icon";
+import { DarkGlowCard, EyebrowBadge, PastelStatCard, PillButton, ProgressRow, SegmentedTabs, SegmentMeter, StatusPill, Tick } from "./brand";
+import Icon, { type IconName } from "./Icon";
 import InsightsButton from "./InsightsButton";
 import PlatformSelect from "./PlatformSelect";
 import RunPicker from "./RunPicker";
@@ -22,6 +22,9 @@ const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.
 const INTENTS = ["informational", "commercial", "transactional", "navigational"] as const;
 const INTENT_COLORS = { informational: "var(--c4)", commercial: "var(--c1)", transactional: "var(--c2)", navigational: "var(--c3)" };
 const SOURCE_COLORS: Record<string, string> = { openai: "var(--openai)", ai_overview: "var(--c4)", gemini: "var(--gemini)", perplexity: "var(--perplexity)" };
+// Engine colours and icons in the distribution (digitalryze.com palette).
+const ENGINE_COLOR: Record<string, string> = { openai: "#3F45CF", gemini: "#E0A526", ai_overview: "#0B0B10", perplexity: "#5FAE58" };
+const ENGINE_ICON: Record<string, IconName> = { openai: "message", gemini: "sparkles", ai_overview: "search", perplexity: "globe" };
 const TABS = [
   { key: "performing", label: "Your performing topics" },
   { key: "topic-opportunities", label: "Topic opportunities" },
@@ -73,138 +76,169 @@ export default function OverviewView({
     { key: "citedPages", label: "Cited pages", color: "var(--c3)" },
   ];
 
+  const score = data.score ?? 0;
+  const level = data.score === null ? "n/a" : score < 30 ? "Low" : score < 50 ? "Fair" : score < 70 ? "Good" : "Strong";
+  const goTopics = (t: string) => { setTab(t); document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" }); };
+
   return (
-    <main className="dash">
-      <header className="page-header">
-        <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Visibility overview</p>
-          <h1>Visibility overview: <span className="muted-strong">{domain}</span></h1>
+    <main className="dash ov-v7">
+      {/* Dark glow hero: run, title, filters and the main actions */}
+      <header className="page-header rz-hero">
+        <div className="rz-hero-top">
+          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Analysis <span aria-hidden="true">›</span> Visibility overview</p>
+          <div className="header-actions">
+            <ReportActions kind="overview" domain={domain} shared={shared} title={`AI visibility overview - ${domain} - ${data.run.label}`} />
+          </div>
         </div>
-        <div className="header-actions">
-          <ReportActions kind="overview" domain={domain} shared={shared} title={`AI visibility overview - ${domain} - ${data.run.label}`} />
-          {!shared && <Link href={`/competitors?domain=${domain}`} className="btn-secondary">Competitor research</Link>}
-          {!shared && <Link href={`/analyze?domain=${domain}&force=1`} className="btn-primary btn-link">Run new check</Link>}
-        </div>
+        {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (
+          <StatusPill><RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></StatusPill>
+        )}
+        <h1 className="rz-h1">AI Visibility for <span className="muted-strong">{domain}</span></h1>
+        <p className="subtitle">How ChatGPT, Gemini, Perplexity and Google AI Overview talk about {domain}, from {data.answers} AI answers in this check.</p>
+        {!shared && (
+          <div className="rz-hero-filters">
+            <SegmentedTabs label="Country" items={[
+              { href: q({ country: "all" }), label: "🌐 Worldwide", active: params.country === "all" },
+              ...data.countryOptions.map((c) => ({ href: q({ country: c.code }), label: <>{c.flag} {c.name}</>, active: params.country === c.code })),
+            ]} />
+            <CountriesEditor
+              domain={domain}
+              selected={data.countryOptions.map((c) => c.code)}
+              options={COUNTRY_CODES.map((code) => ({ code, name: COUNTRIES[code].name, flag: COUNTRIES[code].flag }))}
+            />
+            <PlatformSelect value={params.platform} options={platforms} query={`domain=${domain}&country=${params.country}`} />
+          </div>
+        )}
+        {!shared && (
+          <div className="rz-hero-ctas">
+            <PillButton href={`/analyze?domain=${domain}&force=1`}>Run New Check</PillButton>
+            <PillButton href={`/competitors?domain=${domain}`} variant="secondary">Competitor Research</PillButton>
+          </div>
+        )}
       </header>
 
-      {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : <div className="filter-bar">
-        <nav className="segmented" aria-label="Country">
-          <Link href={q({ country: "all" })} scroll={false} aria-current={params.country === "all"}>🌐 Worldwide</Link>
-          {data.countryOptions.map((c) => (
-            <Link key={c.code} href={q({ country: c.code })} scroll={false} aria-current={params.country === c.code}>{c.flag} {c.code}</Link>
-          ))}
-        </nav>
-        <CountriesEditor
-          domain={domain}
-          selected={data.countryOptions.map((c) => c.code)}
-          options={COUNTRY_CODES.map((code) => ({ code, name: COUNTRIES[code].name, flag: COUNTRIES[code].flag }))}
-        />
-        <PlatformSelect value={params.platform} options={platforms} query={`domain=${domain}&country=${params.country}`} />
-        <RunPicker runs={data.runs} value={data.run.id} query={filterQuery} />
-      </div>}
-
-      <div className="ov-layout">
-        <div className="ov-main">
-      {/* Score + main metrics */}
-      <section id="summary" className="overview-top">
-        <div className="card score-card">
-          <h2>AI visibility</h2>
-          <Gauge score={data.score} band={data.band} />
-          <p className={`score-note${data.score !== null && data.score < 30 ? " score-low" : ""}`}>{data.scoreNote}</p>
-        </div>
-        <div className="card metrics-card">
-          <div className="metric-row">
-            {(["mentions", "citations", "citedPages"] as const).map((k, i) => (
-              <div className="metric" key={k}>
-                <span className="metric-label"><span className="dot" style={{ background: metricSeries[i].color }} />{metricSeries[i].label}</span>
-                <span className="metric-value">
-                  {data.metrics[k].value}
-                  <Delta value={data.metrics[k].value} prev={data.metrics[k].prev} />
-                </span>
-              </div>
-            ))}
-          </div>
-          {data.trend.length < 2 ? (
-            <div className="inline-empty">
-              <Icon name="trend" />
-              <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
+      {/* Snapshot: score and the three counts */}
+      <section id="summary" className="rz-section">
+        <EyebrowBadge>Snapshot</EyebrowBadge>
+        <h2 className="rz-h2">How AI Sees <em>Your Brand</em></h2>
+        <div className="rz-stats">
+          <DarkGlowCard as="article" className="rz-score">
+            <div className="rz-score-head">
+              <h3>AI Visibility</h3>
+              <span className={`rz-level rz-level-${level.toLowerCase().replace("/", "")}`}>{level}</span>
             </div>
-          ) : (
-            <TrendChart series={metricSeries} points={data.trend} unit="count" />
-          )}
-          <p className="note metric-help">
-            Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
-          </p>
+            <p className="rz-score-num">{data.score ?? "–"}<span>/100</span></p>
+            <SegmentMeter value={score} label={`AI visibility score: ${score} out of 100`} />
+            <p className="rz-score-note">{data.scoreNote}</p>
+          </DarkGlowCard>
+          <PastelStatCard tone="periwinkle" title="Mentions" definition="AI answers that name your brand."
+            value={data.metrics.mentions.value} extra={<Delta value={data.metrics.mentions.value} prev={data.metrics.mentions.prev} />} />
+          <PastelStatCard tone="mustard" title="Citations" definition={`Links to ${domain} inside AI answers.`}
+            value={data.metrics.citations.value} extra={<Delta value={data.metrics.citations.value} prev={data.metrics.citations.prev} />} />
+          <PastelStatCard tone="sage" title="Cited Pages" definition="Different pages of your site that AI linked to."
+            value={data.metrics.citedPages.value} extra={<Delta value={data.metrics.citedPages.value} prev={data.metrics.citedPages.prev} />} />
         </div>
+        {data.trend.length < 2 ? (
+          <p className="rz-dashed">
+            <Icon name="trend" size={16} /> Your trend line appears after a second check.
+            {!shared && <Link href={`/analyze?domain=${domain}&force=1`}>Run another check →</Link>}
+          </p>
+        ) : (
+          <div className="rz-card rz-trend">
+            <div className="rz-card-head"><h2>Trend</h2></div>
+            <TrendChart series={metricSeries} points={data.trend} unit="count" />
+          </div>
+        )}
       </section>
 
-
-        <section id="distribution" className="ov-engines">
-          <div className="ov-section-head"><h2>Distribution by AI source</h2></div>
-          {data.aiOverviewErrors.total > 0 && data.aiOverviewErrors.failed === data.aiOverviewErrors.total ? (
-              <p className="field-error ov-notice ov-notice-error">
-                AI Overview failed for every search: {data.aiOverviewErrors.message?.slice(0, 160)}. Run <code>npm run check:dataforseo</code> to test your DataForSEO login.
-              </p>
-            ) : data.aiOverviewErrors.failed > 0 ? (
-              <p className="note ov-notice">
-                {data.aiOverviewErrors.failed} of {data.aiOverviewErrors.total} Google searches failed on DataForSEO&apos;s side (temporary). The next check asks them again.
-              </p>
-            ) : data.distribution.some((d) => !d.available) ? (
-              <p className="note ov-notice">n/a: no answers from this source in this check. AI Overview needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.</p>
-            ) : null}
-          <div className="seg" role="group" aria-label="Show">
-            <button type="button" aria-pressed={!showPages} onClick={() => setDist("mentions")}>Mentions</button>
-            <button type="button" aria-pressed={showPages} onClick={() => setDist("pages")}>Cited pages</button>
+      {/* Distribution by AI source + What's next */}
+      <div className="rz-row-75">
+        <section id="distribution" className="rz-card rz-dist">
+          <div className="rz-card-head">
+            <h2>Distribution by AI Source</h2>
+            <div className="seg" role="group" aria-label="Show">
+              <button type="button" aria-pressed={!showPages} onClick={() => setDist("mentions")}>Mentions</button>
+              <button type="button" aria-pressed={showPages} onClick={() => setDist("pages")}>Cited pages</button>
+            </div>
           </div>
-          <ul className="ov-tiles">
-            {data.distribution.map((d) => {
-              const share = showPages ? d.pageShare : d.mentionShare;
-              const count = showPages ? d.pages : d.mentions;
-              return (
-                <li key={d.provider} className="ov-tile" style={{ ["--tile" as string]: SOURCE_COLORS[d.provider] }}>
-                  <span className="dist-name"><span className="dot" style={{ background: SOURCE_COLORS[d.provider] }} />{d.label}</span>
-                  <span className="ov-tile-values">
-                    <span className="num ov-tile-pct">{d.available ? pct(share) : "n/a"}</span>
-                    <span className="num strong ov-tile-count">{d.available ? count : "n/a"}</span>
-                  </span>
-                  <span className="ov-tile-bar" aria-hidden="true"><span style={{ width: `${d.available ? share * 100 : 0}%` }} /></span>
-                </li>
-              );
-            })}
+          {data.aiOverviewErrors.total > 0 && data.aiOverviewErrors.failed === data.aiOverviewErrors.total ? (
+            <p className="field-error ov-notice ov-notice-error">
+              AI Overview failed for every search: {data.aiOverviewErrors.message?.slice(0, 160)}. Run <code>npm run check:dataforseo</code> to test your DataForSEO login.
+            </p>
+          ) : data.aiOverviewErrors.failed > 0 ? (
+            <p className="note ov-notice">
+              {data.aiOverviewErrors.failed} of {data.aiOverviewErrors.total} Google searches failed on DataForSEO&apos;s side (temporary). The next check asks them again.
+            </p>
+          ) : data.distribution.some((d) => !d.available) ? (
+            <p className="note ov-notice">n/a: no answers from this source in this check.</p>
+          ) : null}
+          <ul className="rz-progress-list">
+            {data.distribution.map((d) => (
+              <ProgressRow key={d.provider} name={d.label} color={ENGINE_COLOR[d.provider] ?? "#525252"} available={d.available}
+                icon={<Icon name={ENGINE_ICON[d.provider] ?? "sparkles"} size={16} />}
+                share={showPages ? d.pageShare : d.mentionShare} count={showPages ? d.pages : d.mentions} />
+            ))}
           </ul>
-          <section id="countries" className="ov-countries">
-            <div className="ov-section-head"><h2>Mentions by country</h2></div>
-            {data.countries.every((c) => c.mentions === 0) ? (
-              <div className="inline-empty">
-                <Icon name="globe" />
-                <span>No mentions in these countries yet. Add countries with <b>+ Countries</b>.</span>
-              </div>
-            ) : (
-              <table className="ov-country-table">
-                <thead>
-                  <tr><th>Country</th><th className="num">Share</th><th className="num">Mentions</th></tr>
-                </thead>
-                <tbody>
-                  {data.countries.map((c, i) => (
-                    <tr key={c.code}>
-                      <td>{c.flag} {c.name}</td>
-                      <td className="num">
-                        <span className="ov-share">
-                          <span className="ov-share-bar" aria-hidden="true"><span style={{ width: `${c.share * 100}%`, background: ["var(--you)", "var(--perplexity)", "var(--c3)", "var(--c2)", "var(--c4)"][i % 5] }} /></span>
-                          {pct(c.share)}
-                        </span>
-                      </td>
-                      <td className="num strong">{c.mentions}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
+          <p className="note rz-dist-note">{showPages ? "Share of your cited pages per AI source, and how many." : "Share of your mentions per AI source, and how many answers named you."}</p>
         </section>
 
+        <DarkGlowCard id="next" className="rz-next">
+          <div className="rz-card-head">
+            <h2>What&apos;s Next?</h2>
+            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
+          </div>
+          {data.insights?.length ? (
+            <ul className="rz-next-list">
+              {data.insights.map((c) => (
+                <li key={c.title}>
+                  <Tick />
+                  <div>
+                    <h3>{c.title}</h3>
+                    <p>{c.body}</p>
+                    <button type="button" className="rz-arrow-link" onClick={() => goTopics(c.tab)}>{c.action} →</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rz-muted">Recommendations are written after each check, from the topics and websites below.</p>
+          )}
+        </DarkGlowCard>
+      </div>
+
+      <section id="countries" className="rz-card rz-countries">
+        <div className="rz-card-head"><h2>Mentions by Country</h2></div>
+        {data.countries.every((c) => c.mentions === 0) ? (
+          <div className="inline-empty">
+            <Icon name="globe" />
+            <span>No mentions in these countries yet. Add countries with <b>+ Countries</b>.</span>
+          </div>
+        ) : (
+          <table className="ov-country-table">
+            <thead>
+              <tr><th>Country</th><th className="num">Share</th><th className="num">Mentions</th></tr>
+            </thead>
+            <tbody>
+              {data.countries.map((c, i) => (
+                <tr key={c.code}>
+                  <td>{c.flag} {c.name}</td>
+                  <td className="num">
+                    <span className="ov-share">
+                      <span className="ov-share-bar" aria-hidden="true"><span style={{ width: `${c.share * 100}%`, background: ["#3F45CF", "#5FAE58", "#E0A526", "#ee5238", "#525252"][i % 5] }} /></span>
+                      {pct(c.share)}
+                    </span>
+                  </td>
+                  <td className="num strong">{c.mentions}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
       <section id="topics" className="topics-section">
-        <h2 className="section-title">Topics &amp; sources</h2>
+        <EyebrowBadge>Topics</EyebrowBadge>
+        <h2 className="rz-h2">Topics &amp; <em>Sources</em></h2>
         <div className="ov-topics">
         <div className="ov-vtabs" role="tablist" aria-label="Topics and sources" aria-orientation="vertical">
           {TABS.map((t) => (
@@ -258,32 +292,6 @@ export default function OverviewView({
           ))}
         </p>
       </section>
-        </div>
-        <aside className="ov-aside">
-      <section id="next" className="card next-card ov-next">
-        <div className="next-head">
-          <h2>What&apos;s next?</h2>
-          <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
-        </div>
-        {data.insights?.length ? (
-          <div className="next-grid ov-next-list">
-            {data.insights.map((c) => (
-              <article key={c.title} className="next-item">
-                <h3>{c.title}</h3>
-                <p>{c.body}</p>
-                <button type="button" className="link-btn" onClick={() => { setTab(c.tab); document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" }); }}>
-                  {c.action}
-                </button>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="note">Recommendations are written after each check, from the topics and websites below.</p>
-        )}
-      </section>
-
-        </aside>
-      </div>
     </main>
   );
 }
