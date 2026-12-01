@@ -5,7 +5,7 @@
    canvas, Sora for headings and numbers. Deliberately no orange or purple.
    ====================================================================== */
 :root {
-  --font-display: var(--font-ui);
+  --font-display: var(--font-sora), "Sora", var(--font-ui);
   --page: #eef2f8;
   --surface: #ffffff;
   --surface-2: #f5f7fc;
