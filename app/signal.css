@@ -415,3 +415,25 @@ h1, h2, h3, .sr-h1, .sr-card-head h2, .sr-score-num, .sr-stat-value, .sr-share, 
 .sr-h1 { letter-spacing: -0.025em !important; }
 .sr-score-num, .sr-stat-value { font-weight: 600; letter-spacing: -0.035em; }
 .sr-wordmark { font-weight: 700; letter-spacing: -0.03em; }
+
+/* ======================================================================
+   Balanced columns everywhere: no empty space under the shorter column.
+   ====================================================================== */
+/* Side-by-side card rows (Domain overview and similar): equal heights, content spread inside. */
+html body .do-grid, html body .do-grid-wide, html body .ag-charts, html body .chart-pair { align-items: stretch; }
+html body .do-stack { display: flex; flex-direction: column; gap: 18px; }
+html body .do-stack > .card { flex: 1 1 auto; }
+html body .do-grid > .card, html body .do-stack > .card, html body .ag-charts > .card, html body .chart-pair > .card { display: flex; flex-direction: column; }
+/* Lists and bars grow evenly to fill the card instead of leaving a block of space at the bottom */
+html body .do-panel > .mc-hbars, html body .do-panel > .do-intents, html body .ag-panel > .mc-hbars, html body .chart-pair .mc-hbars,
+html body .do-panel > .mc-stack { flex: 1 1 auto; align-content: space-evenly; }
+html body .do-panel > .do-intent-bar { margin-top: auto; }
+html body .do-panel > .do-intents { align-content: start; margin-bottom: auto; padding-top: 4px; }
+html body .do-map { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+/* Tables in a stretched card: the last row sits on the card's bottom edge (no dead strip) */
+html body .do-table-panel { justify-content: flex-start; }
+
+/* Side columns (Content agent runner, Keyword overview metrics, overview aside): follow while scrolling */
+html body .split-layout > .split-side { position: sticky; top: 92px; align-self: start; }
+html body .kw-metrics { top: 92px; }
+@media (max-width: 1000px) { html body .split-layout > .split-side { position: static; } }
