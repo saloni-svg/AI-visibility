@@ -73,7 +73,7 @@ export default function OverviewView({
   const showPages = params.dist === "pages";
   const metricSeries = [
     { key: "mentions", label: "Mentions", color: "var(--you)" },
-    { key: "citations", label: "Citations", color: "var(--perplexity)" },
+    { key: "citations", label: "Citations", color: "var(--c1)" },
     { key: "citedPages", label: "Cited pages", color: "var(--c3)" },
   ];
 
@@ -149,17 +149,20 @@ export default function OverviewView({
           <p className="note metric-help sr-help">
             Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
           </p>
+        </Card>
+
+        {/* Trend: its own full-width row */}
           {data.trend.length < 2 ? (
-            <p className="sr-dashed">
+            <p className="sr-dashed sr-span-12">
               <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
             </p>
           ) : (
-            <div className="sr-trend"><TrendChart series={metricSeries} points={data.trend} unit="count" /></div>
+            <Card className="sr-span-12 sr-trend-card"><TrendChart series={metricSeries} points={data.trend} unit="count" /></Card>
           )}
-        </Card>
 
-        {/* Where AI talks about you */}
-        <Card className="sr-span-7 sr-where" id="distribution">
+        {/* Left column: distribution, then mentions by country (no empty space next to What's next) */}
+        <div className="sr-span-7 sr-col">
+        <Card className="sr-where" id="distribution">
           <div className="sr-card-head">
             <h2>Distribution by AI source</h2>
             <PillToggle label="Show" items={[
@@ -194,26 +197,8 @@ export default function OverviewView({
           </table>
         </Card>
 
-        {/* Next moves */}
-        <Card tone="muted" className="sr-span-5 sr-next" id="next">
-          <div className="sr-card-head">
-            <h2>What&apos;s next?</h2>
-            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
-          </div>
-          {data.insights?.length ? (
-            <div className="sr-actions">
-              {data.insights.map((c) => (
-                <ActionCard key={c.title} title={c.title} body={c.body}
-                  action={<button type="button" className="sr-link" onClick={() => goTopics(c.tab)}>{c.action}</button>} />
-              ))}
-            </div>
-          ) : (
-            <p className="note">Recommendations are written after each check, from the topics and websites below.</p>
-          )}
-        </Card>
-
         {/* Mentions by country */}
-        <Card className="sr-span-12" id="countries">
+        <Card id="countries">
           <div className="sr-card-head"><h2>Mentions by country</h2></div>
           {data.countries.every((c) => c.mentions === 0) ? (
             <div className="inline-empty">
@@ -242,6 +227,26 @@ export default function OverviewView({
             </table>
           )}
         </Card>
+        </div>
+
+        {/* Next moves */}
+        <Card tone="muted" className="sr-span-5 sr-next" id="next">
+          <div className="sr-card-head">
+            <h2>What&apos;s next?</h2>
+            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
+          </div>
+          {data.insights?.length ? (
+            <div className="sr-actions">
+              {data.insights.map((c) => (
+                <ActionCard key={c.title} title={c.title} body={c.body}
+                  action={<button type="button" className="sr-link" onClick={() => goTopics(c.tab)}>{c.action}</button>} />
+              ))}
+            </div>
+          ) : (
+            <p className="note">Recommendations are written after each check, from the topics and websites below.</p>
+          )}
+        </Card>
+
       </div>
 
       <section id="topics" className="topics-section">

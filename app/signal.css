@@ -393,3 +393,16 @@ html body input:focus, html body input:focus-visible, html body select:focus, ht
 .domain-form-large .btn-primary:hover { background: #2a2d35; }
 .domain-form-large:focus-within input, .domain-form-large:focus-within .btn-primary { border-color: var(--sr-accent) !important; }
 .domain-form-large .field-error { flex-basis: 100%; }
+
+/* No stretched empty space: cards size to their content */
+.sr-grid { align-items: start; }
+.sr-col { display: grid; gap: 20px; align-content: start; min-width: 0; }
+.sr-grid > .sr-span-4, .sr-grid > .sr-span-8 { align-self: stretch; }
+/* Score card fills its height: number at the top, meter and note at the bottom */
+.sr-score { justify-content: space-between; }
+.sr-score .sr-meter-wrap { margin-top: auto; }
+.sr-grid > .sr-dashed { margin: 0; }
+.sr-score { justify-content: flex-start; }
+.sr-score .sr-meter-wrap { margin-top: 0; }
+/* Numbers card: content centred in the row's height (no empty block at the bottom) */
+.sr-signal { display: flex; flex-direction: column; justify-content: center; }
