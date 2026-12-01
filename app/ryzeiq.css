@@ -5,7 +5,7 @@
    canvas, Sora for headings and numbers. Deliberately no orange or purple.
    ====================================================================== */
 :root {
-  --font-display: var(--font-sora), "Sora", var(--font-ui);
+  --font-display: var(--font-ui);
   --page: #eef2f8;
   --surface: #ffffff;
   --surface-2: #f5f7fc;
@@ -336,3 +336,132 @@ html body .leftnav-profile .pm-caret { color: #aebbe0; transform: rotate(180deg)
 html body .leftnav-profile .pm-menu { top: auto; bottom: calc(100% + 8px); left: 0; right: auto; width: 100%; color: var(--text-primary); }
 html body .leftnav-profile .pm-email { max-width: 150px; }
 @media (max-width: 1000px) { html body .leftnav-profile { margin-top: 0; border-top: 0; padding-top: 0; } html body .leftnav-profile .pm-menu { bottom: auto; top: calc(100% + 8px); } }
+
+/* ======================================================================
+   DigitalRYZE theme (matches digitalryze.com): Inter everywhere, royal blue #4262F0 with a
+   blue-to-indigo gradient, deep indigo dark panels with soft blue/purple glows, clean white and
+   #FAFAFA surfaces with neutral greys, pill buttons and labels, 16px cards.
+   Overrides the colours above; layouts are unchanged.
+   ====================================================================== */
+:root {
+  --font-ui: var(--font-inter), "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, sans-serif;
+  --font-display: var(--font-ui);
+  --page: #f5f6fa;
+  --surface: #ffffff;
+  --surface-2: #fafafa;
+  --text-primary: #0a0a0a;
+  --text-secondary: #404040;
+  --text-muted: #737373;
+  --grid: #ededed;
+  --baseline: #d4d4d4;
+  --border: #e5e5e5;
+  --wash: rgba(10, 10, 10, 0.04);
+
+  --brand: #4262f0;
+  --brand-hover: #3450c7;
+  --brand-ink: #0e1046;          /* deep indigo, like the site's dark sections */
+  --lime: #8b5cf6;               /* violet highlight (the site's purple glow) */
+  --lime-soft: rgba(139, 92, 246, 0.12);
+  --grad: linear-gradient(135deg, #4a7dee 0%, #4338ca 100%);
+  --grad-soft: linear-gradient(135deg, rgba(66, 98, 240, 0.08), rgba(139, 92, 246, 0.08));
+  --ink: var(--brand);
+  --accent: #3450c7;
+  --accent-hover: #1e44c4;
+  --accent-soft: rgba(66, 98, 240, 0.1);
+
+  --you: #4262f0;
+  --other: #d4d4d4;
+  --c1: #8b5cf6;   /* violet */
+  --c2: #ee5238;   /* coral */
+  --c3: #f2b100;   /* amber */
+  --c4: #525252;   /* graphite */
+  --good: #1aa35a;
+  --good-soft: rgba(26, 163, 90, 0.11);
+  --bad: #e62e2e;
+  --bad-soft: rgba(230, 46, 46, 0.09);
+  --select-bg: rgba(66, 98, 240, 0.08);
+  --select-line: #4262f0;
+
+  --raise: 0 1px 2px rgba(10, 10, 10, 0.04), 0 4px 16px rgba(10, 10, 10, 0.05);
+  --raise-hover: 0 2px 4px rgba(10, 10, 10, 0.05), 0 14px 30px rgba(67, 56, 202, 0.14);
+  --radius: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --page: #050509; --surface: #0f1020; --surface-2: #14162a; --text-primary: #fafafa; --text-secondary: #a3a3a3; --text-muted: #8a8b93;
+    --grid: #1f2133; --baseline: #2e2e2e; --border: #24263a; --wash: rgba(255, 255, 255, 0.05);
+    --brand: #6f8bff; --brand-hover: #93a9ff; --brand-ink: #e0eafc; --ink: #6f8bff; --accent: #8da3f2; --accent-hover: #b9c8ff; --accent-soft: rgba(111, 139, 255, 0.14);
+    --you: #6f8bff; --other: #2e2e2e; --c1: #a78bfa; --c2: #f87563; --c3: #f2c454; --c4: #a3a3a3;
+    --good: #3ccf7f; --good-soft: rgba(60, 207, 127, 0.13); --bad: #f87171; --bad-soft: rgba(248, 113, 113, 0.12);
+    --select-bg: rgba(111, 139, 255, 0.14); --select-line: #6f8bff;
+  }
+}
+
+/* Canvas: plain light grey, no blue wash */
+body { background: var(--page); }
+h1, h2, h3, .stat-value, .rr-big, .metric-value, .kw-big, .au-big, .pt-plat-big, .rv-kpi, .gauge-score, .rz-name,
+.do-kpi-value, .ag-kpi-value, .mc-ring-big { font-family: var(--font-ui); letter-spacing: -0.025em; }
+h1 { font-weight: 700; }
+h2, h3 { font-weight: 650; }
+body { color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+
+/* Buttons: pill, blue-to-indigo gradient (as on the site) */
+.btn-primary, .btn-dark { border-radius: 9999px; background: var(--grad); box-shadow: 0 8px 20px rgba(67, 56, 202, 0.28); }
+.btn-primary:hover, .btn-dark:hover { background: linear-gradient(135deg, #3d7ce8 0%, #362ca8 100%); box-shadow: 0 14px 30px rgba(67, 56, 202, 0.4); }
+.btn-secondary { border-radius: 9999px; }
+html body .appbar .domain-form input { border-radius: 9999px 0 0 9999px; padding-left: 16px; }
+html body .appbar .domain-form .btn-primary { border-radius: 0 9999px 9999px 0; }
+html body .appbar-new { border-radius: 9999px; }
+.seg, .segmented, .cr-chart-tabs { border-radius: 9999px; }
+.seg button[aria-pressed="true"], .segmented a[aria-current="true"], .cr-chart-tabs button[aria-selected="true"] { border-radius: 9999px; background: #0a0a0a; box-shadow: 0 4px 12px rgba(10, 10, 10, 0.18); }
+.suggestion, .pill, .badge { border-radius: 9999px; }
+
+/* Cards: white, 16px corners, soft shadow; KPI top edge in the brand gradient */
+.card { border-radius: var(--radius); border-color: var(--border); }
+.stat-value, .do-kpi-value, .ag-kpi-value { color: var(--text-primary); }
+
+/* Top bar: white */
+html body .appbar { background: rgba(255, 255, 255, 0.92); border-bottom-color: var(--border); }
+
+/* Left navigation: the site's deep indigo with soft blue and purple glows */
+html body .leftnav {
+  background:
+    radial-gradient(260px 220px at 0% 0%, rgba(56, 102, 232, 0.35), transparent 70%),
+    radial-gradient(240px 260px at 100% 100%, rgba(168, 85, 247, 0.22), transparent 70%),
+    #0e1046;
+  border-right: 1px solid #1c1f5e;
+}
+html body .leftnav .brand-tag { color: #a5a9d6; }
+html body .leftnav-topic { color: #eceefe; }
+html body .leftnav-topic:hover { background: rgba(255, 255, 255, 0.07); }
+html body .leftnav-topic-icon { background: rgba(255, 255, 255, 0.08); color: #b4c2ff; }
+html body .leftnav-group.has-current .leftnav-topic-icon { background: var(--grad); color: #fff; box-shadow: 0 6px 14px rgba(67, 56, 202, 0.45); }
+html body .leftnav-caret { color: #8f93c4; }
+html body .leftnav-sub ul { border-left-color: #2a2e78; }
+html body .leftnav-group a { color: #d3d6f5; }
+html body .leftnav-group a:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+html body .leftnav-group a[aria-current="page"] { background: var(--grad); color: #fff; box-shadow: 0 6px 16px rgba(67, 56, 202, 0.4); border-radius: 9999px; }
+html body .leftnav-disabled { color: #7c80b3; }
+html body .leftnav .soon { background: rgba(139, 92, 246, 0.2); color: #d8c8ff; }
+html body .leftnav .rz-name span { background: linear-gradient(90deg, #8da3f2, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html body .leftnav-profile { border-top-color: #22266a; }
+html body .leftnav-profile .pm-button { background: rgba(255, 255, 255, 0.07); border-color: #2a2e78; }
+html body .leftnav-profile .pm-button:hover, html body .leftnav-profile .pm-button[aria-expanded="true"] { background: rgba(255, 255, 255, 0.12); border-color: #4262f0; }
+html body .leftnav-profile .pm-side-text span, html body .leftnav-profile .pm-caret { color: #a5a9d6; }
+.pm-avatar, .ag-avatar { background: var(--grad); box-shadow: 0 4px 12px rgba(67, 56, 202, 0.3); }
+.load-pill { background: #0e1046; border-radius: 9999px; }
+.load-spin { border-top-color: #8da3f2; }
+
+/* Sign-in screen: the site's dark hero (near-black with blue and purple glows) */
+html body .auth-brand {
+  background:
+    radial-gradient(circle at 15% 20%, rgba(56, 102, 232, 0.38), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(168, 85, 247, 0.3), transparent 48%),
+    #050509;
+}
+html body .auth-pitch .check { background: rgba(66, 98, 240, 0.22); color: #b4c2ff; }
+html body .auth-brand .rz-name span { background: linear-gradient(90deg, #8da3f2, #c4b5fd); -webkit-background-clip: text; background-clip: text; }
+
+/* Small section labels as pills, like the site's "What Is DigitalRYZE?" tags */
+.agent-report-label, .ag-form legend { color: var(--brand); }
+.kw-label, .stat-label, .do-kpi-label, .ag-kpi-label { color: var(--text-muted); }
