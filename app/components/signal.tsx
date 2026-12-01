@@ -19,12 +19,12 @@ export function StatBlock({ label, value, definition, extra }: { label: string; 
     <div className="sr-stat">
       <span className="sr-mono-label">{label}</span>
       <span className="sr-stat-value">{value}{extra}</span>
-      <p className="sr-stat-def">{definition}</p>
+      {definition && <p className="sr-stat-def">{definition}</p>}
     </div>
   );
 }
 
-// 20-segment meter: filled segments = score ÷ 5, with Low / Fair / Good / Strong underneath.
+// 20-segment meter: filled segments = score ÷ 5.
 export function SegmentMeter({ value, label }: { value: number; label: string }) {
   const filled = Math.round(Math.max(0, Math.min(100, value)) / 5);
   return (
@@ -32,7 +32,6 @@ export function SegmentMeter({ value, label }: { value: number; label: string })
       <div className="sr-meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-label={label}>
         {Array.from({ length: 20 }, (_, i) => <span key={i} className={i < filled ? "is-on" : ""} style={{ animationDelay: `${i * 25}ms` }} />)}
       </div>
-      <div className="sr-meter-scale" aria-hidden="true"><span>Low</span><span>Fair</span><span>Good</span><span>Strong</span></div>
     </div>
   );
 }
@@ -64,10 +63,12 @@ export function PillToggle({ items, label }: {
 }
 
 // A recommendation: mono index and tag, title, description, and an underlined action link.
-export function ActionCard({ index, tag, title, body, action }: { index: number; tag: string; title: string; body: string; action: React.ReactNode }) {
+export function ActionCard({ index, tag, title, body, action }: { index?: number; tag?: string; title: string; body: string; action: React.ReactNode }) {
   return (
     <article className="sr-action">
-      <div className="sr-action-meta"><span>{String(index).padStart(2, "0")}</span><span className="sr-action-tag">{tag}</span></div>
+      {(index !== undefined || tag) && (
+        <div className="sr-action-meta">{index !== undefined && <span>{String(index).padStart(2, "0")}</span>}{tag && <span className="sr-action-tag">{tag}</span>}</div>
+      )}
       <h3>{title}</h3>
       <p>{body}</p>
       {action}

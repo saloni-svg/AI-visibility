@@ -345,3 +345,29 @@ html body .do-table-panel { overflow-x: auto; }
   .sr-rail-btn { width: 40px; height: 44px; }
   .sr-logo-tile, .sr-rail-user .pm-avatar { width: 40px; height: 40px; }
 }
+
+/* ---------- Calmer type sizes ---------- */
+.sr-h1 { font-size: 30px !important; line-height: 1.15 !important; letter-spacing: -0.03em !important; }
+html body .dash > .sr-head .crumbs { margin: 0; }
+.sr-card-head h2 { font-size: 17px; letter-spacing: -0.02em; }
+.sr-score-num { font-size: 56px; line-height: 1; letter-spacing: -0.04em; margin: 0; }
+.sr-score-num .sr-mono { font-size: 14px; }
+.sr-score { gap: 14px; }
+.sr-meter span { height: 16px; }
+.sr-stat-value { font-size: 40px; letter-spacing: -0.03em; }
+.sr-help { margin: 14px 0 0; font-size: 13px; }
+.sr-dashed { margin-top: 12px; font-size: 13.5px; }
+.sr-share { font-size: 15px; }
+.sr-engines { font-size: 14px; }
+.sr-action h3 { font-size: 15px; letter-spacing: -0.01em; }
+.sr-action p { font-size: 13.5px; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.sr-btn { height: 44px; padding: 0 18px; font-size: 14px; border-radius: 10px; }
+.sr-wordmark { font-size: 18px; }
+html body .sr-command .domain-form input { font-size: 13.5px; }
+.sr-mono-label, .sr-eyebrow { font-size: 11.5px; }
+.ov-signal { gap: 22px; }
+@media (max-width: 1200px) { .sr-score-num { font-size: 56px; } .sr-stat-value { font-size: 40px; } }
+@media (max-width: 900px) { .sr-h1 { font-size: 26px !important; } .sr-score-num { font-size: 52px; } .sr-stat-value { font-size: 36px; } }
+/* Keep RunPicker's own "Data as of" text; space under the distribution bar */
+.sr-snapshot label { font: 500 12.5px var(--font-mono-sr); gap: 6px; }
+.sr-stacked { margin-bottom: 16px; }

@@ -25,10 +25,7 @@ const INTENT_COLORS = { informational: "var(--c4)", commercial: "var(--c1)", tra
 const SOURCE_COLORS: Record<string, string> = { openai: "var(--openai)", ai_overview: "var(--c4)", gemini: "var(--gemini)", perplexity: "var(--perplexity)" };
 // Engine colours ("Signal Room" chart series; Gemini uses the accent).
 const ENGINE_COLOR: Record<string, string> = { openai: "#15171C", gemini: "var(--sr-accent)", ai_overview: "#4C5BD4", perplexity: "#B9B3A6" };
-// Recommendations have no category of their own; the tag names the list each one points to.
-const TAB_TAG: Record<string, string> = {
-  performing: "STRENGTHEN", "topic-opportunities": "NEW CONTENT", "cited-sources": "SOURCES", "source-opportunities": "OUTREACH", "cited-pages": "PAGES",
-};
+
 const TABS = [
   { key: "performing", label: "Your performing topics" },
   { key: "topic-opportunities", label: "Topic opportunities" },
@@ -81,13 +78,11 @@ export default function OverviewView({
   ];
 
   const score = data.score ?? 0;
-  const level = data.score === null ? "n/a" : score < 30 ? "Low" : score < 50 ? "Fair" : score < 70 ? "Good" : "Strong";
   const goTopics = (t: string) => { setTab(t); document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" }); };
   const engines = data.distribution.map((d) => ({
     key: d.provider, name: d.label, color: ENGINE_COLOR[d.provider] ?? "#5E636D", available: d.available,
     share: showPages ? d.pageShare : d.mentionShare, count: showPages ? d.pages : d.mentions,
   }));
-  const engineTotal = engines.reduce((n, e) => n + (e.available ? e.count : 0), 0);
 
   return (
     <main className="dash ov-signal">
@@ -99,25 +94,24 @@ export default function OverviewView({
 
       <header className="page-header sr-head">
         <div className="sr-head-main">
-          <p className="sr-eyebrow">AI visibility / overview</p>
-          <h1 className="sr-h1">{domain}</h1>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Visibility overview</p>
+          <h1 className="sr-h1">Visibility overview: <span className="muted-strong">{domain}</span></h1>
           <div className="sr-filters">
             {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (
               <>
                 <div className="sr-toggle-row">
                   <PillToggle label="Country" items={[
-                    { key: "all", href: q({ country: "all" }), label: "Worldwide", active: params.country === "all" },
-                    ...data.countryOptions.map((c) => ({ key: c.code, href: q({ country: c.code }), label: c.name, active: params.country === c.code })),
+                    { key: "all", href: q({ country: "all" }), label: "🌐 Worldwide", active: params.country === "all" },
+                    ...data.countryOptions.map((c) => ({ key: c.code, href: q({ country: c.code }), label: <>{c.flag} {c.code}</>, active: params.country === c.code })),
                   ]} />
                   <CountriesEditor
                     domain={domain}
-                    label="+ Add country"
                     selected={data.countryOptions.map((c) => c.code)}
                     options={COUNTRY_CODES.map((code) => ({ code, name: COUNTRIES[code].name, flag: COUNTRIES[code].flag }))}
                   />
                 </div>
                 <PlatformSelect value={params.platform} options={platforms} query={`domain=${domain}&country=${params.country}`} />
-                <span className="sr-snapshot">Snapshot · <RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></span>
+                <span className="sr-snapshot"><RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></span>
               </>
             )}
           </div>
@@ -125,7 +119,7 @@ export default function OverviewView({
         {!shared && (
           <div className="sr-head-ctas">
             <Link href={`/competitors?domain=${domain}`} className="sr-btn sr-btn-outline">Competitor research</Link>
-            <Link href={`/analyze?domain=${domain}&force=1`} className="sr-btn sr-btn-accent">Run new check <span aria-hidden="true">→</span></Link>
+            <Link href={`/analyze?domain=${domain}&force=1`} className="sr-btn sr-btn-accent">Run new check</Link>
           </div>
         )}
       </header>
@@ -134,29 +128,30 @@ export default function OverviewView({
         {/* Score */}
         <Card tone="dark" as="article" className="sr-span-4 sr-score" id="summary">
           <div className="sr-card-head">
-            <h2>AI visibility score</h2>
-            <Badge>{level}</Badge>
+            <h2>AI visibility</h2>
+            <Badge>{data.band}</Badge>
           </div>
           <p className="sr-score-num">{data.score ?? "–"}<span className="sr-mono">/100</span></p>
-          <SegmentMeter value={score} label={`AI visibility score: ${score} out of 100`} />
+          <SegmentMeter value={score} label={`AI visibility: ${score} out of 100`} />
           <p className="sr-score-note">{data.scoreNote}</p>
         </Card>
 
         {/* Mentions, citations, cited pages */}
         <Card className="sr-span-8 sr-signal">
-          <div className="sr-card-head"><h2>Signal this snapshot</h2></div>
           <div className="sr-stats">
-            <StatBlock label="Mentions" value={data.metrics.mentions.value} definition="Answers that name you."
+            <StatBlock label="Mentions" value={data.metrics.mentions.value} definition=""
               extra={<Delta value={data.metrics.mentions.value} prev={data.metrics.mentions.prev} />} />
-            <StatBlock label="Citations" value={data.metrics.citations.value} definition={`Links to ${domain}.`}
+            <StatBlock label="Citations" value={data.metrics.citations.value} definition=""
               extra={<Delta value={data.metrics.citations.value} prev={data.metrics.citations.prev} />} />
-            <StatBlock label="Cited pages" value={data.metrics.citedPages.value} definition="Different pages of your site linked."
+            <StatBlock label="Cited pages" value={data.metrics.citedPages.value} definition=""
               extra={<Delta value={data.metrics.citedPages.value} prev={data.metrics.citedPages.prev} />} />
           </div>
+          <p className="note metric-help sr-help">
+            Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
+          </p>
           {data.trend.length < 2 ? (
             <p className="sr-dashed">
-              <Icon name="trend" size={16} /> Your trend line unlocks after a second check.
-              {!shared && <Link href={`/analyze?domain=${domain}&force=1`}>Run a new check →</Link>}
+              <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
             </p>
           ) : (
             <div className="sr-trend"><TrendChart series={metricSeries} points={data.trend} unit="count" /></div>
@@ -166,7 +161,7 @@ export default function OverviewView({
         {/* Where AI talks about you */}
         <Card className="sr-span-7 sr-where" id="distribution">
           <div className="sr-card-head">
-            <h2>Where AI talks about you</h2>
+            <h2>Distribution by AI source</h2>
             <PillToggle label="Show" items={[
               { key: "mentions", label: "Mentions", active: !showPages, onClick: () => setDist("mentions") },
               { key: "pages", label: "Cited pages", active: showPages, onClick: () => setDist("pages") },
@@ -185,7 +180,6 @@ export default function OverviewView({
           ) : null}
           <StackedBar label={`Share by AI source (${showPages ? "cited pages" : "mentions"})`}
             parts={engines.filter((e) => e.available).map((e) => ({ key: e.key, name: e.name, value: e.count, color: e.color }))} />
-          <p className="sr-mono sr-caption">{engineTotal} {showPages ? "cited pages" : "mentions"} total</p>
           <table className="sr-engines">
             <thead className="sr-only"><tr><th>AI source</th><th>Share</th><th>Count</th></tr></thead>
             <tbody>
@@ -203,14 +197,14 @@ export default function OverviewView({
         {/* Next moves */}
         <Card tone="muted" className="sr-span-5 sr-next" id="next">
           <div className="sr-card-head">
-            <h2>Next moves</h2>
-            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "↻ Regenerate" : "Write recommendations"} />
+            <h2>What&apos;s next?</h2>
+            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
           </div>
           {data.insights?.length ? (
             <div className="sr-actions">
-              {data.insights.map((c, i) => (
-                <ActionCard key={c.title} index={i + 1} tag={TAB_TAG[c.tab] ?? "NEXT STEP"} title={c.title} body={c.body}
-                  action={<button type="button" className="sr-link" onClick={() => goTopics(c.tab)}>{c.action} <span aria-hidden="true">→</span></button>} />
+              {data.insights.map((c) => (
+                <ActionCard key={c.title} title={c.title} body={c.body}
+                  action={<button type="button" className="sr-link" onClick={() => goTopics(c.tab)}>{c.action}</button>} />
               ))}
             </div>
           ) : (
@@ -224,7 +218,7 @@ export default function OverviewView({
           {data.countries.every((c) => c.mentions === 0) ? (
             <div className="inline-empty">
               <Icon name="globe" />
-              <span>No mentions in these countries yet. Add countries with <b>+ Add country</b>.</span>
+              <span>No mentions in these countries yet. Add countries with <b>+ Countries</b>.</span>
             </div>
           ) : (
             <table className="ov-country-table">
@@ -234,7 +228,7 @@ export default function OverviewView({
               <tbody>
                 {data.countries.map((c, i) => (
                   <tr key={c.code}>
-                    <td>{c.name}</td>
+                    <td>{c.flag} {c.name}</td>
                     <td className="num">
                       <span className="ov-share">
                         <span className="ov-share-bar" aria-hidden="true"><span style={{ width: `${c.share * 100}%`, background: ["#15171C", "var(--sr-accent)", "#4C5BD4", "#B9B3A6", "#5E636D"][i % 5] }} /></span>
