@@ -1,34 +1,26 @@
 import "./app-frame-v5.css";
 import { Suspense } from "react";
-import BrandLockup from "./BrandMark";
-import NavDrawerButton from "./NavDrawerButton";
+import IconRail from "./IconRail";
 import NavProgress from "./NavProgress";
 import PageViewLogger from "./PageViewLogger";
 import ProfileMenu from "./ProfileMenu";
-import SideNav from "./SideNav";
 import TopTools from "./TopTools";
 
-// App frame: navigation on the left; domain box, new analysis and account on top.
+// App frame ("Signal Room"): a 76px icon rail on the left, and a command bar on top with the
+// RyzeIQ wordmark, the domain box (⌘K) and the page's own actions (filled in by CommandSlot).
 export default function AppHeader({ email, name, role, children }: { email: string; name?: string | null; role?: string | null; children?: React.ReactNode }) {
   return (
-    <div className="app-frame">
-      <aside className="leftnav" id="rz-leftnav">
-        <div className="rz-side-brand">
-          <BrandLockup />
-          <NavDrawerButton />
-        </div>
-        <Suspense fallback={<nav aria-label="Main" className="leftnav-groups" />}>
-          <SideNav />
-        </Suspense>
-        <div className="leftnav-profile">
-          <ProfileMenu email={email} name={name} role={role} />
-        </div>
-      </aside>
+    <div className="app-frame sr-frame">
+      <Suspense fallback={<nav className="sr-rail" aria-label="Main" />}>
+        <IconRail profile={<ProfileMenu email={email} name={name} role={role} />} />
+      </Suspense>
       <div className="app-body">
-        <header className="appbar">
+        <header className="appbar sr-command">
           <div className="appbar-row">
+            <span className="sr-wordmark">RyzeIQ</span>
             <div className="appbar-tools">
               <Suspense fallback={null}><TopTools /></Suspense>
+              <div id="sr-command-actions" className="sr-command-actions" />
             </div>
           </div>
         </header>

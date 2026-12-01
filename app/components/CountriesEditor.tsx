@@ -9,10 +9,12 @@ export default function CountriesEditor({
   domain,
   selected,
   options,
+  label = "+ Countries",
 }: {
   domain: string;
   selected: string[];
   options: { code: string; name: string; flag: string }[];
+  label?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -34,7 +36,7 @@ export default function CountriesEditor({
   return (
     <div className="countries-editor">
       <button type="button" className="segmented-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-        + Countries
+        {label}
       </button>
       {open && (
         <div className="popover" role="dialog" aria-label="Countries to check">

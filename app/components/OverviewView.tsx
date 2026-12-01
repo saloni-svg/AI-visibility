@@ -4,8 +4,10 @@ import { useState } from "react";
 import { COUNTRIES, COUNTRY_CODES } from "@/lib/countries";
 import type { Overview } from "@/lib/overview";
 import CountriesEditor from "./CountriesEditor";
-import { DarkGlowCard, PastelStatCard, PillButton, ProgressRow, SegmentedTabs, SegmentMeter, StatusPill, Tick } from "./brand";
-import Icon, { type IconName } from "./Icon";
+import Link from "next/link";
+import CommandSlot from "./CommandSlot";
+import { ActionCard, Badge, Card, PillToggle, SegmentMeter, StackedBar, StatBlock } from "./signal";
+import Icon from "./Icon";
 import InsightsButton from "./InsightsButton";
 import PlatformSelect from "./PlatformSelect";
 import RunPicker from "./RunPicker";
@@ -21,9 +23,12 @@ const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.
 const INTENTS = ["informational", "commercial", "transactional", "navigational"] as const;
 const INTENT_COLORS = { informational: "var(--c4)", commercial: "var(--c1)", transactional: "var(--c2)", navigational: "var(--c3)" };
 const SOURCE_COLORS: Record<string, string> = { openai: "var(--openai)", ai_overview: "var(--c4)", gemini: "var(--gemini)", perplexity: "var(--perplexity)" };
-// Engine colours and icons in the distribution (digitalryze.com palette).
-const ENGINE_COLOR: Record<string, string> = { openai: "#3F45CF", gemini: "#E0A526", ai_overview: "#0B0B10", perplexity: "#5FAE58" };
-const ENGINE_ICON: Record<string, IconName> = { openai: "message", gemini: "sparkles", ai_overview: "search", perplexity: "globe" };
+// Engine colours ("Signal Room" chart series; Gemini uses the accent).
+const ENGINE_COLOR: Record<string, string> = { openai: "#15171C", gemini: "var(--sr-accent)", ai_overview: "#4C5BD4", perplexity: "#B9B3A6" };
+// Recommendations have no category of their own; the tag names the list each one points to.
+const TAB_TAG: Record<string, string> = {
+  performing: "STRENGTHEN", "topic-opportunities": "NEW CONTENT", "cited-sources": "SOURCES", "source-opportunities": "OUTREACH", "cited-pages": "PAGES",
+};
 const TABS = [
   { key: "performing", label: "Your performing topics" },
   { key: "topic-opportunities", label: "Topic opportunities" },
@@ -78,85 +83,94 @@ export default function OverviewView({
   const score = data.score ?? 0;
   const level = data.score === null ? "n/a" : score < 30 ? "Low" : score < 50 ? "Fair" : score < 70 ? "Good" : "Strong";
   const goTopics = (t: string) => { setTab(t); document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" }); };
+  const engines = data.distribution.map((d) => ({
+    key: d.provider, name: d.label, color: ENGINE_COLOR[d.provider] ?? "#5E636D", available: d.available,
+    share: showPages ? d.pageShare : d.mentionShare, count: showPages ? d.pages : d.mentions,
+  }));
+  const engineTotal = engines.reduce((n, e) => n + (e.available ? e.count : 0), 0);
 
   return (
-    <main className="dash ov-v7">
-      {/* Dark glow hero: run, title, filters and the main actions */}
-      <header className="page-header rz-hero">
-        <div className="rz-hero-top">
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Visibility overview</p>
-          <div className="header-actions">
-            <ReportActions kind="overview" domain={domain} shared={shared} title={`AI visibility overview - ${domain} - ${data.run.label}`} />
+    <main className="dash ov-signal">
+      {/* Page actions live in the top command bar */}
+      <CommandSlot>
+        <ReportActions kind="overview" domain={domain} shared={shared} title={`AI visibility overview - ${domain} - ${data.run.label}`} />
+      </CommandSlot>
+      {shared && <div className="sr-shared-actions"><ReportActions kind="overview" domain={domain} shared title={`AI visibility overview - ${domain} - ${data.run.label}`} /></div>}
+
+      <header className="page-header sr-head">
+        <div className="sr-head-main">
+          <p className="sr-eyebrow">AI visibility / overview</p>
+          <h1 className="sr-h1">{domain}</h1>
+          <div className="sr-filters">
+            {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (
+              <>
+                <div className="sr-toggle-row">
+                  <PillToggle label="Country" items={[
+                    { key: "all", href: q({ country: "all" }), label: "Worldwide", active: params.country === "all" },
+                    ...data.countryOptions.map((c) => ({ key: c.code, href: q({ country: c.code }), label: c.name, active: params.country === c.code })),
+                  ]} />
+                  <CountriesEditor
+                    domain={domain}
+                    label="+ Add country"
+                    selected={data.countryOptions.map((c) => c.code)}
+                    options={COUNTRY_CODES.map((code) => ({ code, name: COUNTRIES[code].name, flag: COUNTRIES[code].flag }))}
+                  />
+                </div>
+                <PlatformSelect value={params.platform} options={platforms} query={`domain=${domain}&country=${params.country}`} />
+                <span className="sr-snapshot">Snapshot · <RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></span>
+              </>
+            )}
           </div>
         </div>
-        {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (
-          <StatusPill><RunPicker runs={data.runs} value={data.run.id} query={filterQuery} /></StatusPill>
-        )}
-        <h1 className="rz-h1">Visibility overview: <span className="muted-strong">{domain}</span></h1>
         {!shared && (
-          <div className="rz-hero-filters">
-            <SegmentedTabs label="Country" items={[
-              { href: q({ country: "all" }), label: "🌐 Worldwide", active: params.country === "all" },
-              ...data.countryOptions.map((c) => ({ href: q({ country: c.code }), label: <>{c.flag} {c.code}</>, active: params.country === c.code })),
-            ]} />
-            <CountriesEditor
-              domain={domain}
-              selected={data.countryOptions.map((c) => c.code)}
-              options={COUNTRY_CODES.map((code) => ({ code, name: COUNTRIES[code].name, flag: COUNTRIES[code].flag }))}
-            />
-            <PlatformSelect value={params.platform} options={platforms} query={`domain=${domain}&country=${params.country}`} />
-          </div>
-        )}
-        {!shared && (
-          <div className="rz-hero-ctas">
-            <PillButton href={`/analyze?domain=${domain}&force=1`}>Run new check</PillButton>
-            <PillButton href={`/competitors?domain=${domain}`} variant="secondary">Competitor research</PillButton>
+          <div className="sr-head-ctas">
+            <Link href={`/competitors?domain=${domain}`} className="sr-btn sr-btn-outline">Competitor research</Link>
+            <Link href={`/analyze?domain=${domain}&force=1`} className="sr-btn sr-btn-accent">Run new check <span aria-hidden="true">→</span></Link>
           </div>
         )}
       </header>
 
-      {/* Snapshot: score and the three counts */}
-      <section id="summary" className="rz-section">
-        <div className="rz-stats">
-          <DarkGlowCard as="article" className="rz-score">
-            <div className="rz-score-head">
-              <h3>AI visibility</h3>
-              <span className={`rz-level rz-level-${level.toLowerCase().replace("/", "")}`}>{data.band}</span>
-            </div>
-            <p className="rz-score-num">{data.score ?? "–"}<span>/100</span></p>
-            <SegmentMeter value={score} label={`AI visibility score: ${score} out of 100`} />
-            <p className="rz-score-note">{data.scoreNote}</p>
-          </DarkGlowCard>
-          <PastelStatCard tone="periwinkle" title="Mentions" definition="" label=""
-            value={data.metrics.mentions.value} extra={<Delta value={data.metrics.mentions.value} prev={data.metrics.mentions.prev} />} />
-          <PastelStatCard tone="mustard" title="Citations" definition="" label=""
-            value={data.metrics.citations.value} extra={<Delta value={data.metrics.citations.value} prev={data.metrics.citations.prev} />} />
-          <PastelStatCard tone="sage" title="Cited pages" definition="" label=""
-            value={data.metrics.citedPages.value} extra={<Delta value={data.metrics.citedPages.value} prev={data.metrics.citedPages.prev} />} />
-        </div>
-        <p className="note metric-help">
-          Mentions: answers that name you. Citations: links to {domain}. Cited pages: different pages of your site linked.
-        </p>
-        {data.trend.length < 2 ? (
-          <p className="rz-dashed">
-            <Icon name="trend" size={16} /> <span>The trend line appears after your second check. Use <b>Run new check</b> on another day.</span>
-          </p>
-        ) : (
-          <div className="rz-card rz-trend">
-                        <TrendChart series={metricSeries} points={data.trend} unit="count" />
+      <div className="sr-grid">
+        {/* Score */}
+        <Card tone="dark" as="article" className="sr-span-4 sr-score" id="summary">
+          <div className="sr-card-head">
+            <h2>AI visibility score</h2>
+            <Badge>{level}</Badge>
           </div>
-        )}
-      </section>
+          <p className="sr-score-num">{data.score ?? "–"}<span className="sr-mono">/100</span></p>
+          <SegmentMeter value={score} label={`AI visibility score: ${score} out of 100`} />
+          <p className="sr-score-note">{data.scoreNote}</p>
+        </Card>
 
-      {/* Distribution by AI source + What's next */}
-      <div className="rz-row-75">
-        <section id="distribution" className="rz-card rz-dist">
-          <div className="rz-card-head">
-            <h2>Distribution by AI source</h2>
-            <div className="seg" role="group" aria-label="Show">
-              <button type="button" aria-pressed={!showPages} onClick={() => setDist("mentions")}>Mentions</button>
-              <button type="button" aria-pressed={showPages} onClick={() => setDist("pages")}>Cited pages</button>
-            </div>
+        {/* Mentions, citations, cited pages */}
+        <Card className="sr-span-8 sr-signal">
+          <div className="sr-card-head"><h2>Signal this snapshot</h2></div>
+          <div className="sr-stats">
+            <StatBlock label="Mentions" value={data.metrics.mentions.value} definition="Answers that name you."
+              extra={<Delta value={data.metrics.mentions.value} prev={data.metrics.mentions.prev} />} />
+            <StatBlock label="Citations" value={data.metrics.citations.value} definition={`Links to ${domain}.`}
+              extra={<Delta value={data.metrics.citations.value} prev={data.metrics.citations.prev} />} />
+            <StatBlock label="Cited pages" value={data.metrics.citedPages.value} definition="Different pages of your site linked."
+              extra={<Delta value={data.metrics.citedPages.value} prev={data.metrics.citedPages.prev} />} />
+          </div>
+          {data.trend.length < 2 ? (
+            <p className="sr-dashed">
+              <Icon name="trend" size={16} /> Your trend line unlocks after a second check.
+              {!shared && <Link href={`/analyze?domain=${domain}&force=1`}>Run a new check →</Link>}
+            </p>
+          ) : (
+            <div className="sr-trend"><TrendChart series={metricSeries} points={data.trend} unit="count" /></div>
+          )}
+        </Card>
+
+        {/* Where AI talks about you */}
+        <Card className="sr-span-7 sr-where" id="distribution">
+          <div className="sr-card-head">
+            <h2>Where AI talks about you</h2>
+            <PillToggle label="Show" items={[
+              { key: "mentions", label: "Mentions", active: !showPages, onClick: () => setDist("mentions") },
+              { key: "pages", label: "Cited pages", active: showPages, onClick: () => setDist("pages") },
+            ]} />
           </div>
           {data.aiOverviewErrors.total > 0 && data.aiOverviewErrors.failed === data.aiOverviewErrors.total ? (
             <p className="field-error ov-notice ov-notice-error">
@@ -169,68 +183,72 @@ export default function OverviewView({
           ) : data.distribution.some((d) => !d.available) ? (
             <p className="note ov-notice">n/a: no answers from this source in this check. AI Overview needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.</p>
           ) : null}
-          <ul className="rz-progress-list">
-            {data.distribution.map((d) => (
-              <ProgressRow key={d.provider} name={d.label} color={ENGINE_COLOR[d.provider] ?? "#525252"} available={d.available}
-                icon={<Icon name={ENGINE_ICON[d.provider] ?? "sparkles"} size={16} />}
-                share={showPages ? d.pageShare : d.mentionShare} count={showPages ? d.pages : d.mentions} />
-            ))}
-          </ul>
-        </section>
-
-        <DarkGlowCard id="next" className="rz-next">
-          <div className="rz-card-head">
-            <h2>What&apos;s next?</h2>
-            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "Rewrite" : "Write recommendations"} />
-          </div>
-          {data.insights?.length ? (
-            <ul className="rz-next-list">
-              {data.insights.map((c) => (
-                <li key={c.title}>
-                  <Tick />
-                  <div>
-                    <h3>{c.title}</h3>
-                    <p>{c.body}</p>
-                    <button type="button" className="rz-arrow-link" onClick={() => goTopics(c.tab)}>{c.action}</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="rz-muted">Recommendations are written after each check, from the topics and websites below.</p>
-          )}
-        </DarkGlowCard>
-      </div>
-
-      <section id="countries" className="rz-card rz-countries">
-        <div className="rz-card-head"><h2>Mentions by country</h2></div>
-        {data.countries.every((c) => c.mentions === 0) ? (
-          <div className="inline-empty">
-            <Icon name="globe" />
-            <span>No mentions in these countries yet. Add countries with <b>+ Countries</b>.</span>
-          </div>
-        ) : (
-          <table className="ov-country-table">
-            <thead>
-              <tr><th>Country</th><th className="num">Share</th><th className="num">Mentions</th></tr>
-            </thead>
+          <StackedBar label={`Share by AI source (${showPages ? "cited pages" : "mentions"})`}
+            parts={engines.filter((e) => e.available).map((e) => ({ key: e.key, name: e.name, value: e.count, color: e.color }))} />
+          <p className="sr-mono sr-caption">{engineTotal} {showPages ? "cited pages" : "mentions"} total</p>
+          <table className="sr-engines">
+            <thead className="sr-only"><tr><th>AI source</th><th>Share</th><th>Count</th></tr></thead>
             <tbody>
-              {data.countries.map((c, i) => (
-                <tr key={c.code}>
-                  <td>{c.flag} {c.name}</td>
-                  <td className="num">
-                    <span className="ov-share">
-                      <span className="ov-share-bar" aria-hidden="true"><span style={{ width: `${c.share * 100}%`, background: ["#3F45CF", "#5FAE58", "#E0A526", "#ee5238", "#525252"][i % 5] }} /></span>
-                      {pct(c.share)}
-                    </span>
-                  </td>
-                  <td className="num strong">{c.mentions}</td>
+              {engines.map((e) => (
+                <tr key={e.key}>
+                  <td><span className="sr-engine-name"><span className="sr-swatch" style={{ background: e.color }} aria-hidden="true" />{e.name}</span></td>
+                  <td className="sr-share">{e.available ? pct(e.share) : "n/a"}</td>
+                  <td className="sr-mono sr-count">{e.available ? e.count : "–"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-      </section>
+        </Card>
+
+        {/* Next moves */}
+        <Card tone="muted" className="sr-span-5 sr-next" id="next">
+          <div className="sr-card-head">
+            <h2>Next moves</h2>
+            <InsightsButton domain={domain} runId={data.run.id} label={data.insights ? "↻ Regenerate" : "Write recommendations"} />
+          </div>
+          {data.insights?.length ? (
+            <div className="sr-actions">
+              {data.insights.map((c, i) => (
+                <ActionCard key={c.title} index={i + 1} tag={TAB_TAG[c.tab] ?? "NEXT STEP"} title={c.title} body={c.body}
+                  action={<button type="button" className="sr-link" onClick={() => goTopics(c.tab)}>{c.action} <span aria-hidden="true">→</span></button>} />
+              ))}
+            </div>
+          ) : (
+            <p className="note">Recommendations are written after each check, from the topics and websites below.</p>
+          )}
+        </Card>
+
+        {/* Mentions by country */}
+        <Card className="sr-span-12" id="countries">
+          <div className="sr-card-head"><h2>Mentions by country</h2></div>
+          {data.countries.every((c) => c.mentions === 0) ? (
+            <div className="inline-empty">
+              <Icon name="globe" />
+              <span>No mentions in these countries yet. Add countries with <b>+ Add country</b>.</span>
+            </div>
+          ) : (
+            <table className="ov-country-table">
+              <thead>
+                <tr><th>Country</th><th className="num">Share</th><th className="num">Mentions</th></tr>
+              </thead>
+              <tbody>
+                {data.countries.map((c, i) => (
+                  <tr key={c.code}>
+                    <td>{c.name}</td>
+                    <td className="num">
+                      <span className="ov-share">
+                        <span className="ov-share-bar" aria-hidden="true"><span style={{ width: `${c.share * 100}%`, background: ["#15171C", "var(--sr-accent)", "#4C5BD4", "#B9B3A6", "#5E636D"][i % 5] }} /></span>
+                        {pct(c.share)}
+                      </span>
+                    </td>
+                    <td className="num sr-mono">{c.mentions}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
 
       <section id="topics" className="topics-section">
         <h2 className="section-title">Topics &amp; sources</h2>
