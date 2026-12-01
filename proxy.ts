@@ -75,6 +75,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next.js build files and the favicon.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Everything except Next.js build files and public images/icons (the browser-tab icon must load
+  // without signing in).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:png|svg|jpg|jpeg|webp|ico)$).*)"],
 };
