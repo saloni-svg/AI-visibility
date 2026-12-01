@@ -371,3 +371,25 @@ html body .sr-command .domain-form input { font-size: 13.5px; }
 /* Keep RunPicker's own "Data as of" text; space under the distribution bar */
 .sr-snapshot label { font: 500 12.5px var(--font-mono-sr); gap: 6px; }
 .sr-stacked { margin-bottom: 16px; }
+
+/* ---------- Focus without white gaps ---------- */
+/* Fields: the field's own border turns orange (no separate ring, no gap). */
+html body input:focus, html body input:focus-visible, html body select:focus, html body select:focus-visible, html body textarea:focus, html body textarea:focus-visible {
+  outline: none !important; border-color: var(--sr-accent) !important;
+}
+/* Everything else: the ring sits right on the element, no white gap. */
+:focus-visible { outline-offset: 0 !important; }
+
+/* Big domain box (start page): field and button joined, same height */
+.domain-form-large { flex-wrap: nowrap; gap: 0; align-items: stretch; }
+.domain-form-large input {
+  height: 56px; flex: 1; min-width: 0; margin: 0; padding: 0 18px; border: 1px solid var(--sr-ink); border-right: 0;
+  border-radius: 12px 0 0 12px; background: #fff; font-size: 16px;
+}
+.domain-form-large .btn-primary {
+  height: 56px; margin: 0; padding: 0 26px; border: 1px solid var(--sr-ink); border-radius: 0 12px 12px 0;
+  background: var(--sr-ink); color: #fff; font-size: 16px; white-space: nowrap;
+}
+.domain-form-large .btn-primary:hover { background: #2a2d35; }
+.domain-form-large:focus-within input, .domain-form-large:focus-within .btn-primary { border-color: var(--sr-accent) !important; }
+.domain-form-large .field-error { flex-basis: 100%; }
