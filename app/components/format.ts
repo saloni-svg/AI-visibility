@@ -34,3 +34,12 @@ export function fmtNum(n: number) {
   const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return `${neg ? "-" : ""}${rest ? `${rest},` : ""}${last3}${dec ? `.${dec}` : ""}`;
 }
+
+// Problems saved with a report, in plain words (e.g. DataForSEO's raw "402 Payment Required"
+// reply becomes "balance is used up"). Repeats are shown once.
+export function friendlyProblems(problems: string[]): string[] {
+  const out = problems.map((p) => (/\b402\b|40200|Payment Required|balance is used up/i.test(p)
+    ? "DataForSEO balance is used up. Top up at app.dataforseo.com → Billing, then press Update metrics."
+    : p));
+  return [...new Set(out)];
+}

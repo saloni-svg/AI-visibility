@@ -12,6 +12,8 @@ export const hasDataForSeo = () => !!(process.env.DATAFORSEO_LOGIN && process.en
 // One DataForSEO request. Their temporary search-engine errors (status 50000+, e.g. "Internal SE
 // Server Error" when Google results can't be fetched right now) usually clear within seconds, so
 // they're retried up to 4 times with growing, slightly random waits (3s, 7s, 15s, 25s).
+export const OUT_OF_CREDIT = "DataForSEO balance is used up. Top up at app.dataforseo.com → Billing, then press Update metrics.";
+
 export async function dataForSeo(path: string, tasks: unknown[], timeoutMs = 60_000, retry = true): Promise<any> {
   const auth = Buffer.from(`${requireEnv("DATAFORSEO_LOGIN")}:${requireEnv("DATAFORSEO_PASSWORD")}`).toString("base64");
   const waits = retry ? [3000, 7000, 15000, 25000] : [];
@@ -19,8 +21,13 @@ export async function dataForSeo(path: string, tasks: unknown[], timeoutMs = 60_
   // wait and often works on the next try, so it gets 2 quick retries.
   const seWaits = retry ? [2000, 5000] : [];
   for (let attempt = 0; ; attempt++) {
-    const raw = await postJson(`https://api.dataforseo.com/v3/${path}`, { Authorization: `Basic ${auth}` }, tasks, 1, timeoutMs);
+    const raw = await postJson(`https://api.dataforseo.com/v3/${path}`, { Authorization: `Basic ${auth}` }, tasks, 1, timeoutMs).catch((e: Error) => {
+      // Out of credit: say so plainly instead of showing DataForSEO's raw reply.
+      if (/\b402\b|40200|Payment Required/i.test(e.message)) throw new Error(OUT_OF_CREDIT);
+      throw e;
+    });
     const task = raw?.tasks?.[0];
+    if (task?.status_code === 40200 || raw?.status_code === 40200) throw new Error(OUT_OF_CREDIT);
     if (task?.status_code === 40101 && attempt < seWaits.length) {
       await new Promise((r) => setTimeout(r, seWaits[attempt] + Math.random() * 1000));
       continue;

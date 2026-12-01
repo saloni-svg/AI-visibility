@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import type { Idea, KeywordReport } from "@/lib/keyword-research";
 import { researchKeyword } from "../(dashboard)/actions";
 import Icon from "./Icon";
+import { friendlyProblems } from "./format";
 
 const flag = (code: string) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0))) : "🌐");
 const compact = (n: number | null | undefined) =>
@@ -142,7 +143,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
       )}
       {updateError && <p className="field-error">Couldn&apos;t update: {updateError}</p>}
       {r.notice && <p className="note kw-notice">{r.notice}</p>}
-      {r.problems.length > 0 &&<p className="note kw-problems">Some data couldn&apos;t be loaded: {r.problems.join(" · ")}</p>}
+      {r.problems.length > 0 &&<p className="note kw-problems">Some data couldn&apos;t be loaded: {friendlyProblems(r.problems).join(" · ")}</p>}
 
       {/* ---- Top cards ---- */}
       <div className="kw-layout">

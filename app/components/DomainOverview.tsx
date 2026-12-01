@@ -8,6 +8,7 @@ import type { DomainExtras, DomainReport } from "@/lib/domain-overview";
 import { researchDomain } from "../(dashboard)/actions";
 import { fmtDay, fmtMonth } from "./format";
 import Icon from "./Icon";
+import { friendlyProblems } from "./format";
 import { HBars, Ring, StackRows } from "./MiniCharts";
 import TrendChart from "./TrendChart";
 
@@ -381,7 +382,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
         <section className="card do-panel do-none"><Icon name="link" size={20} /><div><b>Backlink data unavailable</b><p className="note">The backlinks lookup failed; try Update data.</p></div></section>
       )}
 
-      {r.problems.length > 0 && <p className="note do-problems">Some data couldn&apos;t be loaded: {r.problems.join(" · ")}</p>}
+      {r.problems.length > 0 && <p className="note do-problems">Some data couldn&apos;t be loaded: {friendlyProblems(r.problems).join(" · ")}</p>}
     </div>
   );
 }
