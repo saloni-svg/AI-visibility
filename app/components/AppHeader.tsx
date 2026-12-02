@@ -11,7 +11,7 @@ import TopTools from "./TopTools";
 export default function AppHeader({ email, name, role, children }: { email: string; name?: string | null; role?: string | null; children?: React.ReactNode }) {
   return (
     <div className="app-frame sr-frame">
-      <Suspense fallback={<nav className="sr-rail" aria-label="Main" />}>
+      <Suspense fallback={<nav className="sr-nav" aria-label="Main" />}>
         <IconRail profile={<ProfileMenu email={email} name={name} role={role} />} />
       </Suspense>
       <div className="app-body">
