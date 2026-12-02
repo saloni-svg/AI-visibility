@@ -41,12 +41,19 @@ export default function MonthlyReports({ rows, accounts, accountsError, canEdit,
 
 function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; accounts: Record<Lists, Account[]>; canEdit: boolean; defaultMonth: string }) {
   const router = useRouter();
-  const [s, setS] = useState<ReportSettings>(row.settings);
+  // Sections whose source has no connected account start switched off.
+  const [s, setS] = useState<ReportSettings>(() => {
+    const x = { ...row.settings };
+    for (const src of SOURCES) if (src.list && !accounts[src.list].length) x[`include_${src.kind}`] = false;
+    return x;
+  });
   const [month, setMonth] = useState(defaultMonth);
   const [busy, setBusy] = useState<"" | "save" | "gen">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const dirty = JSON.stringify(s) !== JSON.stringify(row.settings) || !row.saved;
   const on = (k: ReportKind) => s[`include_${k}`];
+  // A data source with no account connected in Windsor.ai can't be switched on.
+  const noAccounts = (src: (typeof SOURCES)[number]) => !!src.list && !accounts[src.list].length;
   const months = [...new Set(row.reports.map((r) => r.month))].sort().reverse();
 
   async function save(next = s) {
@@ -60,8 +67,9 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
     const r = await generateMonthlyReport(s, month);
     setBusy("");
     if ("error" in r) return setMsg({ ok: false, text: r.error });
-    const parts = [r.made.length ? `Made: ${r.made.map((k) => LABEL[k as ReportKind]).join(", ")}.` : "", r.missing.length ? `Pick an account for: ${r.missing.join(", ")}.` : "", r.failed.length ? `Failed: ${r.failed.join("; ")}` : ""].filter(Boolean);
-    setMsg({ ok: !r.failed.length && r.made.length > 0, text: parts.join(" ") || "Nothing to make: turn on at least one source." });
+    const parts = [r.made.length ? `Report for ${monthName(month)} is ready (${r.made.length} section${r.made.length > 1 ? "s" : ""}). Download it below.` : "",
+      r.missing.length ? `Choose an account for ${r.missing.join(", ")} to include it.` : "", r.failed.length ? `Couldn't make: ${r.failed.join("; ")}` : ""].filter(Boolean);
+    setMsg({ ok: !r.failed.length && r.made.length > 0, text: parts.join(" ") || "Nothing to make: switch on at least one section." });
     router.refresh();
   }
 
@@ -82,7 +90,7 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
         {SOURCES.map((src) => (
           <div key={src.kind} className={`mr-source${on(src.kind) ? " is-on" : ""}`}>
             <label className="mr-toggle">
-              <input type="checkbox" role="switch" checked={on(src.kind)} disabled={!canEdit} onChange={(e) => setS({ ...s, [`include_${src.kind}`]: e.target.checked })} />
+              <input type="checkbox" role="switch" checked={on(src.kind) && !noAccounts(src)} disabled={!canEdit || noAccounts(src)} onChange={(e) => setS({ ...s, [`include_${src.kind}`]: e.target.checked })} />
               <span className="mr-switch" aria-hidden="true" />
               <b>{src.label}</b>
             </label>
@@ -116,9 +124,8 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
           {months.map((m) => (
             <div key={m} className="mr-month">
               <span className="mr-month-name">{monthName(m)}</span>
-              {row.reports.filter((r) => r.month === m).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).map((r) => (
-                <a key={r.id} className="mr-pdf" href={`/monthly-reports/pdf?id=${r.id}`} target="_blank" rel="noreferrer">{LABEL[r.kind]} PDF</a>
-              ))}
+              <a className="mr-pdf mr-pdf-main" href={`/monthly-reports/pdf?client=${row.client.id}&month=${m}`} target="_blank" rel="noreferrer">Download report (PDF)</a>
+              <span className="note">{row.reports.filter((r) => r.month === m && s[`include_${r.kind}`]).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).map((r) => LABEL[r.kind]).join(" · ")}</span>
             </div>
           ))}
         </div>

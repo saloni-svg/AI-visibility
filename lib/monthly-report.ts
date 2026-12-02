@@ -327,6 +327,20 @@ export async function listReports(): Promise<SavedReport[]> {
   return (data ?? []) as SavedReport[];
 }
 
+// Every section made for a client's month (only the sections still switched on).
+export async function loadMonth(clientId: string, month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Unknown month.");
+  const [{ data: client }, { data: rows }, { data: settings }] = await Promise.all([
+    db().from("agency_clients").select("name").eq("id", clientId).single(),
+    db().from("monthly_reports").select("kind, data").eq("client_id", clientId).eq("month", month),
+    db().from("report_settings").select("*").eq("client_id", clientId).maybeSingle(),
+  ]);
+  if (!client) throw new Error("Client not found.");
+  const sections = (rows ?? []).filter((r) => !settings || (settings as Record<string, unknown>)[`include_${r.kind}`] !== false) as { kind: ReportKind; data: unknown }[];
+  if (!sections.length) throw new Error("No report has been made for this month yet.");
+  return { client: client.name as string, sections };
+}
+
 export async function getReport(id: string) {
   const { data, error } = await db().from("monthly_reports").select("*, agency_clients(name, website)").eq("id", id).single();
   if (error) throw new Error("Report not found.");

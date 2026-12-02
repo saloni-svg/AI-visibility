@@ -1,20 +1,19 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { currentUser } from "@/lib/auth";
-import { getReport, KIND_LABEL, monthName } from "@/lib/monthly-report";
+import { loadMonth, monthName } from "@/lib/monthly-report";
 import { monthlyReportDoc } from "@/lib/pdf/monthly";
 
-// Download one saved monthly report as a PDF (signed-in users only).
+// Download a client's monthly report: every section made for that month, in one PDF.
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
   if (!(await currentUser())) return new Response("Sign in first.", { status: 401 });
-  const id = new URL(req.url).searchParams.get("id") ?? "";
+  const q = new URL(req.url).searchParams;
   try {
-    const r = await getReport(id);
-    const client = r.agency_clients?.name ?? "Client";
-    const buffer = await renderToBuffer(monthlyReportDoc(r.kind, r.data, client));
-    const file = `${KIND_LABEL[r.kind]} Report - ${client} - ${monthName(r.month)}.pdf`.replace(/[^\w .-]/g, "");
+    const { client, sections } = await loadMonth(q.get("client") ?? "", q.get("month") ?? "");
+    const buffer = await renderToBuffer(monthlyReportDoc(q.get("month")!, client, sections));
+    const file = `Monthly Report - ${client} - ${monthName(q.get("month")!)}.pdf`.replace(/[^\w .-]/g, "");
     return new Response(new Uint8Array(buffer), {
       headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${file}"`, "Cache-Control": "private, no-store" },
     });
