@@ -6,17 +6,27 @@ import type { ReportKind, ReportSettings, SavedReport } from "@/lib/monthly-repo
 import { generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
 
 type Account = { id: string; name: string };
+type Lists = "ads" | "ga4" | "gsc" | "gmb" | "meta";
+type AccountKey = "gmb_account" | "gsc_account" | "ga4_account" | "ads_account" | "meta_account";
 type RowData = { client: { id: string; name: string; website: string | null }; settings: ReportSettings; saved: boolean; reports: SavedReport[] };
-const SOURCES: { kind: ReportKind; label: string; key: "ads_account" | "ga4_account" | "gsc_account"; list: "ads" | "ga4" | "gsc" }[] = [
+// The report sections, in report order. Data sources need a Windsor.ai account; the others work
+// from the client's website (Keyword.com ranks, RyzeIQ AI visibility) or from the other sections.
+const SOURCES: { kind: ReportKind; label: string; key?: AccountKey; list?: Lists; hint?: string }[] = [
+  { kind: "gmb", label: "GMB (Google Business Profile)", key: "gmb_account", list: "gmb" },
+  { kind: "gsc", label: "Google Search Console", key: "gsc_account", list: "gsc" },
+  { kind: "web", label: "GA4", key: "ga4_account", list: "ga4" },
   { kind: "ads", label: "Google Ads", key: "ads_account", list: "ads" },
-  { kind: "web", label: "Website traffic (GA4)", key: "ga4_account", list: "ga4" },
-  { kind: "gsc", label: "Search Console", key: "gsc_account", list: "gsc" },
+  { kind: "meta", label: "Meta Ads", key: "meta_account", list: "meta" },
+  { kind: "ranks", label: "Keyword Rank Report", hint: "From Keyword.com tracking for the client's website." },
+  { kind: "recs", label: "Observations & Recommendations", hint: "Written from the sections above for the same month." },
+  { kind: "ai", label: "AI Insights", hint: "AI search visibility (ChatGPT, Gemini, Perplexity, AI Overview) from RyzeIQ checks." },
 ];
-const LABEL: Record<ReportKind, string> = { ads: "Google Ads", web: "Website traffic", gsc: "Search Console" };
+const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", web: "GA4", ads: "Google Ads", meta: "Meta Ads", ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights" };
+const ORDER: ReportKind[] = SOURCES.map((x) => x.kind);
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth }: {
-  rows: RowData[]; accounts: Record<"ads" | "ga4" | "gsc", Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string;
+  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string;
 }) {
   if (!rows.length) return <section className="card empty-state"><h2>No clients yet</h2><p className="note">Add clients in the Agency dashboard first.</p></section>;
   return (
@@ -29,7 +39,7 @@ export default function MonthlyReports({ rows, accounts, accountsError, canEdit,
   );
 }
 
-function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; accounts: Record<"ads" | "ga4" | "gsc", Account[]>; canEdit: boolean; defaultMonth: string }) {
+function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; accounts: Record<Lists, Account[]>; canEdit: boolean; defaultMonth: string }) {
   const router = useRouter();
   const [s, setS] = useState<ReportSettings>(row.settings);
   const [month, setMonth] = useState(defaultMonth);
@@ -76,10 +86,14 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
               <span className="mr-switch" aria-hidden="true" />
               <b>{src.label}</b>
             </label>
-            <select value={s[src.key] ?? ""} disabled={!canEdit || !on(src.kind)} onChange={(e) => setS({ ...s, [src.key]: e.target.value || null })} aria-label={`${src.label} account`}>
-              <option value="">Choose account…</option>
-              {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" ? "" : ` (${a.id})`}</option>)}
-            </select>
+            {src.key && src.list ? (
+              accounts[src.list].length ? (
+                <select value={s[src.key] ?? ""} disabled={!canEdit || !on(src.kind)} onChange={(e) => setS({ ...s, [src.key!]: e.target.value || null })} aria-label={`${src.label} account`}>
+                  <option value="">Choose account…</option>
+                  {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" ? "" : ` (${a.id})`}</option>)}
+                </select>
+              ) : <span className="note mr-hint">No {src.label} accounts connected in Windsor.ai yet (onboard.windsor.ai).</span>
+            ) : <span className="note mr-hint">{src.hint}{(src.kind === "ranks" || src.kind === "ai") && !row.client.website ? " Add the client's website first." : ""}</span>}
           </div>
         ))}
       </div>
@@ -89,8 +103,8 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
           {dirty && <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => save()}>{busy === "save" ? "Saving…" : "Save settings"}</button>}
           <span className="mr-gen">
             <input type="month" value={month} max={defaultMonth} onChange={(e) => setMonth(e.target.value)} aria-label="Report month" />
-            <button type="button" className="btn-primary" disabled={!!busy || !(s.include_ads || s.include_web || s.include_gsc)} onClick={generate}>
-              {busy === "gen" ? "Generating… (about a minute)" : "Generate now"}
+            <button type="button" className="btn-primary" disabled={!!busy || !ORDER.some((k) => s[`include_${k}`])} onClick={generate}>
+              {busy === "gen" ? "Generating… (1–2 minutes)" : "Generate now"}
             </button>
           </span>
         </div>
@@ -102,7 +116,7 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
           {months.map((m) => (
             <div key={m} className="mr-month">
               <span className="mr-month-name">{monthName(m)}</span>
-              {row.reports.filter((r) => r.month === m).map((r) => (
+              {row.reports.filter((r) => r.month === m).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).map((r) => (
                 <a key={r.id} className="mr-pdf" href={`/monthly-reports/pdf?id=${r.id}`} target="_blank" rel="noreferrer">{LABEL[r.kind]} PDF</a>
               ))}
             </div>

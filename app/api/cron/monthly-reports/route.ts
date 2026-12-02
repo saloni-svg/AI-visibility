@@ -1,5 +1,5 @@
 import { listClients } from "@/lib/agency";
-import { generateReports, lastFinishedMonth, loadSettings, type ReportKind } from "@/lib/monthly-report";
+import { generateReports, KINDS, lastFinishedMonth, loadSettings } from "@/lib/monthly-report";
 import { db } from "@/lib/supabase";
 
 // Runs daily (vercel.json). Makes last month's reports for every client with automatic reports
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     if (Date.now() - started > 220_000) { log.push({ stopped: "time limit; continues tomorrow" }); break; }
     const s = settings.get(c.id);
     if (!s?.auto || c.status === "ended") continue;
-    const todo = (["ads", "web", "gsc"] as ReportKind[]).filter((k) => s[`include_${k}`] && !have.has(`${c.id}|${k}`));
+    const todo = KINDS.filter((k) => s[`include_${k}`] && !have.has(`${c.id}|${k}`));
     if (!todo.length) continue;
     const r = await generateReports(s, month, todo);
     log.push({ client: c.name, ...r });

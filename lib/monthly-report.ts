@@ -1,3 +1,8 @@
+import { findBrand } from "./brands";
+import { claudeJson, hasClaude } from "./claude";
+import { hasKeywordCom } from "./keywordcom";
+import { loadOverview } from "./overview";
+import { loadRankReport } from "./rank-report";
 import { db } from "./supabase";
 import { hostOf, matchAccount, pickField, windsor, windsorAccounts, type WindsorAccount } from "./windsor";
 
@@ -5,11 +10,17 @@ import { hostOf, matchAccount, pickField, windsor, windsorAccounts, type Windsor
 // Console for one calendar month, compared with the month before. The data is saved in
 // monthly_reports (migration 0019); lib/pdf/monthly.tsx draws the PDF from it.
 
-export type ReportKind = "ads" | "web" | "gsc";
-export const KIND_LABEL: Record<ReportKind, string> = { ads: "Google Ads", web: "Website traffic", gsc: "Search Console" };
+export type ReportKind = "gmb" | "gsc" | "web" | "ads" | "meta" | "ranks" | "recs" | "ai";
+export const KINDS: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "recs", "ai"];
+export const KIND_LABEL: Record<ReportKind, string> = {
+  gmb: "Google Business Profile", gsc: "Search Console", web: "Website traffic", ads: "Google Ads", meta: "Meta Ads",
+  ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights",
+};
 export type ReportSettings = {
-  client_id: string; include_ads: boolean; include_web: boolean; include_gsc: boolean;
-  ads_account: string | null; ga4_account: string | null; gsc_account: string | null; auto: boolean;
+  client_id: string; auto: boolean;
+  include_gmb: boolean; include_gsc: boolean; include_web: boolean; include_ads: boolean; include_meta: boolean;
+  include_ranks: boolean; include_recs: boolean; include_ai: boolean;
+  gmb_account: string | null; gsc_account: string | null; ga4_account: string | null; ads_account: string | null; meta_account: string | null;
 };
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
@@ -281,14 +292,20 @@ export async function adsAccounts(): Promise<WindsorAccount[]> {
   return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export type AccountLists = { ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; error: string | null };
+// Accounts of any connector (empty when none is connected in Windsor.ai).
+async function simpleAccounts(connector: string, nameField = "account_name"): Promise<WindsorAccount[]> {
+  const rows = await windsor(connector, { fields: ["account_id", nameField], preset: "last_30d", maxRows: 5000 }).catch(() => [] as Row[]);
+  const m = new Map<string, WindsorAccount>();
+  for (const r of rows) { const id = String(r.account_id ?? ""); if (id && !m.has(id)) m.set(id, { id, name: String(r[nameField] ?? id), volume: 0 }); }
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export type AccountLists = { ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; gmb: WindsorAccount[]; meta: WindsorAccount[]; error: string | null };
 export async function accountLists(): Promise<AccountLists> {
-  const [ads, ga4, gsc] = await Promise.allSettled([adsAccounts(), windsorAccounts("googleanalytics4"), windsorAccounts("searchconsole")]);
+  const [ads, ga4, gsc, gmb, meta] = await Promise.allSettled([adsAccounts(), windsorAccounts("googleanalytics4"), windsorAccounts("searchconsole"), simpleAccounts("google_my_business"), simpleAccounts("facebook")]);
   const err = [ads, ga4, gsc].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-  return {
-    ads: ads.status === "fulfilled" ? ads.value : [], ga4: ga4.status === "fulfilled" ? ga4.value : [], gsc: gsc.status === "fulfilled" ? gsc.value : [],
-    error: err ? String((err.reason as Error)?.message ?? err.reason) : null,
-  };
+  const v = <T,>(r: PromiseSettledResult<T[]>) => (r.status === "fulfilled" ? r.value : []);
+  return { ads: v(ads), ga4: v(ga4), gsc: v(gsc), gmb: v(gmb), meta: v(meta), error: err ? String((err.reason as Error)?.message ?? err.reason) : null };
 }
 
 // Best guess of each Windsor account for a client: website for GA4 / Search Console, name for Ads.
@@ -296,9 +313,9 @@ export function guessAccounts(client: { name: string; website: string | null }, 
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const site = client.website ? hostOf(client.website) : "";
   const key = norm(client.name), root = norm(site.split(".")[0] ?? "");
-  const ads = lists.ads.find((a) => { const x = norm(a.name); return (key && (x.includes(key) || key.includes(x))) || (root && x.includes(root)); });
+  const byName = (l: WindsorAccount[]) => l.find((a) => { const x = norm(a.name); return (key && (x.includes(key) || key.includes(x))) || (root && x.includes(root)); })?.id ?? null;
   return {
-    ads: ads?.id ?? null,
+    ads: byName(lists.ads), gmb: byName(lists.gmb), meta: byName(lists.meta),
     ga4: site ? matchAccount(lists.ga4, site)?.id ?? null : null,
     gsc: site ? matchAccount(lists.gsc, site)?.id ?? null : null,
   };
@@ -316,24 +333,244 @@ export async function getReport(id: string) {
   return data as { id: string; month: string; kind: ReportKind; data: any; created_at: string; agency_clients: { name: string; website: string | null } };
 }
 
-// Builds and saves the client's reports for a month (only the sources turned on).
+// Builds and saves the client's reports for a month (only the sections turned on). Observations &
+// Recommendations is written last, from the other sections of the same month.
 export async function generateReports(s: ReportSettings, month: string, only?: ReportKind[]) {
-  const jobs: [ReportKind, string | null, (a: string, m: string) => Promise<unknown>][] = [
-    ["ads", s.include_ads ? s.ads_account : null, buildAdsReport],
-    ["web", s.include_web ? s.ga4_account : null, buildWebReport],
-    ["gsc", s.include_gsc ? s.gsc_account : null, buildGscReport],
-  ];
-  const wanted = jobs.filter(([k, acc]) => acc && (!only || only.includes(k)));
-  const missing = jobs.filter(([k, acc]) => (s[`include_${k}` as const]) && !acc).map(([k]) => KIND_LABEL[k]);
-  const results = await Promise.all(wanted.map(async ([kind, acc, build]) => {
-    try {
-      const data = await build(acc!, month);
-      const { error } = await db().from("monthly_reports").upsert({ client_id: s.client_id, month, kind, data, created_at: new Date().toISOString() }, { onConflict: "client_id,month,kind" });
-      if (error) throw new Error(error.message);
-      return { kind, ok: true as const };
-    } catch (e) {
-      return { kind, ok: false as const, error: (e as Error).message };
-    }
+  const { data: client } = await db().from("agency_clients").select("name, website").eq("id", s.client_id).single();
+  const site = client?.website ? hostOf(client.website) : null;
+  const need: Record<ReportKind, string | null> = {
+    gmb: s.gmb_account, gsc: s.gsc_account, web: s.ga4_account, ads: s.ads_account, meta: s.meta_account,
+    ranks: site, ai: site, recs: "ok",
+  };
+  const builders: Record<Exclude<ReportKind, "recs">, (acc: string) => Promise<unknown>> = {
+    gmb: (a) => buildGmbReport(a, month, site), gsc: (a) => buildGscReport(a, month), web: (a) => buildWebReport(a, month),
+    ads: (a) => buildAdsReport(a, month), meta: (a) => buildMetaReport(a, month), ranks: (d) => buildRanksReport(d, month), ai: (d) => buildAiReport(d, month),
+  };
+  const on = KINDS.filter((k) => s[`include_${k}`] && (!only || only.includes(k)));
+  const missing = on.filter((k) => !need[k]).map((k) => (k === "ranks" || k === "ai" ? `${KIND_LABEL[k]} (add the client's website)` : KIND_LABEL[k]));
+  const save = async (kind: ReportKind, data: unknown) => {
+    const { error } = await db().from("monthly_reports").upsert({ client_id: s.client_id, month, kind, data, created_at: new Date().toISOString() }, { onConflict: "client_id,month,kind" });
+    if (error) throw new Error(error.message);
+  };
+  const results = await Promise.all(on.filter((k) => k !== "recs" && need[k]).map(async (kind) => {
+    try { await save(kind, await builders[kind as Exclude<ReportKind, "recs">](need[kind]!)); return { kind, ok: true as const }; }
+    catch (e) { return { kind, ok: false as const, error: (e as Error).message }; }
   }));
+  if (on.includes("recs")) {
+    try {
+      const { data: rows } = await db().from("monthly_reports").select("kind, data").eq("client_id", s.client_id).eq("month", month).neq("kind", "recs");
+      await save("recs", await buildRecsReport(client?.name ?? "Client", month, rows ?? []));
+      results.push({ kind: "recs", ok: true });
+    } catch (e) { results.push({ kind: "recs", ok: false, error: (e as Error).message } as never); }
+  }
   return { results, missing };
+}
+
+// ---- Google Business Profile (Windsor.ai google_my_business + RyzeIQ's saved Google reviews) ----
+export type GmbTotals = { searchViews: number; mapsViews: number; calls: number; website: number; directions: number; messages: number; bookings: number };
+export type GmbReport = {
+  account: string; month: string; prev: string;
+  totals: { cur: GmbTotals; prev: GmbTotals };
+  daily: { cur: { date: string; views: number }[]; prev: { date: string; views: number }[] };
+  views: { label: string; value: number }[];
+  reviews: { count: number; average: number | null; replied: number; total: number; overall: number | null; latest: { author: string; rating: number; text: string; date: string }[] } | null;
+  problems: string[];
+};
+const GMB_METRICS = {
+  dm: ["business_impressions_desktop_maps"], ds: ["business_impressions_desktop_search"], mm: ["business_impressions_mobile_maps"], ms: ["business_impressions_mobile_search"],
+  calls: ["call_clicks"], website: ["website_clicks"], directions: ["business_direction_requests"], messages: ["business_conversations"], bookings: ["business_bookings"],
+};
+
+export async function buildGmbReport(account: string, month: string, site: string | null): Promise<GmbReport> {
+  const problems: string[] = [];
+  const prev = prevMonth(month);
+  const f: Record<string, string> = {};
+  for (const [k, c] of Object.entries(GMB_METRICS)) f[k] = (await pickField("google_my_business", c)) ?? c[0];
+  const fields = Object.values(f);
+  const get = (label: string, m: string, extra: string[] = []) =>
+    windsor("google_my_business", { ...monthRange(m), accounts: [account], fields: [...extra, ...fields], maxRows: 5000 })
+      .catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return [] as Row[]; });
+  const [cur, old] = await Promise.all([get("This month", month, ["date"]), get("Previous month", prev, ["date"])]);
+  const totals = (rows: Row[]): GmbTotals => ({
+    searchViews: sum(rows, f.ds) + sum(rows, f.ms), mapsViews: sum(rows, f.dm) + sum(rows, f.mm),
+    calls: sum(rows, f.calls), website: sum(rows, f.website), directions: sum(rows, f.directions), messages: sum(rows, f.messages), bookings: sum(rows, f.bookings),
+  });
+  const daily = (rows: Row[]) => {
+    const m = new Map<string, number>();
+    for (const r of rows) { const d = String(r.date ?? "").slice(0, 10); if (d) m.set(d, (m.get(d) ?? 0) + n(r[f.dm]) + n(r[f.ds]) + n(r[f.mm]) + n(r[f.ms])); }
+    return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([date, views]) => ({ date, views }));
+  };
+  // Google reviews already collected by RyzeIQ (Review management) for this website.
+  let reviews: GmbReport["reviews"] = null;
+  const brand = site ? await findBrand(site).catch(() => null) : null;
+  if (brand) {
+    const { range } = { range: monthRange(month) };
+    const { data } = await db().from("reviews").select("author, rating, text, published_at, owner_reply").eq("brand_id", brand.id);
+    const all = data ?? [];
+    const inMonth = all.filter((r) => r.published_at && r.published_at.slice(0, 10) >= range.from && r.published_at.slice(0, 10) <= range.to);
+    const avg = (l: typeof all) => (l.length ? l.reduce((s2, r) => s2 + (r.rating ?? 0), 0) / l.length : null);
+    if (all.length) reviews = {
+      count: inMonth.length, average: avg(inMonth), replied: inMonth.filter((r) => r.owner_reply).length, total: all.length, overall: avg(all),
+      latest: inMonth.slice(0, 8).map((r) => ({ author: r.author ?? "", rating: r.rating ?? 0, text: (r.text ?? "").slice(0, 300), date: r.published_at!.slice(0, 10) })),
+    };
+  }
+  const c = totals(cur);
+  return {
+    account, month, prev, totals: { cur: c, prev: totals(old) }, daily: { cur: daily(cur), prev: daily(old) },
+    views: [
+      { label: "Google Search – mobile", value: sum(cur, f.ms) }, { label: "Google Search – desktop", value: sum(cur, f.ds) },
+      { label: "Google Maps – mobile", value: sum(cur, f.mm) }, { label: "Google Maps – desktop", value: sum(cur, f.dm) },
+    ],
+    reviews, problems,
+  };
+}
+
+// ---- Meta Ads (Windsor.ai facebook) ----
+export type MetaTotals = { impressions: number; reach: number; clicks: number; cost: number; leads: number };
+export type MetaReport = {
+  account: string; accountName: string; currency: string; month: string; prev: string;
+  totals: { cur: MetaTotals; prev: MetaTotals };
+  daily: { cur: { date: string; clicks: number }[]; prev: { date: string; clicks: number }[] };
+  campaigns: { name: string; impressions: number; reach: number; clicks: number; cost: number; leads: number }[];
+  ads: { name: string; campaign: string; impressions: number; clicks: number; cost: number; leads: number }[];
+  problems: string[];
+};
+
+export async function buildMetaReport(account: string, month: string): Promise<MetaReport> {
+  const problems: string[] = [];
+  const prev = prevMonth(month);
+  const [campF, leadF, clickF] = await Promise.all([
+    pickField("facebook", ["campaign", "campaign_name"]), pickField("facebook", ["actions_lead", "leads", "actions_onsite_conversion_lead_grouped"]), pickField("facebook", ["clicks", "link_clicks"]),
+  ]);
+  const C = campF ?? "campaign", L = leadF ?? "actions_lead", K = clickF ?? "clicks";
+  const get = (label: string, m: string, fields: string[]) =>
+    windsor("facebook", { ...monthRange(m), accounts: [account], fields, maxRows: 5000 }).catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return [] as Row[]; });
+  const M = ["impressions", "reach", K, "spend"];
+  const [tCur, tPrev, leadCur, leadPrev, dCur, dPrev, camp, ads] = await Promise.all([
+    get("Totals", month, ["account_name", "account_currency", ...M]), get("Previous month", prev, M),
+    get("Leads", month, [L]), get("Previous leads", prev, [L]),
+    get("Daily clicks", month, ["date", K]), get("Previous daily clicks", prev, ["date", K]),
+    get("Campaigns", month, [C, ...M, L]), get("Ads", month, [C, "ad_name", "impressions", K, "spend", L]),
+  ]);
+  const totals = (rows: Row[], leads: Row[]): MetaTotals => ({ impressions: sum(rows, "impressions"), reach: sum(rows, "reach"), clicks: sum(rows, K), cost: sum(rows, "spend"), leads: sum(leads, L) });
+  const daily = (rows: Row[]) => {
+    const m = new Map<string, number>();
+    for (const r of rows) { const d = String(r.date ?? "").slice(0, 10); if (d) m.set(d, (m.get(d) ?? 0) + n(r[K])); }
+    return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([date, clicks]) => ({ date, clicks }));
+  };
+  return {
+    account, accountName: String(tCur[0]?.account_name ?? account), currency: String(tCur[0]?.account_currency ?? ""), month, prev,
+    totals: { cur: totals(tCur, leadCur), prev: totals(tPrev, leadPrev) },
+    daily: { cur: daily(dCur), prev: daily(dPrev) },
+    campaigns: camp.filter((r) => r[C]).map((r) => ({ name: String(r[C]), impressions: n(r.impressions), reach: n(r.reach), clicks: n(r[K]), cost: n(r.spend), leads: n(r[L]) }))
+      .sort((a, b) => b.cost - a.cost),
+    ads: ads.filter((r) => r.ad_name).map((r) => ({ name: String(r.ad_name), campaign: String(r[C] ?? ""), impressions: n(r.impressions), clicks: n(r[K]), cost: n(r.spend), leads: n(r[L]) }))
+      .sort((a, b) => b.leads - a.leads || b.clicks - a.clicks).slice(0, 15),
+    problems,
+  };
+}
+
+// ---- Keyword Rank Report (Keyword.com tracking, ranks at report time and change over the month) ----
+export type RanksReport = {
+  domain: string; month: string; checked: string | null; volumeSource: string | null;
+  summary: { tracked: number; top3: number; top10: number; top100: number; up: number; down: number; aiCited: number };
+  rows: { keyword: string; location: string; rank: number | null; change: number | null; best: number | null; volume: number | null; url: string | null; ai: string }[];
+};
+
+export async function buildRanksReport(domain: string, month: string): Promise<RanksReport> {
+  if (!hasKeywordCom()) throw new Error("Keyword rank tracking needs KEYWORDCOM_API_TOKEN.");
+  const r = await loadRankReport(domain);
+  if (!r.rows.length) throw new Error(`No keywords are tracked for ${domain} in Keyword.com.`);
+  const rows = r.rows.map((x) => ({ keyword: x.keyword, location: x.location.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "").trim(), rank: x.rank, change: x.change.month, best: x.best, volume: x.volume, url: x.url, ai: x.aiOverview }))
+    .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
+  return {
+    domain, month, checked: r.checked, volumeSource: r.metricsSource,
+    summary: {
+      tracked: rows.length, top3: rows.filter((x) => x.rank && x.rank <= 3).length, top10: rows.filter((x) => x.rank && x.rank <= 10).length,
+      top100: rows.filter((x) => x.rank).length, up: rows.filter((x) => (x.change ?? 0) > 0).length, down: rows.filter((x) => (x.change ?? 0) < 0).length,
+      aiCited: rows.filter((x) => x.ai === "cited").length,
+    },
+    rows,
+  };
+}
+
+// ---- AI Insights (RyzeIQ's AI search visibility: ChatGPT, Gemini, Perplexity, AI Overview) ----
+export type AiReport = {
+  domain: string; month: string; checkedAt: string; score: number | null; band: string; note: string;
+  metrics: { mentions: [number, number | null]; citations: [number, number | null]; pages: [number, number | null] };
+  engines: { name: string; share: number; mentions: number }[];
+  strong: { topic: string; visibility: number }[];
+  gaps: { topic: string; competitors: string[] }[];
+  sources: { domain: string; answers: number }[];
+  insights: { title: string; body: string }[];
+};
+
+export async function buildAiReport(domain: string, month: string): Promise<AiReport> {
+  const brand = await findBrand(domain);
+  if (!brand) throw new Error(`${domain} hasn't been analysed for AI visibility yet (run a check in AI Analysis first).`);
+  const o: any = await loadOverview({ domain, country: "all", platform: "all" });
+  if (o.state !== "ok") throw new Error(`No completed AI visibility check for ${domain} yet.`);
+  return {
+    domain, month, checkedAt: o.run.label, score: o.score, band: o.band, note: o.scoreNote,
+    metrics: {
+      mentions: [o.metrics.mentions.value, o.metrics.mentions.prev], citations: [o.metrics.citations.value, o.metrics.citations.prev], pages: [o.metrics.citedPages.value, o.metrics.citedPages.prev],
+    },
+    engines: (o.distribution ?? []).filter((d: any) => d.available).map((d: any) => ({ name: d.label, share: d.mentionShare, mentions: d.mentions })),
+    strong: (o.performingTopics ?? []).slice(0, 8).map((t: any) => ({ topic: t.name, visibility: t.visibility })),
+    gaps: (o.topicOpportunities ?? []).slice(0, 8).map((t: any) => ({ topic: t.name, competitors: t.topBrands ?? [] })),
+    sources: (o.citedSources ?? []).slice(0, 10).map((x: any) => ({ domain: x.domain, answers: x.answers })),
+    insights: (o.insights ?? []).map((i: any) => ({ title: i.title, body: i.body })),
+  };
+}
+
+// ---- Observations & Recommendations (written from the month's other sections) ----
+export type RecsReport = {
+  month: string; summary: string;
+  wins: string[];
+  observations: { area: string; text: string }[];
+  recommendations: { title: string; why: string; action: string; priority: "high" | "medium" | "low"; area: string }[];
+  nextMonth: string[];
+};
+
+const RECS_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["summary", "wins", "observations", "recommendations", "nextMonth"],
+  properties: {
+    summary: { type: "string" },
+    wins: { type: "array", items: { type: "string" } },
+    observations: { type: "array", items: { type: "object", additionalProperties: false, required: ["area", "text"], properties: { area: { type: "string" }, text: { type: "string" } } } },
+    recommendations: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "why", "action", "priority", "area"],
+      properties: { title: { type: "string" }, why: { type: "string" }, action: { type: "string" }, priority: { type: "string", enum: ["high", "medium", "low"] }, area: { type: "string" } } } },
+    nextMonth: { type: "array", items: { type: "string" } },
+  },
+};
+
+// Only the numbers that matter, so the prompt stays small.
+function digest(kind: string, d: any) {
+  const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+  switch (kind) {
+    case "ads": return { totals: d.totals, currency: d.currency, campaigns: d.campaigns?.slice(0, 8), topKeywords: d.keywords?.slice(0, 15), impressionShare: d.impressionShare };
+    case "web": return { totals: d.totals, channels: d.channels, keyEvents: d.keyEvents, devices: d.devices, landing: d.landing?.slice(0, 8) };
+    case "gsc": return { totals: d.totals, queries: d.queries?.slice(0, 15), pages: d.pages?.slice(0, 8) };
+    case "gmb": return pick(d, ["totals", "reviews"]);
+    case "meta": return { totals: d.totals, currency: d.currency, campaigns: d.campaigns?.slice(0, 8) };
+    case "ranks": return { summary: d.summary, keywords: d.rows?.slice(0, 30) };
+    case "ai": return pick(d, ["score", "band", "metrics", "engines", "gaps", "strong"]);
+    default: return d;
+  }
+}
+
+export async function buildRecsReport(client: string, month: string, rows: { kind: string; data: any }[]): Promise<RecsReport> {
+  if (!hasClaude()) throw new Error("Observations & Recommendations needs ANTHROPIC_API_KEY.");
+  if (!rows.length) throw new Error("Turn on at least one data section: the recommendations are written from it.");
+  const system = `You are a senior digital marketing account manager writing the "Observations & Recommendations" page of ${client}'s monthly report for ${monthName(month)}.
+You get this month's data per channel (with last month for comparison where present). Use only this data; never invent numbers. Quote real figures and % changes.
+- summary: 3-4 sentences for the client: how the month went overall across channels.
+- wins: 2-5 clear positives backed by numbers.
+- observations: 4-8 notable findings (drops, shifts, opportunities, risks), each with its area (e.g. Google Ads, Website, Search Console, Google Business Profile, Meta Ads, Keyword Rankings, AI Visibility).
+- recommendations: 4-7 concrete actions for next month, most valuable first, each with why (from the data), the action, a priority and its area.
+- nextMonth: 3-5 short focus points.
+Plain, client-friendly British English. No markdown.`;
+  const input = JSON.stringify({ client, month: monthName(month), previousMonth: monthName(prevMonth(month)), data: Object.fromEntries(rows.map((r) => [r.kind, digest(r.kind, r.data)])) });
+  const { data } = await claudeJson<Omit<RecsReport, "month">>({ system, input, schema: RECS_SCHEMA, effort: "medium", maxTokens: 6000 });
+  return { month, ...data };
 }

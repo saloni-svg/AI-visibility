@@ -2,7 +2,7 @@ import "../agency/agency.css";
 import "./reports.css";
 import { redirect } from "next/navigation";
 import { canAddClients, listClients } from "@/lib/agency";
-import { accountLists, guessAccounts, lastFinishedMonth, listReports, loadSettings } from "@/lib/monthly-report";
+import { accountLists, guessAccounts, lastFinishedMonth, listReports, loadSettings, type ReportSettings } from "@/lib/monthly-report";
 import { hasWindsor } from "@/lib/windsor";
 import { currentProfile } from "@/lib/users";
 import MonthlyReports from "../../components/MonthlyReports";
@@ -15,17 +15,21 @@ export default async function MonthlyReportsPage() {
   if (!me) redirect("/login");
   const [{ clients }, { settings, ready }, reports, lists] = await Promise.all([
     listClients(), loadSettings(), listReports().catch(() => []),
-    hasWindsor() ? accountLists() : Promise.resolve({ ads: [], ga4: [], gsc: [], error: "WINDSOR_API_KEY is not set." }),
+    hasWindsor() ? accountLists() : Promise.resolve({ ads: [], ga4: [], gsc: [], gmb: [], meta: [], error: "WINDSOR_API_KEY is not set." }),
   ]);
   const rows = clients.filter((c) => c.status !== "ended").map((c) => {
     const saved = settings.get(c.id);
     const guess = guessAccounts(c, lists);
     return {
       client: { id: c.id, name: c.name, website: c.website },
-      settings: saved ?? {
-        client_id: c.id, include_ads: !!guess.ads, include_web: !!guess.ga4, include_gsc: false,
-        ads_account: guess.ads, ga4_account: guess.ga4, gsc_account: guess.gsc, auto: true,
-      },
+      // Defaults: data sources with a matching account on, the rest off; saved settings win.
+      settings: {
+        client_id: c.id, auto: true,
+        include_gmb: !!guess.gmb, include_gsc: !!guess.gsc, include_web: !!guess.ga4, include_ads: !!guess.ads, include_meta: !!guess.meta,
+        include_ranks: false, include_recs: false, include_ai: false,
+        gmb_account: guess.gmb, gsc_account: guess.gsc, ga4_account: guess.ga4, ads_account: guess.ads, meta_account: guess.meta,
+        ...(saved ? Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== undefined)) : {}),
+      } as ReportSettings,
       saved: !!saved,
       reports: reports.filter((r) => r.client_id === c.id),
     };
@@ -38,7 +42,7 @@ export default async function MonthlyReportsPage() {
         <div>
           <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Monthly reports</p>
           <h1>Monthly reports</h1>
-          <p className="subtitle">Choose what goes into each client&apos;s report. Reports are made automatically after each month ends, or now with Generate.</p>
+          <p className="subtitle">Choose the sections of each client&apos;s report. Reports are made automatically after each month ends, or now with Generate now.</p>
         </div>
       </header>
       {!ready ? (
@@ -48,7 +52,7 @@ export default async function MonthlyReportsPage() {
         </section>
       ) : (
         <MonthlyReports rows={rows} canEdit={canAddClients(me)} defaultMonth={lastFinishedMonth()}
-          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc) }} accountsError={lists.error} />
+          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta) }} accountsError={lists.error} />
       )}
     </main>
   );
