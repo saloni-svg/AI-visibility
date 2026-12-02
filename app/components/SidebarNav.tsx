@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 export type Item = { label: string; href?: (domain: string) => string; match?: string; always?: boolean };
 export const GROUPS: { title: string; items: Item[] }[] = [
-  { title: "Agency", items: [{ label: "Agency dashboard", href: () => "/agency", match: "/agency", always: true }] },
+  { title: "Agency", items: [{ label: "Agency dashboard", href: () => "/agency", match: "/agency", always: true }, { label: "Monthly reports", href: () => "/monthly-reports", match: "/monthly-reports", always: true }] },
   {
     title: "AI Analysis",
     items: [

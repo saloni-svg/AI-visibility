@@ -1,0 +1,383 @@
+import { Document, G, Page, Path, Rect, Svg, Text, View } from "@react-pdf/renderer";
+import type { AdsReport, GscReport, ReportKind, WebReport } from "../monthly-report";
+import { monthName } from "../monthly-report";
+import { clean, Donut, Legend, LineChart } from "./kit"; // kit also registers the Inter font
+
+// Monthly client reports, laid out like the agency's report formats: a dark cover with a
+// curved ribbon, then one page per section with a grey title bar, centred section titles,
+// "this month vs last month" figures, charts and tables with coloured header rows.
+
+const INK = "#11182A", TEXT = "#3B3F4A", MUTED = "#7A8090", PREV = "#3A9AD9", UP = "#4CAF50", DOWN = "#D9534F", LINE = "#E6E6EC";
+const THEME: Record<ReportKind, { accent: string; head: string; zebra: string; title: [string, string]; cover: string }> = {
+  ads: { accent: "#FF3B30", head: "#04AE96", zebra: "#E5F7F1", title: ["Google Ads", "Report"], cover: "#FF3B30" },
+  web: { accent: "#2B7BF2", head: "#FF9900", zebra: "#FBE5CF", title: ["Website Traffic", "Report"], cover: "#2B7BF2" },
+  gsc: { accent: "#22B07D", head: "#3D5AFE", zebra: "#E8ECFF", title: ["Search Console", "Report"], cover: "#22B07D" },
+};
+
+const fmt = (v: number, d = 0) => v.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = (v: number, cur: string) => `${cur ? `${cur} ` : ""}${fmt(v, 2)}`;
+const ratio = (a: number, b: number) => (b ? a / b : 0);
+const dur = (s: number) => { const t = Math.round(s); return `${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+const shortDay = (iso: string) => `${Number(iso.slice(8, 10))}. ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`;
+
+// ---------- Frame ----------
+function Cover({ kind, client, month }: { kind: ReportKind; client: string; month: string }) {
+  const t = THEME[kind];
+  return (
+    <Page size="A4" style={{ backgroundColor: INK, fontFamily: "Inter", padding: 0 }}>
+      <View style={{ position: "absolute", top: 70, left: 50 }}>
+        <Text style={{ fontSize: 40, fontWeight: 700, color: t.cover, letterSpacing: -1 }}>{t.title[0]}</Text>
+        <Text style={{ fontSize: 40, fontWeight: 400, color: "#FFFFFF", letterSpacing: -1, marginTop: 2 }}>{t.title[1]}</Text>
+        <Text style={{ fontSize: 14, color: "#C9CEDA", marginTop: 24 }}>{clean(client)}</Text>
+        <Text style={{ fontSize: 11, color: "#8D94A6", marginTop: 4 }}>{monthName(month)}</Text>
+      </View>
+      <Svg width={595} height={780} style={{ position: "absolute", top: 0, left: 0 }}>
+        <Path d="M -10 520 C 140 560, 230 650, 300 640 C 360 630, 345 300, 380 210 C 420 120, 520 140, 610 210" stroke={t.cover} strokeWidth={44} fill="none" />
+        <Path d="M -10 470 C 140 510, 230 600, 300 590 C 360 580, 360 270, 410 200 C 450 150, 530 170, 610 240" stroke="#FFFFFF" strokeWidth={4} fill="none" />
+      </Svg>
+      <View style={{ position: "absolute", bottom: 46, right: 50, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <MarkTile size={26} />
+        <View>
+          <Text style={{ fontSize: 14, fontWeight: 700, color: "#FFFFFF" }}>RyzeIQ</Text>
+          <Text style={{ fontSize: 7.5, color: "#C9CEDA" }}>by DigitalRYZE · portal.digitalryze.com</Text>
+        </View>
+      </View>
+    </Page>
+  );
+}
+
+function MarkTile({ size = 22 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Rect x="0" y="0" width="32" height="32" rx="7" fill="#FF6B2C" />
+      <Path d="M7 23.5 L12.6 17.6 L16.2 21 L22.5 14.4" stroke="#15171C" strokeWidth={2.8} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M23.6 5.6 C24 7.7 24.7 8.4 26.8 8.8 C24.7 9.2 24 9.9 23.6 12 C23.2 9.9 22.5 9.2 20.4 8.8 C22.5 8.4 23.2 7.7 23.6 5.6 Z" fill="#15171C" />
+    </Svg>
+  );
+}
+
+// One content page: grey bar with the client name, a centred title, then the content.
+function SectionPage({ client, title, note, children, light = false }: { client: string; title: string; note?: string; children: React.ReactNode; light?: boolean }) {
+  return (
+    <Page size="A4" style={{ fontFamily: "Inter", fontSize: 8.5, color: TEXT, paddingTop: 92, paddingBottom: 52, paddingHorizontal: 14 }} wrap>
+      <View fixed style={{ position: "absolute", top: 0, left: 0, right: 0, height: 62, backgroundColor: light ? "#D9D9D9" : "#444444", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18 }}>
+        <Text style={{ fontSize: 17, fontWeight: 600, color: light ? "#444444" : "#FFFFFF" }}>{clean(client)}</Text>
+        <MarkTile size={26} />
+      </View>
+      <View fixed style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 34, backgroundColor: light ? "#D9D9D9" : "#444444" }} />
+      <Text style={{ fontSize: 15, fontWeight: 600, color: "#333333", textAlign: "center", marginBottom: note ? 8 : 16 }}>{title}</Text>
+      {note ? <Text style={{ fontSize: 8.5, color: MUTED, marginBottom: 14, marginHorizontal: 4 }}>{note}</Text> : null}
+      {children}
+    </Page>
+  );
+}
+
+// "This month" figure with last month's value and the change, like the formats' overview.
+type Fig = { label: string; value: string; unit?: string; prefix?: string; prev: string; change: number | null; lowerIsBetter?: boolean };
+function Figures({ items }: { items: Fig[] }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 14 }}>
+      {items.map((f) => {
+        const good = f.change == null ? null : f.lowerIsBetter ? f.change < 0 : f.change > 0;
+        return (
+          <View key={f.label} style={{ width: "33.33%", paddingHorizontal: 14, marginBottom: 22, alignItems: "center" }} wrap={false}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+              {f.prefix ? <Text style={{ fontSize: 10, fontWeight: 700, color: "#555", marginTop: 4, marginRight: 3 }}>{f.prefix}</Text> : null}
+              <Text style={{ fontSize: 26, color: "#4A4A4A" }}>{f.value}</Text>
+              {f.unit ? <Text style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{f.unit}</Text> : null}
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", width: "100%", marginTop: 6 }}>
+              <Text style={{ fontSize: 8.5, color: PREV }}>{f.prev}</Text>
+              {f.change != null ? <Text style={{ fontSize: 8.5, color: good ? UP : DOWN }}>{f.change >= 0 ? "▲" : "▼"} {fmt(f.change, 2)}%</Text> : null}
+            </View>
+            <Text style={{ fontSize: 7.5, fontWeight: 700, color: "#333", marginTop: 4, letterSpacing: 0.3 }}>{f.label.toUpperCase()}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+const change = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
+
+type TCol = { label: string; w: number; align?: "left" | "right" | "center" };
+function Grid({ kind, cols, rows, empty = "No data for this month." }: { kind: ReportKind; cols: TCol[]; rows: (string | React.ReactNode)[][]; empty?: string }) {
+  const t = THEME[kind];
+  if (!rows.length) return <Text style={{ color: MUTED, textAlign: "center", marginVertical: 12 }}>{empty}</Text>;
+  return (
+    <View style={{ marginHorizontal: 0 }}>
+      <View style={{ flexDirection: "row", backgroundColor: t.head, paddingVertical: 9, paddingHorizontal: 6 }} fixed>
+        {cols.map((c, i) => <Text key={i} style={{ width: `${c.w}%`, fontSize: 7.5, fontWeight: 700, color: "#FFFFFF", textAlign: c.align ?? (i ? "center" : "left") }}>{c.label}</Text>)}
+      </View>
+      {rows.map((r, ri) => (
+        <View key={ri} style={{ flexDirection: "row", backgroundColor: ri % 2 ? t.zebra : "#FFFFFF", paddingVertical: 7, paddingHorizontal: 6, alignItems: "center" }} wrap={false}>
+          {r.map((c, i) => (
+            <View key={i} style={{ width: `${cols[i].w}%` }}>
+              {typeof c === "string" ? <Text style={{ fontSize: 7.5, color: i ? TEXT : "#333", fontWeight: i ? 400 : 600, textAlign: cols[i].align ?? (i ? "center" : "left") }}>{clean(c)}</Text> : c}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// Grouped bars: this month vs last month for a few names.
+function PairBars({ items, color, prevColor = "#8E44AD", height = 160 }: { items: { label: string; cur: number; prev: number }[]; color: string; prevColor?: string; height?: number }) {
+  const W = 560, left = 34, bottom = 20, max = Math.max(1, ...items.flatMap((i) => [i.cur, i.prev]));
+  const step = (W - left) / Math.max(1, items.length), bw = Math.min(26, step / 4);
+  const y = (v: number) => (height - bottom) - (v / max) * (height - bottom - 8);
+  return (
+    <View style={{ alignItems: "center" }}>
+      <Legend items={[{ label: "Sessions", color }, { label: "Past Sessions", color: prevColor }]} />
+      <Svg width={W} height={height}>
+        <Path d={`M ${left} ${height - bottom} L ${W} ${height - bottom}`} stroke="#C8CCD8" strokeWidth={1} />
+        {items.map((it, i) => {
+          const cx = left + step * i + step / 2;
+          return (
+            <G key={i}>
+              <Rect x={cx - bw - 2} y={y(it.cur)} width={bw} height={(height - bottom) - y(it.cur)} fill={color} />
+              <Rect x={cx + 2} y={y(it.prev)} width={bw} height={(height - bottom) - y(it.prev)} fill={prevColor} />
+              <Text x={cx} y={height - 6} textAnchor="middle" style={{ fontSize: 7, fill: MUTED }}>{clean(it.label).slice(0, 22)}</Text>
+            </G>
+          );
+        })}
+      </Svg>
+    </View>
+  );
+}
+
+// Current month vs previous month by day of month (the formats' "Past …" line).
+function MonthLines({ cur, prev, label, color, prevColor = "#C39BD3" }: { cur: { date: string; v: number }[]; prev: { date: string; v: number }[]; label: string; color: string; prevColor?: string }) {
+  if (cur.length < 2) return <Text style={{ color: MUTED, textAlign: "center" }}>Not enough daily data.</Text>;
+  const len = Math.max(cur.length, prev.length);
+  return (
+    <View style={{ paddingHorizontal: 10 }}>
+      <LineChart labels={cur.map((d) => shortDay(d.date)).concat(Array(Math.max(0, len - cur.length)).fill(""))} height={190}
+        series={[{ name: label, color, values: Array.from({ length: len }, (_, i) => cur[i]?.v ?? null) },
+          { name: `Past ${label}`, color: prevColor, values: Array.from({ length: len }, (_, i) => prev[i]?.v ?? null) }]} />
+    </View>
+  );
+}
+
+const ACRONYMS: [string, string, string][] = [
+  ["SEO", "Search Engine Optimisation", "Improving the quality and quantity of traffic to a website from search engines"],
+  ["PPC", "Pay Per Click", "An advertising model where you pay per click instead of per impression"],
+  ["CVR", "Conversion Rate", "The percentage of clicks that turned into conversions (a sale, lead, form, call or other goal)"],
+  ["CPC", "Cost Per Click", "The average cost of a single click"],
+  ["CTR", "Click-through Rate", "The percentage of people who saw the ad or result and clicked it"],
+  ["CPM", "Cost Per Thousand Impressions", "The average cost for the ad to be shown 1,000 times"],
+  ["SERPs", "Search Engine Results Pages", "The pages Google and other search engines show for a search"],
+  ["SEM", "Search Engine Marketing", "All marketing aimed at getting traffic from search engines"],
+];
+// Reference values from the agency's report format (search vs display, all industries, GBP).
+const INDUSTRY = { cpc: [2.43, 0.25], ctr: [4.6, 0.46], cvr: [4.76, 1.07] };
+
+function Acronyms({ kind }: { kind: ReportKind }) {
+  return <Grid kind={kind} cols={[{ label: "Acronym", w: 12 }, { label: "Full Phrase", w: 28, align: "left" }, { label: "What it means", w: 60, align: "left" }]} rows={ACRONYMS.map((a) => [...a])} />;
+}
+
+// ---------- Google Ads ----------
+function AdsDoc({ r, client }: { r: AdsReport; client: string }) {
+  const c = r.totals.cur, p = r.totals.prev, cur = r.currency;
+  const ctr = (t: typeof c) => ratio(t.clicks, t.impressions) * 100, cpc = (t: typeof c) => ratio(t.cost, t.clicks), cvr = (t: typeof c) => ratio(t.conversions, t.clicks) * 100;
+  const pal = ["#0E7FA1", "#4AAED6", "#1BBF9A", "#F2C40F", "#8E44AD", "#E67E22"];
+  return (
+    <Document title={`Google Ads Report - ${client} - ${monthName(r.month)}`} author="DigitalRYZE" creator="RyzeIQ">
+      <Cover kind="ads" client={client} month={r.month} />
+      <SectionPage client={client} title="Account Performance Overview">
+        <Figures items={[
+          { label: "Impressions", value: fmt(c.impressions), prev: fmt(p.impressions), change: change(c.impressions, p.impressions) },
+          { label: "Clicks", value: fmt(c.clicks), prev: fmt(p.clicks), change: change(c.clicks, p.clicks) },
+          { label: "CTR (%)", value: fmt(ctr(c), 2), unit: "%", prev: `${fmt(ctr(p), 2)}%`, change: change(ctr(c), ctr(p)) },
+          { label: "Cost", value: fmt(c.cost, 2), prefix: cur, prev: money(p.cost, cur), change: change(c.cost, p.cost), lowerIsBetter: true },
+          { label: "Average CPC", value: fmt(cpc(c), 2), prefix: cur, prev: money(cpc(p), cur), change: change(cpc(c), cpc(p)), lowerIsBetter: true },
+          { label: "Conversions", value: fmt(c.conversions, 2), prev: fmt(p.conversions, 2), change: change(c.conversions, p.conversions) },
+          { label: "Conv. rate", value: fmt(cvr(c), 2), unit: "%", prev: `${fmt(cvr(p), 2)}%`, change: change(cvr(c), cvr(p)) },
+          { label: "Phone calls", value: fmt(c.calls), prev: fmt(p.calls), change: change(c.calls, p.calls) },
+        ]} />
+        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
+        <MonthLines label="Clicks" color="#04AE96" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="ads" cols={[{ label: "", w: 13 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 11 }, { label: `Average CPC (${cur})`, w: 17 }, { label: "Impressions", w: 13 }, { label: `Average CPM (${cur})`, w: 15 }, { label: `Cost (${cur})`, w: 11 }, { label: "Conversions", w: 10 }]}
+            rows={[[monthName(r.month), fmt(c.clicks), fmt(ctr(c), 2), fmt(cpc(c), 2), fmt(c.impressions), fmt(ratio(c.cost, c.impressions) * 1000, 2), fmt(c.cost, 2), fmt(c.conversions, 2)]]} />
+        </View>
+      </SectionPage>
+
+      <SectionPage client={client} title="Network Performance">
+        <View style={{ alignItems: "center", marginBottom: 14 }}>
+          <Donut size={170} slices={r.networks.map((n, i) => ({ label: n.name, value: n.clicks, color: pal[i % pal.length] }))} />
+          <Legend items={r.networks.map((n, i) => ({ label: n.name, color: pal[i % pal.length] }))} />
+        </View>
+        <Grid kind="ads" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 14 }, { label: "Clicks", w: 14 }, { label: "CTR (%)", w: 13 }, { label: `Cost (${cur})`, w: 15 }, { label: "Conversions", w: 14 }]}
+          rows={r.networks.map((n) => [n.name, fmt(n.impressions), fmt(n.clicks), fmt(ratio(n.clicks, n.impressions) * 100, 2), fmt(n.cost, 2), fmt(n.conversions, 2)])} />
+      </SectionPage>
+
+      <SectionPage client={client} title="Impression Share Performance">
+        {r.dailyShare.length > 1 && (
+          <View style={{ paddingHorizontal: 10, marginBottom: 14 }}>
+            <LineChart labels={r.dailyShare.map((d) => shortDay(d.date))} height={170}
+              series={[{ name: "Search IS", color: "#9FCBB0", values: r.dailyShare.map((d) => d.search) }, { name: "Display IS", color: "#1BBF9A", values: r.dailyShare.map((d) => d.display) }]} />
+            <Legend items={[{ label: "Search IS", color: "#9FCBB0" }, { label: "Display IS", color: "#1BBF9A" }]} />
+          </View>
+        )}
+        <Grid kind="ads" cols={[{ label: "", w: 50 }, { label: "Search IS", w: 25 }, { label: "Display IS", w: 25 }]}
+          rows={r.impressionShare.map((s) => [s.campaign, s.search == null ? "–" : fmt(s.search, 2), s.display == null ? "0.00" : fmt(s.display, 2)])} />
+      </SectionPage>
+
+      <SectionPage client={client} title="Campaign Performance">
+        <View style={{ alignItems: "center", marginBottom: 14 }}>
+          <Donut size={170} slices={r.campaigns.map((x, i) => ({ label: x.name, value: x.clicks, color: pal[i % pal.length] }))} />
+          <Legend items={r.campaigns.map((x, i) => ({ label: x.name, color: pal[i % pal.length] }))} />
+        </View>
+        <Grid kind="ads" cols={[{ label: "", w: 26 }, { label: "Impressions", w: 12 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 10 }, { label: `Cost (${cur})`, w: 13 }, { label: `Average CPC (${cur})`, w: 16 }, { label: "Conversions", w: 13 }]}
+          rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(ratio(x.cost, x.clicks), 2), fmt(x.conversions, 2)])} />
+      </SectionPage>
+
+      <SectionPage client={client} title={`Ad Group Performance - Top ${Math.min(15, r.adGroups.length) || 15}`}>
+        <Grid kind="ads" cols={[{ label: "", w: 22 }, { label: "Campaign Name", w: 18 }, { label: "Clicks", w: 8 }, { label: `Average CPC (${cur})`, w: 13 }, { label: "CTR (%)", w: 9 }, { label: "Impressions", w: 10 }, { label: `Cost (${cur})`, w: 10 }, { label: "Conversions", w: 10 }]}
+          rows={r.adGroups.map((g) => [g.name, g.campaign, fmt(g.clicks), fmt(ratio(g.cost, g.clicks), 2), fmt(ratio(g.clicks, g.impressions) * 100, 2), fmt(g.impressions), fmt(g.cost, 2), fmt(g.conversions, 2)])} />
+      </SectionPage>
+
+      <SectionPage client={client} title={`Ad Copy Performance - Top ${Math.min(20, r.ads.length) || 20}`}>
+        <Grid kind="ads" cols={[{ label: "", w: 40 }, { label: "Clicks", w: 7 }, { label: `Average CPC (${cur})`, w: 10 }, { label: "CTR (%)", w: 7 }, { label: "Impressions", w: 10 }, { label: `Cost (${cur})`, w: 8 }, { label: "Conversions", w: 9 }, { label: "Campaign Name", w: 9 }]}
+          rows={r.ads.map((a) => [
+            <View key="ad">
+              <Text style={{ fontSize: 7.5, color: "#1A0DAB", textDecoration: "underline" }}>{clean(a.headlines.length ? a.headlines.join(" | ") : "{ Dynamically Generated Headline }")}</Text>
+              {a.url ? <Text style={{ fontSize: 7, color: "#1E8E3E", marginTop: 2 }}>{a.url.split("?")[0].replace(/\/$/, "")}</Text> : null}
+              {a.descriptions.slice(0, 2).map((d, i) => <Text key={i} style={{ fontSize: 7, color: TEXT, marginTop: 1 }}>{clean(d)}</Text>)}
+            </View>,
+            fmt(a.clicks), fmt(ratio(a.cost, a.clicks), 2), fmt(ratio(a.clicks, a.impressions) * 100, 2), fmt(a.impressions), fmt(a.cost, 2), fmt(a.conversions, 2), a.campaign])} />
+      </SectionPage>
+
+      {r.calls.length > 0 && (
+        <SectionPage client={client} title="Phone Calls">
+          <Grid kind="ads" cols={[{ label: "", w: 28 }, { label: "Call source", w: 18 }, { label: "Call Status", w: 18 }, { label: "Caller Area Code", w: 18 }, { label: "Call Duration (Secs)", w: 18 }]}
+            rows={r.calls.map((x) => [x.time, "Ad", x.status, x.areaCode, fmt(x.duration)])} />
+        </SectionPage>
+      )}
+
+      <SectionPage client={client} title="Search Keywords">
+        <Grid kind="ads" cols={[{ label: "", w: 36 }, { label: "Clicks", w: 9 }, { label: `Average CPC (${cur})`, w: 14 }, { label: "CTR (%)", w: 9 }, { label: "Impressions", w: 11 }, { label: `Cost (${cur})`, w: 10 }, { label: "Conversions", w: 11 }]}
+          rows={r.keywords.map((k) => [`${k.name} (${k.match ? k.match[0] + k.match.slice(1).toLowerCase() : ""})`, fmt(k.clicks), fmt(ratio(k.cost, k.clicks), 2), fmt(ratio(k.clicks, k.impressions) * 100, 2), fmt(k.impressions), fmt(k.cost, 2), fmt(k.conversions, 2)])} />
+      </SectionPage>
+
+      <SectionPage client={client} title="Industry Averages">
+        <Grid kind="ads" cols={[{ label: "Metric", w: 34, align: "left" }, { label: "Search", w: 33, align: "left" }, { label: "Display", w: 33, align: "left" }]}
+          rows={[["CPC", `£${INDUSTRY.cpc[0]}`, `£${INDUSTRY.cpc[1]}`], ["CTR", `${INDUSTRY.ctr[0]}%`, `${INDUSTRY.ctr[1]}%`], ["CVR", `${INDUSTRY.cvr[0]}%`, `${INDUSTRY.cvr[1]}%`]]} />
+        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 26, marginBottom: 14 }}>Acronyms Decrypted</Text>
+        <Acronyms kind="ads" />
+      </SectionPage>
+    </Document>
+  );
+}
+
+// ---------- Website traffic (GA4) ----------
+function WebDoc({ r, client }: { r: WebReport; client: string }) {
+  const c = r.totals.cur, p = r.totals.prev;
+  const er = (t: typeof c) => ratio(t.engaged, t.sessions) * 100, spu = (t: typeof c) => ratio(t.sessions, t.users);
+  const O = "#FF8A00";
+  const month = monthName(r.month), prev = monthName(r.prev);
+  const pctCell = (v: number | null) => (v == null ? "–" : `${v >= 0 ? "▲" : "▼"} ${fmt(Math.abs(v), 2)}%`);
+  return (
+    <Document title={`Website Traffic Report - ${client} - ${month}`} author="DigitalRYZE" creator="RyzeIQ">
+      <Cover kind="web" client={client} month={r.month} />
+      <SectionPage light client={client} title="Performance Overview">
+        <Figures items={[
+          { label: "Sessions", value: fmt(c.sessions), prev: fmt(p.sessions), change: change(c.sessions, p.sessions) },
+          { label: "New users", value: fmt(c.newUsers), prev: fmt(p.newUsers), change: change(c.newUsers, p.newUsers) },
+          { label: "Total users", value: fmt(c.users), prev: fmt(p.users), change: change(c.users, p.users) },
+          { label: "Engagement rate", value: fmt(er(c), 2), unit: "%", prev: `${fmt(er(p), 2)}%`, change: change(er(c), er(p)) },
+          { label: "Sessions per user", value: fmt(spu(c), 2), prev: fmt(spu(p), 2), change: change(spu(c), spu(p)) },
+          { label: "Conversions", value: fmt(c.conversions), prev: fmt(p.conversions), change: change(c.conversions, p.conversions) },
+        ]} />
+      </SectionPage>
+
+      <SectionPage light client={client} title="Visitor Sessions" note="Session: the period in which a user is on your website, until they leave completely (including multiple page views).">
+        <MonthLines label="Sessions" color={O} prevColor="#8E44AD" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.sessions }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.sessions }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="web" cols={[{ label: "", w: 40 }, { label: "Sessions", w: 30 }, { label: "Sessions per user", w: 30 }]}
+            rows={[[month, fmt(c.sessions), fmt(spu(c), 2)], [prev, fmt(p.sessions), fmt(spu(p), 2)], ["% change", pctCell(change(c.sessions, p.sessions)), pctCell(change(spu(c), spu(p)))]]} />
+        </View>
+      </SectionPage>
+
+      <SectionPage light client={client} title="Page Views">
+        <MonthLines label="Views" color={O} prevColor="#B5B5B5" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="web" cols={[{ label: "", w: 50 }, { label: "Views", w: 50 }]}
+            rows={[[month, fmt(c.views)], [prev, fmt(p.views)], ["% change", pctCell(change(c.views, p.views))]]} />
+        </View>
+      </SectionPage>
+
+      <SectionPage light client={client} title="Traffic Sources">
+        <PairBars color="#1BBF9A" items={r.sources.map((s) => ({ label: s.name, cur: s.sessions, prev: s.prev }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.channels.map((x) => [x.name, fmt(x.sessions)])} />
+        </View>
+      </SectionPage>
+
+      <SectionPage light client={client} title="Event Analysis">
+        <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Event count", w: 40 }]} rows={r.events.map((e) => [e.name, fmt(e.count)])} />
+        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 20, marginBottom: 14 }}>Key Event Analysis</Text>
+        <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Key events", w: 40 }]} rows={r.keyEvents.map((e) => [e.name, fmt(e.count)])} empty="No key events recorded this month." />
+      </SectionPage>
+
+      <SectionPage light client={client} title="Browser Performance">
+        <PairBars color={O} prevColor="#B5B5B5" items={r.browsers.map((b) => ({ label: b.name, cur: b.sessions, prev: 0 }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="web" cols={[{ label: "", w: 22 }, { label: "New users", w: 14 }, { label: "Total users", w: 14 }, { label: "Sessions", w: 14 }, { label: "Bounce rate", w: 14 }, { label: "Average session duration", w: 22 }]}
+            rows={r.browsers.map((b) => [b.name, fmt(b.newUsers), fmt(b.users), fmt(b.sessions), fmt(b.bounce, 2), dur(b.duration)])} />
+        </View>
+      </SectionPage>
+
+      <SectionPage light client={client} title="Device Performance">
+        <PairBars color={O} prevColor="#666666" items={r.devices.map((d) => ({ label: d.name, cur: d.sessions, prev: d.prev }))} />
+        <View style={{ marginTop: 14 }}>
+          <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.devices.map((d) => [d.name, fmt(d.sessions)])} />
+        </View>
+      </SectionPage>
+
+      <SectionPage light client={client} title="Top 10 Landing Pages" note="Landing page: the page a user first views when they land on your website.">
+        <Grid kind="web" cols={[{ label: "", w: 40 }, { label: "Sessions", w: 12 }, { label: "New users", w: 12 }, { label: "Bounce rate", w: 14 }, { label: "Average session duration", w: 22 }]}
+          rows={r.landing.map((l) => [l.page, fmt(l.sessions), fmt(l.newUsers), fmt(l.bounce, 2), dur(l.duration)])} />
+      </SectionPage>
+
+      <SectionPage light client={client} title="Acronyms Decrypted"><Acronyms kind="web" /></SectionPage>
+    </Document>
+  );
+}
+
+// ---------- Search Console ----------
+function GscDoc({ r, client }: { r: GscReport; client: string }) {
+  const c = r.totals.cur, p = r.totals.prev;
+  const ctr = (t: typeof c) => ratio(t.clicks, t.impressions) * 100;
+  return (
+    <Document title={`Search Console Report - ${client} - ${monthName(r.month)}`} author="DigitalRYZE" creator="RyzeIQ">
+      <Cover kind="gsc" client={client} month={r.month} />
+      <SectionPage light client={client} title="Search Performance Overview" note={`Google Search Console: ${r.account}`}>
+        <Figures items={[
+          { label: "Clicks", value: fmt(c.clicks), prev: fmt(p.clicks), change: change(c.clicks, p.clicks) },
+          { label: "Impressions", value: fmt(c.impressions), prev: fmt(p.impressions), change: change(c.impressions, p.impressions) },
+          { label: "CTR (%)", value: fmt(ctr(c), 2), unit: "%", prev: `${fmt(ctr(p), 2)}%`, change: change(ctr(c), ctr(p)) },
+          { label: "Average position", value: c.position == null ? "–" : fmt(c.position, 1), prev: p.position == null ? "–" : fmt(p.position, 1), change: c.position != null && p.position != null ? change(c.position, p.position) : null, lowerIsBetter: true },
+        ]} />
+        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Clicks from Google</Text>
+        <MonthLines label="Clicks" color="#22B07D" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
+      </SectionPage>
+      <SectionPage light client={client} title="Top Search Queries">
+        <Grid kind="gsc" cols={[{ label: "", w: 40 }, { label: "Clicks", w: 11 }, { label: "Last month", w: 12 }, { label: "Impressions", w: 13 }, { label: "CTR (%)", w: 11 }, { label: "Position", w: 13 }]}
+          rows={r.queries.map((q) => [q.query, fmt(q.clicks), fmt(q.prevClicks), fmt(q.impressions), fmt(ratio(q.clicks, q.impressions) * 100, 2), fmt(q.position, 1)])} />
+      </SectionPage>
+      <SectionPage light client={client} title="Top Pages">
+        <Grid kind="gsc" cols={[{ label: "", w: 52 }, { label: "Clicks", w: 12 }, { label: "Impressions", w: 13 }, { label: "CTR (%)", w: 11 }, { label: "Position", w: 12 }]}
+          rows={r.pages.map((x) => [x.page.replace(/^https?:\/\/(www\.)?/, ""), fmt(x.clicks), fmt(x.impressions), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.position, 1)])} />
+      </SectionPage>
+      <SectionPage light client={client} title="Acronyms Decrypted"><Acronyms kind="gsc" /></SectionPage>
+    </Document>
+  );
+}
+
+export function monthlyReportDoc(kind: ReportKind, data: any, client: string) {
+  if (kind === "ads") return <AdsDoc r={data as AdsReport} client={client} />;
+  if (kind === "web") return <WebDoc r={data as WebReport} client={client} />;
+  return <GscDoc r={data as GscReport} client={client} />;
+}
