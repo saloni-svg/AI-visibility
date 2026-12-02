@@ -110,6 +110,14 @@ function Figures({ items }: { items: Fig[] }) {
   );
 }
 const change = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
+// A % change in a table: green ▲ when it went up, red ▼ when it went down (reversed for figures
+// where lower is better, e.g. cost), grey when unchanged.
+function ChangeCell({ v, lowerIsBetter = false }: { v: number | null; lowerIsBetter?: boolean }) {
+  if (v == null) return <Text style={{ fontSize: 7.5, textAlign: "center", color: MUTED }}>–</Text>;
+  if (Math.abs(v) < 0.005) return <Text style={{ fontSize: 7.5, textAlign: "center", color: MUTED }}>no change</Text>;
+  const good = lowerIsBetter ? v < 0 : v > 0;
+  return <Text style={{ fontSize: 7.5, textAlign: "center", color: good ? UP : DOWN }}>{v > 0 ? "▲" : "▼"} {fmt(Math.abs(v), 2)}%</Text>;
+}
 
 type TCol = { label: string; w: number; align?: "left" | "right" | "center" };
 function Grid({ kind, cols, rows, empty = "No data for this month." }: { kind: ReportKind; cols: TCol[]; rows: (string | React.ReactNode)[][]; empty?: string }) {
@@ -283,10 +291,11 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
 // ---------- Website traffic (GA4) ----------
 function WebDoc({ r, client, section }: { r: WebReport; client: string; section?: string }) {
   const c = r.totals.cur, p = r.totals.prev;
-  const er = (t: typeof c) => ratio(t.engaged, t.sessions) * 100, spu = (t: typeof c) => ratio(t.sessions, t.users);
+  // GA4 definitions: engagement rate = engaged sessions ÷ sessions; sessions per user = sessions ÷ active users.
+  const er = (t: typeof c) => ratio(t.engaged, t.sessions) * 100, spu = (t: typeof c) => ratio(t.sessions, t.activeUsers || t.users);
   const O = "#FF8A00";
   const month = monthName(r.month), prev = monthName(r.prev);
-  const pctCell = (v: number | null) => (v == null ? "–" : `${v >= 0 ? "▲" : "▼"} ${fmt(Math.abs(v), 2)}%`);
+  const pctCell = (v: number | null) => <ChangeCell v={v} />;
   return (
     <>
       <SectionPage light client={client} section={section} title="Performance Overview">
@@ -402,7 +411,7 @@ function GmbDoc({ r, client, section }: { r: GmbReport; client: string; section?
         <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Customer Actions</Text>
         <Grid kind="gmb" cols={[{ label: "", w: 40 }, { label: monthName(r.month), w: 20 }, { label: monthName(r.prev), w: 20 }, { label: "% change", w: 20 }]}
           rows={([["Calls", c.calls, p.calls], ["Website clicks", c.website, p.website], ["Direction requests", c.directions, p.directions], ["Messages", c.messages, p.messages], ["Bookings", c.bookings, p.bookings]] as [string, number, number][])
-            .map(([l, a, b]) => [l, fmt(a), fmt(b), change(a, b) == null ? "–" : `${change(a, b)! >= 0 ? "▲" : "▼"} ${fmt(Math.abs(change(a, b)!), 2)}%`])} />
+            .map(([l, a, b]) => [l, fmt(a), fmt(b), <ChangeCell key="c" v={change(a, b)} />])} />
       </SectionPage>
       {r.reviews && (
         <SectionPage light client={client} section={section} title="Google Reviews">

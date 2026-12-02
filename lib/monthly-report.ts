@@ -138,7 +138,8 @@ export async function buildAdsReport(account: string, month: string): Promise<Ad
 }
 
 // ---- Website traffic (GA4) ----
-export type WebTotals = { sessions: number; newUsers: number; users: number; engaged: number; views: number; conversions: number };
+// users = GA4 "Total users"; activeUsers = GA4 "Active users" (GA4 divides sessions by active users for "Sessions per user").
+export type WebTotals = { sessions: number; newUsers: number; users: number; activeUsers?: number; engaged: number; views: number; conversions: number };
 export type WebReport = {
   account: string; accountName: string; month: string; prev: string;
   totals: { cur: WebTotals; prev: WebTotals };
@@ -160,9 +161,10 @@ export async function buildWebReport(account: string, month: string): Promise<We
   const old = { ...monthRange(prev), accounts: [account] };
   const [newU, totalU] = await Promise.all([pickField("googleanalytics4", ["newusers", "new_users"]), pickField("googleanalytics4", ["totalusers", "total_users", "active_users"])]);
   const NU = newU ?? "newusers", TU = totalU ?? "active_users";
+  const AU = (await pickField("googleanalytics4", ["active_users", "activeusers"])) ?? "active_users";
   const get = (label: string, q: typeof cur, fields: string[], maxRows = 5000) =>
     windsor("googleanalytics4", { ...q, fields, maxRows }).catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return [] as Row[]; });
-  const T = ["sessions", NU, TU, "engaged_sessions", "screen_page_views", "conversions"];
+  const T = ["sessions", NU, TU, ...(AU !== TU ? [AU] : []), "engaged_sessions", "screen_page_views", "conversions"];
   const [tCur, tPrev, dCur, dPrev, ch, srcCur, srcPrev, ev, br, devCur, devPrev, lp, name] = await Promise.all([
     get("Totals", cur, T), get("Previous month", old, T),
     get("Daily sessions", cur, ["date", "sessions", "screen_page_views"]), get("Previous daily sessions", old, ["date", "sessions", "screen_page_views"]),
@@ -174,7 +176,7 @@ export async function buildWebReport(account: string, month: string): Promise<We
     get("Landing pages", cur, ["landing_page", "sessions", NU, "bounce_rate", "average_session_duration"]),
     get("Account", cur, ["account_name"], 1),
   ]);
-  const totals = (rows: Row[]): WebTotals => ({ sessions: sum(rows, "sessions"), newUsers: sum(rows, NU), users: sum(rows, TU), engaged: sum(rows, "engaged_sessions"), views: sum(rows, "screen_page_views"), conversions: sum(rows, "conversions") });
+  const totals = (rows: Row[]): WebTotals => ({ sessions: sum(rows, "sessions"), newUsers: sum(rows, NU), users: sum(rows, TU), activeUsers: sum(rows, AU), engaged: sum(rows, "engaged_sessions"), views: sum(rows, "screen_page_views"), conversions: sum(rows, "conversions") });
   const daily = (rows: Row[]) => {
     const m = new Map<string, { sessions: number; views: number }>();
     for (const r of rows) {
