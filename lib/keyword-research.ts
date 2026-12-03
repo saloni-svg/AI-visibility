@@ -61,6 +61,12 @@ export async function getReport(keyword: string, country: CountryCode, device: "
   return null;
 }
 
+// Keyword ideas in the same script as the searched keyword: Google Keyword Planner returns Arabic
+// searches for Gulf countries even when asked for English, so an English search shows English
+// ideas only (and an Arabic search Arabic ones).
+const ARABIC = /[\u0600-\u06FF]/;
+const sameScript = (seed: string) => (text: string) => ARABIC.test(seed) === ARABIC.test(text);
+
 // RyzeIQ's free difficulty and intent estimates where DataForSEO gave none, also for reports
 // saved before the estimates existed.
 export function withEstimates(r: KeywordReport): KeywordReport {
@@ -73,8 +79,19 @@ export function withEstimates(r: KeywordReport): KeywordReport {
     if (own) { out.intents = [own]; out.intentEstimated = true; }
   }
   const fill = (i: Idea): Idea => (i.intent ? i : { ...i, intent: intentFromWords(i.keyword) });
-  if (out.variations) out.variations = { ...out.variations, items: out.variations.items.map(fill) };
-  if (out.questions) out.questions = { ...out.questions, items: out.questions.items.map(fill) };
+  const same = sameScript(out.keyword);
+  const keep = (g: { total: number; totalVolume: number; items: Idea[] }) => {
+    const items = g.items.filter((i) => same(i.keyword)).map(fill);
+    const removed = g.items.length - items.length;
+    return removed ? { total: Math.max(items.length, g.total - removed), totalVolume: items.reduce((a, i) => a + (i.volume ?? 0), 0), items } : { ...g, items };
+  };
+  if (out.variations) out.variations = keep(out.variations);
+  if (out.questions) out.questions = keep(out.questions);
+  if (out.clusters?.pages?.length) {
+    out.clusters = { ...out.clusters, pages: out.clusters.pages
+      .map((pg) => ({ ...pg, keywords: pg.keywords.filter(same) }))
+      .filter((pg) => pg.keywords.length && same(pg.title)) };
+  }
   return out;
 }
 
@@ -265,7 +282,7 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
   // DataForSEO Labs doesn't cover this country (e.g. Kuwait): ideas and questions from Google
   // Keyword Planner's own idea list instead.
   if (!labsCovers(loc.location_code)) {
-    const planner = await keywordIdeas(kw, loc.location_code).catch(() => []);
+    const planner = (await keywordIdeas(kw, loc.location_code).catch(() => [])).filter((i) => sameScript(kw)(i.keyword));
     const ideas: Idea[] = planner.map((i) => ({ keyword: i.keyword, volume: null, kd: null, cpc: null, intent: null }));
     const questions = ideas.filter((i) => new RegExp(`^(${QUESTION_WORDS}) `).test(i.keyword));
     return { split, ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: null as string | null, kd: null as number | null };
