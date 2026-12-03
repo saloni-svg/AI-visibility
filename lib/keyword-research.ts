@@ -1,3 +1,4 @@
+import { estimateDifficulty, estimateIntent, intentFromWords } from "./keyword-estimates";
 import { COUNTRIES, CURRENCIES, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { config, requireEnv } from "./env";
@@ -26,6 +27,9 @@ export type KeywordReport = {
   volume: number | null; cpc: number | null; currency?: string; usdRate?: number; competition: number | null; advertisers?: number | null; trend: { month: string; volume: number }[];
   globalVolume: number | null; byCountry: { code: string; volume: number }[];
   kd: number | null; intents: string[];
+  // Free RyzeIQ estimates, used only where DataForSEO has no figure (e.g. Kuwait):
+  // kdEstimate replaces kd, intentEstimated marks intents[0] as our estimate.
+  kdEstimate?: "Easy" | "Medium" | "Hard" | null; intentEstimated?: boolean;
   variations: { total: number; totalVolume: number; items: Idea[] };
   questions: { total: number; totalVolume: number; items: Idea[] };
   clusters: { pillar: string; pages: { title: string; keywords: string[] }[] };
@@ -101,12 +105,13 @@ export async function buildReport(keyword: string, country: CountryCode, device:
     for (const i of list) if (i.keyword !== kw && !seen.has(i.keyword)) seen.set(i.keyword, { ...i, cpc: money(i.cpc) });
     return [...seen.values()].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
   };
-  const ideas = dedupe(google.ideas);
-  const questions = dedupe(google.questions);
+  const wordIntent = (i: Idea): Idea => (i.intent ? i : { ...i, intent: intentFromWords(i.keyword) });
+  const ideas = dedupe(google.ideas).map(wordIntent);
+  const questions = dedupe(google.questions).map(wordIntent);
   const sum = (l: Idea[]) => l.reduce((s, i) => s + (i.volume ?? 0), 0);
   // The keyword itself counts as one of its variations, as in Semrush.
   const variations = volume !== null
-    ? [{ keyword: kw, volume, kd: google.kd, cpc: money(cpcUsd), intent: google.intent }, ...ideas].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+    ? [{ keyword: kw, volume, kd: google.kd, cpc: money(cpcUsd), intent: google.intent ?? intentFromWords(kw) }, ...ideas].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
     : ideas;
 
   // ---- Global volume: Google's worldwide total, split by each country's clickstream share ----
@@ -165,6 +170,11 @@ export async function buildReport(keyword: string, country: CountryCode, device:
     };
   });
 
+  // Where DataForSEO gave no difficulty or intent for the keyword: RyzeIQ's own free estimates.
+  const serpFeatures = [...new Set(items.map((i) => String(i.type)).filter((t) => t !== "organic"))];
+  const kdEstimate = google.kd === null ? estimateDifficulty(rows.slice(0, 10), p?.competition ?? null) : null;
+  const ownIntent = google.intent ? null
+    : estimateIntent(kw, { features: serpFeatures, ads: items.filter((i) => i.type === "paid").length, topDomain: rows[0]?.domain ?? null });
   const ads: Ad[] = items.filter((i) => i.type === "paid").slice(0, 10).map((i) => ({
     title: i.title ?? "", description: i.description ?? "", url: i.url ?? "", domain: String(i.domain ?? "").replace(/^www\./, ""),
   }));
@@ -186,7 +196,8 @@ export async function buildReport(keyword: string, country: CountryCode, device:
       : p?.competition != null ? p.competition / 100 : null,
     trend: p?.trend ?? [],
     globalVolume, byCountry,
-    kd: google.kd, intents: [google.intent].filter(Boolean) as string[],
+    kd: google.kd, intents: [google.intent ?? ownIntent].filter(Boolean) as string[],
+    kdEstimate, intentEstimated: !!ownIntent,
     variations: { total: Math.max(google.ideasTotal + (volume !== null ? 1 : 0), variations.length), totalVolume: sum(variations), items: variations },
     questions: { total: Math.max(google.questionsTotal, questions.length), totalVolume: sum(questions), items: questions },
     clusters,
@@ -215,25 +226,29 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
   const forms = [kw, otherForm(kw)].filter((f, i, a): f is string => !!f && a.indexOf(f) === i);
   const suggestions = (limit: number, filters?: unknown[]) => Promise.all(forms.map((f) =>
     dataForSeo("dataforseo_labs/google/keyword_suggestions/live", [
-      { keyword: f, ...loc, include_seed_keyword: f !== kw, limit, order_by: ["keyword_info.search_volume,desc"], ...(filters ? { filters } : {}) },
+      { keyword: f, ...loc, include_seed_keyword: true, limit, order_by: ["keyword_info.search_volume,desc"], ...(filters ? { filters } : {}) },
     ], 60_000).then(first).catch(() => null)));
-  const [split, ideaSets, questionSets, intent, kd] = await Promise.all([
+  const covered = labsCovers(loc.location_code);
+  const [split, ideaSets, questionSets] = await Promise.all([
     // Clickstream data is only used for each country's share; its own totals run far too low.
     dataForSeo("keywords_data/clickstream_data/global_search_volume/live", [{ keywords: [kw] }], 45_000).then((r) => r.tasks[0].result?.[0]?.items?.[0] ?? null).catch(() => null),
-    suggestions(1000),
-    suggestions(500, [["keyword", "regex", `^(${QUESTION_WORDS})[ ]`]]),
-    dataForSeo("dataforseo_labs/google/search_intent/live", [{ keywords: [kw], language_code: "en" }], 45_000)
-      .then((r) => r.tasks[0].result?.[0]?.items?.[0] ?? null).catch(() => null),
-    dataForSeo("dataforseo_labs/google/bulk_keyword_difficulty/live", [{ keywords: [kw], ...loc }], 45_000)
-      .then((r) => r.tasks[0].result?.[0]?.items?.[0]?.keyword_difficulty ?? null).catch(() => null),
+    // Not bought for countries DataForSEO Labs doesn't cover: they come back empty.
+    covered ? suggestions(1000) : Promise.resolve([] as any[]),
+    covered ? suggestions(500, [["keyword", "regex", `^(${QUESTION_WORDS})[ ]`]]) : Promise.resolve([] as any[]),
   ]);
+  // The keyword's own difficulty and intent come with the ideas call (its seed keyword data), so
+  // they need no separate DataForSEO calls.
+  const seed = ideaSets[0]?.seed_keyword_data
+    ?? (ideaSets as any[]).flatMap((r) => r?.items ?? []).find((i: any) => String(i.keyword).toLowerCase() === kw) ?? null;
+  const seedKd = (seed?.keyword_properties?.keyword_difficulty ?? null) as number | null;
+  const seedIntent = (seed?.search_intent_info?.main_intent ?? null) as string | null;
   // DataForSEO Labs doesn't cover this country (e.g. Kuwait): ideas and questions from Google
   // Keyword Planner's own idea list instead.
   if (!labsCovers(loc.location_code)) {
     const planner = await keywordIdeas(kw, loc.location_code).catch(() => []);
     const ideas: Idea[] = planner.map((i) => ({ keyword: i.keyword, volume: null, kd: null, cpc: null, intent: null }));
     const questions = ideas.filter((i) => new RegExp(`^(${QUESTION_WORDS}) `).test(i.keyword));
-    return { split, ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: (intent?.keyword_intent?.label ?? null) as string | null, kd: null as number | null };
+    return { split, ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: null as string | null, kd: null as number | null };
   }
   // Volume and CPC are filled in from Google Keyword Planner afterwards, never from DataForSEO.
   const toIdeas = (sets: any[]): Idea[] => sets.flatMap((r) => (r?.items ?? []) as any[]).map((i) => ({
@@ -245,8 +260,8 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
     split,
     ideas: toIdeas(ideaSets), ideasTotal: total(ideaSets) as number,
     questions: toIdeas(questionSets), questionsTotal: total(questionSets) as number,
-    intent: (intent?.keyword_intent?.label ?? null) as string | null,
-    kd: kd as number | null,
+    intent: seedIntent,
+    kd: seedKd,
   };
 }
 

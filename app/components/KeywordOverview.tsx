@@ -18,6 +18,12 @@ const kdBand = (kd: number) =>
     : kd < 70 ? { label: "Difficult", color: "#f2994a", text: "You'll need strong content and quality referring domains to compete." }
     : kd < 85 ? { label: "Hard", color: "#eb5757", text: "Requires many quality backlinks and highly optimized content." }
     : { label: "Very hard", color: "#b3261e", text: "Dominated by strong sites: a long-term effort with heavy link building." };
+// RyzeIQ's own Easy / Medium / Hard estimate, shown where DataForSEO has no difficulty score.
+const KD_ESTIMATE: Record<string, { color: string; text: string }> = {
+  Easy: { color: "#7ccf6b", text: "Smaller sites rank in the top 10: rankable with good, relevant content." },
+  Medium: { color: "#f2c94c", text: "A mix of strong and smaller sites in the top 10: needs solid content and some backlinks." },
+  Hard: { color: "#eb5757", text: "Big, well-known sites hold the top 10: a long-term effort with strong content and links." },
+};
 const INTENT: Record<string, string> = { informational: "Informational", navigational: "Navigational", commercial: "Commercial", transactional: "Transactional", local: "Local" };
 const FEATURE: Record<string, string> = {
   ai_overview: "AI Overview", featured_snippet: "Featured snippet", local_pack: "Local pack", people_also_ask: "People also ask", video: "Videos",
@@ -153,7 +159,12 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
           <span className="kw-big">{compact(r.volume)} <span className="kw-flag">{flag(r.country)}</span></span>
           <hr />
           <span className="kw-label">Keyword Difficulty</span>
-          {r.kd === null || !kd ? <span className="kw-big muted">n/a</span> : (
+          {r.kd === null && r.kdEstimate ? (
+            <>
+              <span className="kw-kd-label" style={{ color: KD_ESTIMATE[r.kdEstimate].color }}>{r.kdEstimate}</span>
+              <p className="note">{KD_ESTIMATE[r.kdEstimate].text} Estimated by RyzeIQ from the sites in Google&apos;s top 10.</p>
+            </>
+          ) : r.kd === null || !kd ? <span className="kw-big muted">n/a</span> : (
             <>
               <span className="kw-kd-big">
                 {r.kd}%
@@ -172,6 +183,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
             <div className="kw-intents">
               {r.intents.length ? r.intents.slice(0, 1).map((i) => <span key={i} className={`kw-intent ${i}`}>{INTENT[i] ?? i}</span>) : <span className="muted">n/a</span>}
             </div>
+            {r.intentEstimated && r.intents.length ? <p className="note">Estimated by RyzeIQ from the keyword and Google&apos;s results.</p> : null}
           </div>
   <div className="card kw-card">
           <span className="kw-label">CPC</span>
