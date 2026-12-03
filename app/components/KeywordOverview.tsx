@@ -164,7 +164,12 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
               <span className="kw-kd-label" style={{ color: KD_ESTIMATE[r.kdEstimate].color }}>{r.kdEstimate}</span>
               <p className="note">{KD_ESTIMATE[r.kdEstimate].text} Estimated by RyzeIQ from the sites in Google&apos;s top 10.</p>
             </>
-          ) : r.kd === null || !kd ? <span className="kw-big muted">n/a</span> : (
+          ) : r.kd === null || !kd ? (
+            <>
+              <span className="kw-big muted">n/a</span>
+              {r.serp.rows.length ? null : <p className="note">Shown once Google&apos;s top results load (DataForSEO).</p>}
+            </>
+          ) : (
             <>
               <span className="kw-kd-big">
                 {r.kd}%

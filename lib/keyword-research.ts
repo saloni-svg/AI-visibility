@@ -52,10 +52,30 @@ export async function getReport(keyword: string, country: CountryCode, device: "
     const { data } = await db().from("keyword_research").select("data, created_at").eq("keyword", kw).eq("country", country).eq("device", device).maybeSingle();
     // Saved with Google's google.com/goto redirect links instead of real addresses: build it again.
     if (data && ((data.data as KeywordReport).serp?.rows ?? []).some((r) => /\/\/(www\.)?google\.[a-z.]+\/(goto|url)\?/.test(r.url))) return null;
-    if (data && Date.now() - new Date(data.created_at).getTime() < MAX_AGE) return data.data as KeywordReport;
-    if (data) return data.data as KeywordReport; // show old data; the page offers "Update metrics"
+    // Google's results failed when it was saved (e.g. DataForSEO balance used up): try again, at
+    // most every 10 minutes (a failed attempt costs nothing).
+    const failed = data && ((data.data as KeywordReport).problems ?? []).some((p) => p.startsWith("SERP:"));
+    if (failed && Date.now() - new Date(data.created_at).getTime() > 10 * 60_000) return null;
+    if (data) return withEstimates(data.data as KeywordReport); // old data too; the page offers "Update metrics"
   }
   return null;
+}
+
+// RyzeIQ's free difficulty and intent estimates where DataForSEO gave none, also for reports
+// saved before the estimates existed.
+export function withEstimates(r: KeywordReport): KeywordReport {
+  const out = { ...r };
+  if (out.kd === null && !out.kdEstimate) out.kdEstimate = estimateDifficulty((out.serp?.rows ?? []).slice(0, 10), null);
+  if (!out.intents?.length) {
+    const own = estimateIntent(out.keyword, { features: out.serp?.features ?? [], ads: out.ads?.length ?? 0, topDomain: out.serp?.rows?.[0]?.domain ?? null,
+      // Without Google's results, "competition" is Google Ads' advertiser competition (Keyword Planner).
+      adCompetition: out.serp?.rows?.length ? null : out.competition });
+    if (own) { out.intents = [own]; out.intentEstimated = true; }
+  }
+  const fill = (i: Idea): Idea => (i.intent ? i : { ...i, intent: intentFromWords(i.keyword) });
+  if (out.variations) out.variations = { ...out.variations, items: out.variations.items.map(fill) };
+  if (out.questions) out.questions = { ...out.questions, items: out.questions.items.map(fill) };
+  return out;
 }
 
 export async function buildReport(keyword: string, country: CountryCode, device: "desktop" | "mobile"): Promise<KeywordReport> {
@@ -173,7 +193,7 @@ export async function buildReport(keyword: string, country: CountryCode, device:
   // Where DataForSEO gave no difficulty or intent for the keyword: RyzeIQ's own free estimates.
   const serpFeatures = [...new Set(items.map((i) => String(i.type)).filter((t) => t !== "organic"))];
   const kdEstimate = google.kd === null ? estimateDifficulty(rows.slice(0, 10), p?.competition ?? null) : null;
-  const ownIntent = google.intent ? null
+  const ownIntent = google.intent ? null as null | string
     : estimateIntent(kw, { features: serpFeatures, ads: items.filter((i) => i.type === "paid").length, topDomain: rows[0]?.domain ?? null });
   const ads: Ad[] = items.filter((i) => i.type === "paid").slice(0, 10).map((i) => ({
     title: i.title ?? "", description: i.description ?? "", url: i.url ?? "", domain: String(i.domain ?? "").replace(/^www\./, ""),
@@ -215,7 +235,7 @@ export async function buildReport(keyword: string, country: CountryCode, device:
       : undefined,
   };
   await db().from("keyword_research").upsert({ keyword: kw, country, device, data: report, created_at: report.createdAt }, { onConflict: "keyword,country,device" });
-  return report;
+  return withEstimates(report);
 }
 
 // DataForSEO Labs keyword ideas, questions, intent and difficulty. DataForSEO
