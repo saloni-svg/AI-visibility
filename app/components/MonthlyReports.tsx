@@ -18,8 +18,8 @@ const SOURCES: { kind: ReportKind; label: string; key?: AccountKey; list?: Lists
   { kind: "ads", label: "Google Ads", key: "ads_account", list: "ads" },
   { kind: "meta", label: "Meta Ads", key: "meta_account", list: "meta" },
   { kind: "ranks", label: "Keyword Rank Report", hint: "From Keyword.com tracking for the client's website." },
-  { kind: "recs", label: "Observations & Recommendations", hint: "Written from the sections above for the same month." },
   { kind: "ai", label: "AI Insights", hint: "AI search visibility (ChatGPT, Gemini, Perplexity, AI Overview) from RyzeIQ checks." },
+  { kind: "recs", label: "Observations & Recommendations", hint: "Written from the sections above for the same month." },
 ];
 const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", web: "GA4", ads: "Google Ads", meta: "Meta Ads", ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights" };
 const ORDER: ReportKind[] = SOURCES.map((x) => x.kind);

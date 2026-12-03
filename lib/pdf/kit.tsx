@@ -307,7 +307,8 @@ export function Legend({ items }: { items: { label: string; color: string }[] })
 }
 
 // Donut with a legend beside it (share of voice, keywords by country …).
-export function Donut({ slices, size = 140, center }: { slices: { label: string; value: number; color: string }[]; size?: number; center?: string }) {
+// list=false: the ring only (the caller shows names and percentages in its own legend).
+export function Donut({ slices, size = 140, center, list = true }: { slices: { label: string; value: number; color: string }[]; size?: number; center?: string; list?: boolean }) {
   const total = slices.reduce((a, x) => a + x.value, 0);
   const r = size / 2, ri = r * 0.6, cx = r, cy = r;
   let angle = -Math.PI / 2;
@@ -328,7 +329,7 @@ export function Donut({ slices, size = 140, center }: { slices: { label: string;
         {arcs.length ? arcs.map((a, i) => <Path key={i} d={a.d} fill={a.color} />) : <Circle cx={cx} cy={cy} r={r - 1} stroke={C.line} strokeWidth={1} fill="none" />}
         {center ? <Text x={cx} y={cy + 4} style={{ fontSize: 11, fontWeight: 700, fill: C.ink }} textAnchor="middle">{center}</Text> : null}
       </Svg>
-      <View style={{ gap: 5, flex: 1 }}>
+      {list ? <View style={{ gap: 5, flex: 1 }}>
         {slices.map((x, i) => (
           <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: x.color }} />
@@ -336,7 +337,7 @@ export function Donut({ slices, size = 140, center }: { slices: { label: string;
             <Text style={{ fontSize: 8.5, fontWeight: 600, color: C.ink }}>{total ? `${((x.value / total) * 100).toFixed(1)}%` : "–"}</Text>
           </View>
         ))}
-      </View>
+      </View> : null}
     </View>
   );
 }

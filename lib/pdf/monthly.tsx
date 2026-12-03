@@ -109,6 +109,8 @@ function Figures({ items }: { items: Fig[] }) {
     </View>
   );
 }
+// One slice's share of the whole, e.g. "69.7%" (shown in the donut legends).
+const share = (v: number, all: number[]) => { const t = all.reduce((a, x) => a + x, 0); return t ? `${((v / t) * 100).toFixed(1)}%` : "–"; };
 const change = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
 // A % change in a table: green ▲ when it went up, red ▼ when it went down (reversed for figures
 // where lower is better, e.g. cost), grey when unchanged.
@@ -224,8 +226,8 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
 
       <SectionPage client={client} section={section} title="Network Performance">
         <View style={{ alignItems: "center", marginBottom: 14 }}>
-          <Donut size={170} slices={r.networks.map((n, i) => ({ label: n.name, value: n.clicks, color: pal[i % pal.length] }))} />
-          <Legend items={r.networks.map((n, i) => ({ label: n.name, color: pal[i % pal.length] }))} />
+          <Donut size={170} list={false} slices={r.networks.map((n, i) => ({ label: n.name, value: n.clicks, color: pal[i % pal.length] }))} />
+          <Legend items={r.networks.map((n, i) => ({ label: `${n.name}  ${share(n.clicks, r.networks.map((x) => x.clicks))}`, color: pal[i % pal.length] }))} />
         </View>
         <Grid kind="ads" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 14 }, { label: "Clicks", w: 14 }, { label: "CTR (%)", w: 13 }, { label: `Cost (${cur})`, w: 15 }, { label: "Conversions", w: 14 }]}
           rows={r.networks.map((n) => [n.name, fmt(n.impressions), fmt(n.clicks), fmt(ratio(n.clicks, n.impressions) * 100, 2), fmt(n.cost, 2), fmt(n.conversions, 2)])} />
@@ -245,8 +247,8 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
 
       <SectionPage client={client} section={section} title="Campaign Performance">
         <View style={{ alignItems: "center", marginBottom: 14 }}>
-          <Donut size={170} slices={r.campaigns.map((x, i) => ({ label: x.name, value: x.clicks, color: pal[i % pal.length] }))} />
-          <Legend items={r.campaigns.map((x, i) => ({ label: x.name, color: pal[i % pal.length] }))} />
+          <Donut size={170} list={false} slices={r.campaigns.map((x, i) => ({ label: x.name, value: x.clicks, color: pal[i % pal.length] }))} />
+          <Legend items={r.campaigns.map((x, i) => ({ label: `${x.name}  ${share(x.clicks, r.campaigns.map((c) => c.clicks))}`, color: pal[i % pal.length] }))} />
         </View>
         <Grid kind="ads" cols={[{ label: "", w: 26 }, { label: "Impressions", w: 12 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 10 }, { label: `Cost (${cur})`, w: 13 }, { label: `Average CPC (${cur})`, w: 16 }, { label: "Conversions", w: 13 }]}
           rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(ratio(x.cost, x.clicks), 2), fmt(x.conversions, 2)])} />
@@ -557,7 +559,7 @@ const SECTION_TITLE: Record<ReportKind, string> = {
   gmb: "Google Business Profile", gsc: "Google Search Console", web: "Website Traffic (GA4)", ads: "Google Ads", meta: "Meta Ads",
   ranks: "Keyword Rank Report", recs: "Observations & Recommendations", ai: "AI Insights",
 };
-const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "recs", "ai"];
+const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "ai", "recs"];
 
 function Sections({ kind, data, client }: { kind: ReportKind; data: any; client: string }) {
   const section = SECTION_TITLE[kind];
@@ -588,7 +590,6 @@ export function monthlyReportDoc(month: string, client: string, sections: { kind
           ))}
       </SectionPage>
       {list.map((x) => <Sections key={x.kind} kind={x.kind} data={x.data} client={client} />)}
-      <SectionPage light client={client} title="Acronyms Decrypted"><Acronyms kind="recs" /></SectionPage>
     </Document>
   );
 }
