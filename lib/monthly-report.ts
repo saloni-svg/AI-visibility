@@ -306,7 +306,7 @@ async function simpleAccounts(connector: string, nameField = "account_name"): Pr
 export type AccountLists = {
   ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; gmb: WindsorAccount[]; meta: WindsorAccount[]; error: string | null;
   // The agency's own Google Business Profile sign-in (GMB straight from Google).
-  gbp: { connected: boolean; email: string | null; error: string | null };
+  gbp: { logins: { id: string; email: string | null }[]; error: string | null };
 };
 export async function accountLists(windsorOn = true): Promise<AccountLists> {
   const none = Promise.resolve([] as WindsorAccount[]);
@@ -317,13 +317,14 @@ export async function accountLists(windsorOn = true): Promise<AccountLists> {
   ]);
   const err = [ads, ga4, gsc].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
   const v = <T,>(r: PromiseSettledResult<T[]>) => (r.status === "fulfilled" ? r.value : []);
-  const info = gbpInfo.status === "fulfilled" ? gbpInfo.value : null;
+  const info = gbpInfo.status === "fulfilled" ? gbpInfo.value : [];
+  const gbpRes = gbpLoc.status === "fulfilled" ? gbpLoc.value : { list: [], errors: [String((gbpLoc.reason as Error)?.message ?? gbpLoc.reason)] };
   return {
     ads: v(ads), ga4: v(ga4), gsc: v(gsc), meta: v(meta),
     // Locations from the Google sign-in first, then any connected in Windsor.ai.
-    gmb: [...v(gbpLoc), ...v(gmb)],
+    gmb: [...gbpRes.list, ...v(gmb)],
     error: !windsorOn ? "WINDSOR_API_KEY is not set." : err ? String((err.reason as Error)?.message ?? err.reason) : null,
-    gbp: { connected: !!info, email: info?.email ?? null, error: gbpLoc.status === "rejected" ? String((gbpLoc.reason as Error)?.message ?? gbpLoc.reason) : null },
+    gbp: { logins: info, error: gbpRes.errors.length ? gbpRes.errors.join(" · ") : null },
   };
 }
 

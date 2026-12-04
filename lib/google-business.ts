@@ -21,7 +21,7 @@ export function authUrl(state: string, redirect: string, scopes: string[] = SCOP
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   u.search = new URLSearchParams({
     client_id: requireEnv("GOOGLE_CLIENT_ID"), redirect_uri: redirect, response_type: "code",
-    scope: scopes.join(" "), access_type: "offline", prompt: "consent", include_granted_scopes: "true", state,
+    scope: scopes.join(" "), access_type: "offline", prompt: "select_account consent", include_granted_scopes: "true", state,
   }).toString();
   return u.toString();
 }

@@ -27,36 +27,47 @@ const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", w
 const ORDER: ReportKind[] = SOURCES.map((x) => x.kind);
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
-type Gbp = { connected: boolean; email: string | null; error: string | null; just: boolean; flash: string | null };
+type Gbp = { logins: { id: string; email: string | null }[]; error: string | null; just: boolean; flash: string | null };
 const GBP_CONNECT = "/google/connect?kind=gbp_agency";
 
 export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth, gbp }: {
   rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string; gbp: Gbp;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  async function disconnect() {
-    if (!confirm("Disconnect Google Business Profile? GMB sections that use it will need a location again after reconnecting.")) return;
-    setBusy(true);
-    await disconnectGoogleBusinessAgency().catch(() => null);
-    setBusy(false);
+  const [busy, setBusy] = useState("");
+  async function disconnect(l: { id: string; email: string | null }) {
+    if (!confirm(`Disconnect ${l.email ?? "this Google account"}? Clients whose GMB location only this account can see will need it connected again.`)) return;
+    setBusy(l.id);
+    await disconnectGoogleBusinessAgency(l.id, l.email).catch(() => null);
+    setBusy("");
     router.refresh();
   }
+  const connected = gbp.logins.length > 0;
   const gbpBar = canEdit && (
-    <section className={`card mr-gbp${gbp.connected ? " is-on" : ""}`}>
-      <div>
+    <section className={`card mr-gbp${connected ? " is-on" : ""}`}>
+      <div className="mr-gbp-text">
         <b>Google Business Profile (GMB)</b>
         <p className="note">
-          {gbp.connected
-            ? <>Connected{gbp.email ? <> as <b>{gbp.email}</b></> : null}. Every location this Google account manages can be chosen in a client&apos;s GMB section.</>
-            : "Sign in with the Google account that owns or manages your clients' Business Profiles to choose their locations below. No Windsor.ai needed."}
+          {connected
+            ? "Every location these Google accounts own or manage can be chosen in a client's GMB section. Add another account if some clients' profiles are managed by a different Google account."
+            : "Sign in with the Google account that owns or manages your clients' Business Profiles to choose their locations below. You can add more than one account. No Windsor.ai needed."}
         </p>
+        {connected && (
+          <ul className="mr-gbp-logins">
+            {gbp.logins.map((l) => (
+              <li key={l.id}>
+                <span className="mr-gbp-dot" aria-hidden="true" />
+                <b>{l.email ?? "Google account"}</b>
+                <button type="button" className="mr-gbp-remove" onClick={() => disconnect(l)} disabled={busy === l.id}>{busy === l.id ? "Disconnecting…" : "Disconnect"}</button>
+              </li>
+            ))}
+          </ul>
+        )}
         {gbp.just && <p className="note mr-gbp-ok">Connected. Choose each client&apos;s location in their GMB section and click Save settings.</p>}
         {(gbp.flash || gbp.error) && <p className="field-error">{gbp.flash ?? gbp.error}</p>}
       </div>
       <div className="mr-gbp-actions">
-        <a className={gbp.connected ? "btn-secondary btn-small" : "btn-primary btn-small"} href={GBP_CONNECT}>{gbp.connected ? "Change Google account" : "Connect Google Business Profile"}</a>
-        {gbp.connected && <button type="button" className="btn-secondary btn-small pf-danger" onClick={disconnect} disabled={busy}>Disconnect</button>}
+        <a className="btn-primary btn-small" href={GBP_CONNECT}>{connected ? "+ Add another Google account" : "Connect Google Business Profile"}</a>
       </div>
     </section>
   );

@@ -1,27 +1,30 @@
 import { db } from "./supabase";
 import { tokenRequest } from "./google-business";
 
-// Monthly reports › GMB straight from Google (no Windsor.ai needed): one agency-wide sign-in with
-// the Google account that owns or manages the clients' Business Profiles (table
-// google_business_agency, migration 0024). Lists every location it can see and reads the monthly
-// numbers from the Business Profile Performance API and the reviews from the Business Profile API.
+// Monthly reports › GMB straight from Google (no Windsor.ai needed): one or more Google accounts
+// that own or manage the clients' Business Profiles (table google_business_logins, migration 0025;
+// before it's run, the single sign-in of migration 0024 is still read). Every location they can see
+// is listed; the monthly numbers come from the Business Profile Performance API and the reviews
+// from the Business Profile API, using whichever connected account can see the location.
 // Google Cloud: enable "Business Profile Performance API" as well as the APIs Review management
 // already uses (My Business Account Management, Business Information, Google My Business).
 
 export const GBP_PREFIX = "gbp:"; // gmb_account values from Google: "gbp:accounts/1/locations/2"
 const SCOPE = "https://www.googleapis.com/auth/business.manage";
+const SETUP = "Run supabase/migrations/0025_google_business_logins.sql in the Supabase SQL editor first.";
 
-type Login = { google_email: string | null; refresh_token: string; access_token: string | null; expires_at: string | null };
+type Login = { id: string; google_email: string | null; refresh_token: string; access_token: string | null; expires_at: string | null; legacy?: boolean };
 
-async function login(): Promise<Login | null> {
-  const { data, error } = await db().from("google_business_agency").select("*").eq("id", 1).maybeSingle();
-  if (error) return null; // migration 0024 not run yet
-  return (data as Login) ?? null;
+async function logins(): Promise<Login[]> {
+  const { data, error } = await db().from("google_business_logins").select("*").order("created_at");
+  if (!error) return (data ?? []) as Login[];
+  // Migration 0025 not run yet: the one sign-in saved by migration 0024.
+  const old = await db().from("google_business_agency").select("*").eq("id", 1).maybeSingle();
+  return old.data ? [{ ...(old.data as Login), id: "legacy", legacy: true }] : [];
 }
 
-export async function agencyGbpInfo(): Promise<{ email: string | null } | null> {
-  const l = await login().catch(() => null);
-  return l ? { email: l.google_email } : null;
+export async function agencyGbpInfo(): Promise<{ id: string; email: string | null }[]> {
+  return (await logins().catch(() => [] as Login[])).map((l) => ({ id: l.id, email: l.google_email }));
 }
 
 export async function saveAgencyGbpLogin(code: string, redirect: string) {
@@ -32,32 +35,36 @@ export async function saveAgencyGbpLogin(code: string, redirect: string) {
   if (!t.refresh_token) throw new Error("Google didn't return a refresh token. Remove the app's access at myaccount.google.com/connections and connect again.");
   let email: string | null = null;
   try { email = JSON.parse(Buffer.from(t.id_token!.split(".")[1], "base64url").toString()).email ?? null; } catch { /* no id token */ }
-  const { error } = await db().from("google_business_agency").upsert({
-    id: 1, google_email: email, refresh_token: t.refresh_token, access_token: t.access_token,
-    expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString(), created_at: new Date().toISOString(),
-  });
-  if (error) throw new Error(/google_business_agency/.test(error.message) ? "Run supabase/migrations/0024_agency_google_business.sql in the Supabase SQL editor first." : error.message);
+  const row = { google_email: email, refresh_token: t.refresh_token, access_token: t.access_token, expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString() };
+  // The same Google account again: replace its sign-in.
+  const { error } = await db().from("google_business_logins").upsert(row, { onConflict: "google_email" });
+  if (error) throw new Error(/google_business_logins/.test(error.message) ? SETUP : error.message);
+  located.clear();
 }
 
-export async function disconnectAgencyGbp() {
-  const l = await login();
-  if (l) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(l.refresh_token)}`, { method: "POST" }).catch(() => null);
-  await db().from("google_business_agency").delete().eq("id", 1);
+export async function disconnectAgencyGbp(id: string) {
+  const l = (await logins()).find((x) => x.id === id);
+  if (!l) return;
+  await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(l.refresh_token)}`, { method: "POST" }).catch(() => null);
+  if (l.legacy) await db().from("google_business_agency").delete().eq("id", 1);
+  else await db().from("google_business_logins").delete().eq("id", id);
+  located.clear();
 }
 
-async function token(): Promise<string> {
-  const l = await login();
-  if (!l) throw new Error("Connect Google Business Profile in Monthly reports first.");
+async function token(l: Login): Promise<string> {
   if (l.access_token && l.expires_at && new Date(l.expires_at).getTime() > Date.now()) return l.access_token;
   const t = await tokenRequest({ refresh_token: l.refresh_token, grant_type: "refresh_token" }).catch((e) => {
-    throw new Error(`${(e as Error).message}. Connect Google Business Profile again in Monthly reports.`);
+    throw new Error(`${(e as Error).message}. Connect ${l.google_email ?? "this Google account"} again in Monthly reports.`);
   });
-  await db().from("google_business_agency").update({ access_token: t.access_token, expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString() }).eq("id", 1);
+  const patch = { access_token: t.access_token, expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString() };
+  if (l.legacy) await db().from("google_business_agency").update(patch).eq("id", 1);
+  else await db().from("google_business_logins").update(patch).eq("id", l.id);
+  Object.assign(l, patch);
   return t.access_token;
 }
 
-async function gget(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${await token()}` }, signal: AbortSignal.timeout(30_000) });
+async function gget(l: Login, url: string): Promise<any> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${await token(l)}` }, signal: AbortSignal.timeout(30_000) });
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data?.error?.message ?? `HTTP ${res.status}`;
@@ -67,30 +74,55 @@ async function gget(url: string): Promise<any> {
   return data;
 }
 
-// Every location the agency's Google account can manage, as report accounts.
-export async function agencyGbpLocations(): Promise<{ id: string; name: string; volume: number }[]> {
-  if (!(await login())) return [];
+// Which connected Google account can read a location (remembered for this server instance).
+const located = new Map<string, string>();
+async function forLocation<T>(id: string, run: (l: Login) => Promise<T>): Promise<T> {
+  const all = await logins();
+  if (!all.length) throw new Error("Connect Google Business Profile in Monthly reports first.");
+  const known = located.get(id);
+  const order = known ? [...all.filter((l) => l.id === known), ...all.filter((l) => l.id !== known)] : all;
+  let last: unknown = null;
+  for (const l of order) {
+    try { const r = await run(l); located.set(id, l.id); return r; } catch (e) { last = e; }
+  }
+  throw last instanceof Error ? last : new Error("None of the connected Google accounts can read this location.");
+}
+
+async function locationsOf(l: Login) {
   const accounts: { name: string }[] = [];
   for (let t = ""; ;) {
-    const r = await gget(`https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20${t ? `&pageToken=${t}` : ""}`);
+    const r = await gget(l, `https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20${t ? `&pageToken=${t}` : ""}`);
     accounts.push(...(r.accounts ?? []));
     if (!(t = r.nextPageToken)) break;
   }
-  const out = new Map<string, { id: string; name: string; volume: number }>();
+  const out: { id: string; key: string; name: string }[] = [];
   for (const a of accounts) {
     for (let t = ""; ;) {
-      const r = await gget(`https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?pageSize=100&readMask=name,title,storefrontAddress${t ? `&pageToken=${t}` : ""}`);
-      for (const l of r.locations ?? []) {
-        const city = l.storefrontAddress?.locality ?? l.storefrontAddress?.administrativeArea ?? null;
-        const id = `${GBP_PREFIX}${a.name}/${l.name}`;
-        // The same location can show under several accounts (owner and manager): keep one.
-        const key = String(l.name);
-        if (!out.has(key)) out.set(key, { id, name: `${l.title}${city ? ` – ${city}` : ""}`, volume: 0 });
+      const r = await gget(l, `https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?pageSize=100&readMask=name,title,storefrontAddress${t ? `&pageToken=${t}` : ""}`);
+      for (const loc of r.locations ?? []) {
+        const city = loc.storefrontAddress?.locality ?? loc.storefrontAddress?.administrativeArea ?? null;
+        out.push({ id: `${GBP_PREFIX}${a.name}/${loc.name}`, key: String(loc.name), name: `${loc.title}${city ? ` – ${city}` : ""}` });
       }
       if (!(t = r.nextPageToken)) break;
     }
   }
-  return [...out.values()].sort((x, y) => x.name.localeCompare(y.name));
+  return out;
+}
+
+// Every location the connected Google accounts can manage, as report accounts. A location seen by
+// several accounts (owner and manager) shows once. Accounts that fail are reported, not fatal.
+export async function agencyGbpLocations(): Promise<{ list: { id: string; name: string; volume: number }[]; errors: string[] }> {
+  const all = await logins().catch(() => [] as Login[]);
+  const results = await Promise.allSettled(all.map(async (l) => ({ l, locs: await locationsOf(l) })));
+  const out = new Map<string, { id: string; name: string; volume: number }>();
+  const errors: string[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "rejected") { errors.push(`${all[i].google_email ?? "Google account"}: ${(r.reason as Error)?.message ?? r.reason}`); return; }
+    for (const loc of r.value.locs) {
+      if (!out.has(loc.key)) { out.set(loc.key, { id: loc.id, name: loc.name, volume: 0 }); located.set(loc.id, r.value.l.id); }
+    }
+  });
+  return { list: [...out.values()].sort((x, y) => x.name.localeCompare(y.name)), errors };
 }
 
 const parts = (id: string) => {
@@ -114,7 +146,7 @@ export async function gbpDailyRows(id: string, range: { from: string; to: string
   for (const k of Object.keys(METRICS)) q.append("dailyMetrics", k);
   Object.entries({ "dailyRange.startDate.year": fy, "dailyRange.startDate.month": fm, "dailyRange.startDate.day": fd, "dailyRange.endDate.year": ty, "dailyRange.endDate.month": tm, "dailyRange.endDate.day": td })
     .forEach(([k, v]) => q.set(k, String(v)));
-  const r = await gget(`https://businessprofileperformance.googleapis.com/v1/${location}:fetchMultiDailyMetricsTimeSeries?${q}`);
+  const r = await forLocation(id, (l) => gget(l, `https://businessprofileperformance.googleapis.com/v1/${location}:fetchMultiDailyMetricsTimeSeries?${q}`));
   const days = new Map<string, Record<string, any>>();
   for (const group of r.multiDailyMetricTimeSeries ?? []) {
     for (const s of group.dailyMetricTimeSeries ?? []) {
@@ -138,7 +170,8 @@ export async function gbpReviews(id: string, range: { from: string; to: string }
   const all: { author: string; rating: number; text: string; date: string; replied: boolean }[] = [];
   let overall: number | null = null, total = 0;
   for (let t = "", pages = 0; pages < 10; pages++) {
-    const r = await gget(`https://mybusiness.googleapis.com/v4/${account}/${location}/reviews?pageSize=50&orderBy=updateTime%20desc${t ? `&pageToken=${t}` : ""}`);
+    const page = t;
+    const r = await forLocation(id, (l) => gget(l, `https://mybusiness.googleapis.com/v4/${account}/${location}/reviews?pageSize=50&orderBy=updateTime%20desc${page ? `&pageToken=${page}` : ""}`));
     overall = r.averageRating ?? overall; total = r.totalReviewCount ?? total;
     for (const g of r.reviews ?? []) {
       const date = String(g.createTime ?? "").slice(0, 10);

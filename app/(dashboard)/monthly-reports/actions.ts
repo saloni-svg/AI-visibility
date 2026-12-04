@@ -39,11 +39,11 @@ export async function generateMonthlyReport(s: ReportSettings, month: string, on
   }
 }
 
-export async function disconnectGoogleBusinessAgency(): Promise<Result> {
+export async function disconnectGoogleBusinessAgency(id: string, email: string | null): Promise<Result> {
   try {
-    await editor("disconnectGoogleBusinessAgency", {});
+    await editor("disconnectGoogleBusinessAgency", { email });
     const { disconnectAgencyGbp } = await import("@/lib/gbp-agency");
-    await disconnectAgencyGbp();
+    await disconnectAgencyGbp(id);
     revalidatePath("/monthly-reports");
     return { ok: true };
   } catch (e) {
