@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import Icon, { type IconName } from "./Icon";
-import { GROUPS } from "./SidebarNav";
+import { currentMatch, GROUPS } from "./SidebarNav";
 import { useDomain } from "./useDomain";
 
 const GROUP_ICON: Record<string, IconName> = {
@@ -34,7 +34,7 @@ const SHORT: Record<string, string> = {
 export default function IconRail({ profile }: { profile: React.ReactNode }) {
   const path = usePathname();
   const { domain } = useDomain();
-  const isCurrent = (match?: string, always?: boolean) => !!match && (path === match || (!!always && path.startsWith(match)));
+  const isCurrent = (match?: string, _always?: boolean) => !!match && match === currentMatch(path);
   const currentGroup = GROUPS.find((g) => g.items.some((i) => isCurrent(i.match, i.always)))?.title ?? GROUPS[0].title;
   const [open, setOpen] = useState<string>(currentGroup);
   const [collapsed, setCollapsed] = useState(false);

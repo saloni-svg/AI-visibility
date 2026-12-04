@@ -180,21 +180,34 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 
 /* ---------- Task management ---------- */
 .tt-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.tt-top .note { margin: 0; font-size: 13px; }
 .tt-top .btn-primary { height: 42px; padding: 0 20px; margin: 0; }
-.tt-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.tt-person { display: grid; gap: 8px; padding: 14px; text-align: left; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--border); }
-.tt-person:hover { box-shadow: var(--raise-hover); }
+.tt-view button { min-height: 38px; }
+.tt-people-wrap { display: grid; gap: 10px; }
+.tt-section-label { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.tt-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.tt-person { display: grid; gap: 12px; align-content: start; padding: 14px 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; transition: border-color 0.15s, box-shadow 0.15s; }
+.tt-person:hover { border-color: var(--text-muted); }
 .tt-person.is-on { border-color: var(--sr-ink, var(--brand)); box-shadow: 0 0 0 1px var(--sr-ink, var(--brand)); }
-.tt-person-head { display: flex; align-items: center; gap: 10px; font-size: 15px; }
-.tt-person-clients { font-size: 12.5px; color: var(--text-muted); line-height: 1.4; }
-.tt-person-count { font-size: 13px; }
-.tt-late { color: var(--bad); font-weight: 650; }
-.tt-filters { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px 16px; padding: 14px 20px; }
+.tt-person-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tt-person-head .ag-avatar { width: 36px; height: 36px; font-size: 12px; }
+.tt-person-name { display: grid; min-width: 0; line-height: 1.3; }
+.tt-person-name b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-person-name small { font-size: 12px; color: var(--text-muted); }
+.tt-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; }
+.tt-stats > span { display: grid; gap: 1px; padding: 6px 10px; font-size: 11.5px; color: var(--text-muted); border-left: 1px solid var(--grid); }
+.tt-stats > span:first-child { border-left: 0; }
+.tt-stats b { font-size: 17px; color: var(--text-primary); line-height: 1.2; }
+.tt-stats .is-late b { color: var(--bad); }
+.tt-person-clients { font-size: 12.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 20px; }
+.tt-list-title { margin: 0 auto 0 0; font-size: 17px; }
+.tt-list-title .muted { font-weight: 500; }
 .tt-filters label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-.tt-filters select { height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13.5px; max-width: 260px; }
-.tt-clear { margin-right: auto; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font: inherit; font-size: 13px; cursor: pointer; }
+.tt-filters select { height: 38px; width: 200px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13.5px; }
+.tt-clear { height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font: inherit; font-size: 13px; cursor: pointer; }
+@media (max-width: 900px) { .tt-filters label { flex: 1 1 100%; justify-content: space-between; } .tt-filters select { width: auto; flex: 1; } }
 .tt-table { min-width: 1000px; }
+.tt-table td { vertical-align: middle; }
 .tt-title { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--text-primary); text-align: left; cursor: pointer; }
 .tt-title:hover { text-decoration: underline; }
 .tt-title-static { font-size: 14px; font-weight: 600; }
@@ -225,8 +238,3 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 .tt-history li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
 .tt-history-note { display: block; margin-top: 2px; font-size: 12.5px; color: #7a5a1f; white-space: pre-line; }
 .tt-history-when { white-space: nowrap; }
-.tt-top { justify-content: flex-start; }
-.tt-top .btn-primary { margin-left: auto; }
-.tt-view button { min-height: 40px; }
-.tt-hint { margin: 0; }
-.tt-person-dept { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }

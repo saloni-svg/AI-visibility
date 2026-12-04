@@ -8,6 +8,9 @@ import { changeTaskStatus, deleteTask, loadTaskHistory, saveTask } from "../(das
 
 type ClientLite = { id: string; name: string; team: string[] };
 
+// A steady colour per person, so the same person always has the same avatar colour.
+const AVATAR = ["#4F5BD5", "#C2410C", "#0F766E", "#7C3AED", "#0369A1", "#B91C5C", "#4D7C0F", "#9A3412"];
+const avatarColor = (id: string) => AVATAR[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR.length];
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -50,8 +53,12 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
     .filter((p) => !mineOnly || p.id === meId)
     .map((p) => {
       const mine = inDept.filter((t) => t.assignee === p.id);
-      return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, total: mine.length,
-        handles: clients.filter((c) => c.team.includes(p.id)).map((c) => c.name) };
+      // Clients: the ones they're on the team for (Agency dashboard) plus the ones in their tasks.
+      const handles = [...new Set([
+        ...clients.filter((c) => c.team.includes(p.id)).map((c) => c.name),
+        ...tasks.filter((t) => t.assignee === p.id && t.client_id).map((t) => clientName.get(t.client_id!)).filter((n): n is string => !!n),
+      ])].sort((a, b) => a.localeCompare(b));
+      return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, done: mine.filter((t) => t.status === "done").length, total: mine.length, handles };
     })
     .filter((p) => (isManager && dept !== "all" ? p.total || p.department === dept : p.total || p.handles.length || p.department))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
@@ -67,27 +74,39 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
           <button type="button" aria-pressed={!mineOnly} onClick={() => setMineOnly(false)}>{isManager ? "All tasks" : myDept ? `${DEPARTMENTS[myDept]} team` : "All my tasks"}</button>
           <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly(true); setMember("all"); }}>View my tasks</button>
         </div>
-        {!mineOnly && people.length > 1 && <p className="note tt-hint">Click a person to see only their tasks</p>}
         <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add task</button>
       </div>
 
-      {people.length > 0 && (
-        <section className="tt-people">
-          {people.map((p) => (
-            <button key={p.id} type="button" className={`card tt-person${member === p.id ? " is-on" : ""}`} aria-pressed={member === p.id}
-              onClick={() => setMember(member === p.id ? "all" : p.id)}>
-              <span className="tt-person-head"><span className="ag-avatar">{initials(p.name)}</span><span><b>{p.name}</b>{p.department && <small className="tt-person-dept">{DEPARTMENTS[p.department]}</small>}</span></span>
-              <span className="tt-person-clients">{p.handles.length ? p.handles.join(", ") : "No clients yet"}</span>
-              <span className="tt-person-count"><b>{p.open}</b> open{p.late > 0 && <span className="tt-late"> · {p.late} late</span>}</span>
-            </button>
-          ))}
+      {people.length > 0 && !mineOnly && (
+        <section className="tt-people-wrap" aria-label="Team">
+          <p className="tt-section-label">Team{people.length > 1 ? " · click a person to see only their tasks" : ""}</p>
+          <div className="tt-people">
+            {people.map((p) => (
+              <button key={p.id} type="button" className={`tt-person${member === p.id ? " is-on" : ""}`} aria-pressed={member === p.id}
+                onClick={() => setMember(member === p.id ? "all" : p.id)}>
+                <span className="tt-person-head">
+                  <span className="ag-avatar" style={{ background: avatarColor(p.id) }}>{initials(p.name)}</span>
+                  <span className="tt-person-name"><b>{p.name}</b><small>{p.department ? DEPARTMENTS[p.department] : "No department"}</small></span>
+                </span>
+                <span className="tt-stats">
+                  <span><b>{p.open}</b>Open</span>
+                  <span className={p.late ? "is-late" : ""}><b>{p.late}</b>Late</span>
+                  <span><b>{p.done}</b>Done</span>
+                </span>
+                <span className="tt-person-clients" title={p.handles.join(", ")}>
+                  {p.handles.length ? <>{p.handles.slice(0, 2).join(", ")}{p.handles.length > 2 && <span className="muted"> +{p.handles.length - 2} more</span>}</> : <span className="muted">No clients yet</span>}
+                </span>
+              </button>
+            ))}
+          </div>
         </section>
       )}
 
       <section className="card ag-list">
         <div className="tt-filters">
+          <h2 className="tt-list-title">{mineOnly ? "My tasks" : member !== "all" ? `${byId.get(member)?.name ?? "One person"}'s tasks` : "Tasks"} <span className="muted">({shown.length})</span></h2>
           {member !== "all" && (
-            <button type="button" className="tt-clear" onClick={() => setMember("all")}>Showing {byId.get(member)?.name ?? "one person"} · show everyone ✕</button>
+            <button type="button" className="tt-clear" onClick={() => setMember("all")}>Show everyone ✕</button>
           )}
           <label>Status
             <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus | "all")}>
@@ -137,7 +156,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                         )}
                       </td>
                       <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
-                      <td>{who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm">{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>}</td>
+                      <td>{who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(who.id) }}>{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>}</td>
                       <td>{t.department ? DEPARTMENTS[t.department] : <span className="muted">–</span>}</td>
                       <td className={late ? "tt-due-late" : ""}>{t.due_date ? `${fmtDay(t.due_date)}${late ? " · late" : ""}` : <span className="muted">–</span>}</td>
                       <td>

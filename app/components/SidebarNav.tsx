@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 export type Item = { label: string; href?: (domain: string) => string; match?: string; always?: boolean };
 export const GROUPS: { title: string; items: Item[] }[] = [
-  { title: "Agency", items: [{ label: "Agency dashboard", href: () => "/agency", match: "/agency" }, { label: "Task management", href: () => "/agency/tasks", match: "/agency/tasks", always: true }, { label: "Monthly reports", href: () => "/monthly-reports", match: "/monthly-reports", always: true }] },
+  { title: "Agency", items: [{ label: "Agency dashboard", href: () => "/agency", match: "/agency", always: true }, { label: "Task management", href: () => "/agency/tasks", match: "/agency/tasks", always: true }, { label: "Monthly reports", href: () => "/monthly-reports", match: "/monthly-reports", always: true }] },
   {
     title: "AI Analysis",
     items: [
@@ -43,6 +43,15 @@ export const GROUPS: { title: string; items: Item[] }[] = [
   },
 ];
 
+// The nav item for this page: the longest match, so /agency/tasks is Task management, not Agency dashboard.
+export function currentMatch(path: string): string | null {
+  let best: string | null = null;
+  for (const g of GROUPS) for (const i of g.items) {
+    if (i.match && (path === i.match || (i.always && path.startsWith(i.match))) && (!best || i.match.length > best.length)) best = i.match;
+  }
+  return best;
+}
+
 // Section links for the chosen domain. Items without a page yet show "Soon".
 export default function SidebarNav() {
   const path = usePathname();
@@ -58,7 +67,7 @@ export default function SidebarNav() {
             {g.items.map((item) => (
               <li key={item.label}>
                 {item.href && (domain || item.always) ? (
-                  <Link href={item.href(domain ?? "")} aria-current={path === item.match || (item.always && path.startsWith(item.match ?? "-")) ? "page" : undefined}>{item.label}</Link>
+                  <Link href={item.href(domain ?? "")} aria-current={item.match && item.match === currentMatch(path) ? "page" : undefined}>{item.label}</Link>
                 ) : (
                   <span className="side-disabled" title={item.href ? "Analyze a domain first" : "Coming soon"}>
                     {item.label}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import DomainForm from "./DomainForm";
-import { GROUPS } from "./SidebarNav";
+import { currentMatch, GROUPS } from "./SidebarNav";
 
 // Top navigation: the four groups as top-level items; the chosen group's links
 // show in a row underneath. Same links, labels and "Soon" badges as before.
@@ -20,7 +20,7 @@ export default function HeaderNav({ brand, account }: { brand: React.ReactNode; 
     } catch { /* storage unavailable: links stay disabled until a domain is chosen */ }
   }, [urlDomain]);
   const domain = urlDomain ?? lastDomain;
-  const isCurrent = (match?: string, always?: boolean) => !!match && (path === match || (!!always && path.startsWith(match)));
+  const isCurrent = (match?: string, _always?: boolean) => !!match && match === currentMatch(path);
   const currentGroup = GROUPS.find((g) => g.items.some((i) => isCurrent(i.match, i.always)))?.title ?? GROUPS[0].title;
   const [open, setOpen] = useState(currentGroup);
   useEffect(() => setOpen(currentGroup), [currentGroup]); // follow the page you're on
