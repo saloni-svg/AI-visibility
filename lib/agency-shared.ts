@@ -42,3 +42,18 @@ export type AgencyTask = {
 };
 export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes">;
 export type TaskHistory = { id: string; status: TaskStatus; note: string | null; changed_by: string | null; created_at: string };
+
+// ---- Sales overview ----
+export const LEAD_STAGE = { new: "New lead", call_done: "Call done", proposal_sent: "Proposal sent", won: "Won", lost: "Lost" } as const;
+// Chance of winning at each open stage, used for "expected revenue".
+export const STAGE_CHANCE: Record<"new" | "call_done" | "proposal_sent", number> = { new: 0.1, call_done: 0.25, proposal_sent: 0.5 };
+export const LEAD_SOURCES = ["Website", "Referral", "LinkedIn", "Google Ads", "Meta Ads", "Cold outreach", "Event", "Other"] as const;
+export type LeadStage = keyof typeof LEAD_STAGE;
+export type Lead = {
+  id: string; name: string; contact_name: string | null; contact_email: string | null; contact_phone: string | null;
+  source: string | null; services: string[]; owner: string | null; stage: LeadStage; value: number | null;
+  received_on: string; call_at: string | null; proposal_at: string | null; won_at: string | null; lost_at: string | null;
+  stage_at: string; expected_close: string | null; lost_reason: string | null; notes: string | null;
+  created_by: string | null; created_at: string; updated_at: string;
+};
+export type LeadInput = Pick<Lead, "name" | "contact_name" | "contact_email" | "contact_phone" | "source" | "services" | "owner" | "value" | "received_on" | "expected_close" | "notes">;
