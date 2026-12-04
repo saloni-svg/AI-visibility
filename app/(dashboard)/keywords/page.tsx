@@ -49,7 +49,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
         <section className="kw-empty-state">
           <div>
             <h2>Research any keyword</h2>
-            <p className="note">Volume, difficulty, intent, CPC, trend, keyword ideas, questions, a content plan and the top 100 Google results, for any country.</p>
+            <p className="note">Volume, difficulty, intent, CPC, trend, keyword ideas, questions, a content plan and the top 30 Google results, for any country.</p>
           </div>
           <svg className="kw-empty-art" viewBox="0 0 240 140" aria-hidden="true">
             <rect x="8" y="14" width="150" height="30" rx="15" fill="none" stroke="currentColor" strokeWidth="2" />

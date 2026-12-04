@@ -144,7 +144,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
       </div>
       {myDomain && (
         <p className={`kw-mine-result ${myRow ? "ok" : ""}`}>
-          {myRow ? <>✓ <b>{myDomain}</b> ranks <b>#{myRow.position}</b> for this keyword ({myRow.url.replace(/^https?:\/\/(www\.)?/, "")})</> : <><b>{myDomain}</b> isn&apos;t in the top 100 for this keyword.</>}
+          {myRow ? <>✓ <b>{myDomain}</b> ranks <b>#{myRow.position}</b> for this keyword ({myRow.url.replace(/^https?:\/\/(www\.)?/, "")})</> : <><b>{myDomain}</b> isn&apos;t in the top 30 for this keyword.</>}
         </p>
       )}
       {updateError && <p className="field-error">Couldn&apos;t update: {updateError}</p>}

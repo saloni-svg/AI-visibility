@@ -106,7 +106,7 @@ export async function buildReport(keyword: string, country: CountryCode, device:
     googleData(kw, loc),
     // resolve_goto_urls: DataForSEO turns Google's google.com/goto redirect links into the real page
     // addresses (slower: 1-2 minutes instead of ~20 s, same price).
-    safe("SERP", dataForSeo("serp/google/organic/live/advanced", [{ keyword: kw, ...loc, device, depth: 100, resolve_goto_urls: true }], 170_000).then((r) => r.tasks[0].result?.[0] ?? null), null),
+    safe("SERP", dataForSeo("serp/google/organic/live/advanced", [{ keyword: kw, ...loc, device, depth: 30, resolve_goto_urls: true }], 170_000).then((r) => r.tasks[0].result?.[0] ?? null), null),
     usdRate(COUNTRIES[country].currency),
   ]);
   // Search volume, average CPC and monthly trend only from Google Keyword Planner (our Google Ads
@@ -167,7 +167,8 @@ export async function buildReport(keyword: string, country: CountryCode, device:
 
   // ---- SERP ----
   const items: any[] = serp?.items ?? [];
-  const organic = items.filter((i) => i.type === "organic").slice(0, 100);
+  // Top 30 only: DataForSEO charges per page of 10 results, and traffic estimates are bought per result.
+  const organic = items.filter((i) => i.type === "organic").slice(0, 30);
   // Any redirect links DataForSEO couldn't resolve: the free converter (up to 40 s), otherwise
   // the address from the result's breadcrumb. Done before looking up traffic and backlinks.
   await resolveSerpUrls(organic, { limitMs: 40_000 });
@@ -270,8 +271,10 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
     // Clickstream data is only used for each country's share; its own totals run far too low.
     dataForSeo("keywords_data/clickstream_data/global_search_volume/live", [{ keywords: [kw] }], 45_000).then((r) => r.tasks[0].result?.[0]?.items?.[0] ?? null).catch(() => null),
     // Not bought for countries DataForSEO Labs doesn't cover: they come back empty.
-    covered ? suggestions(1000) : Promise.resolve([] as any[]),
-    covered ? suggestions(500, [["keyword", "regex", `^(${QUESTION_WORDS})[ ]`]]) : Promise.resolve([] as any[]),
+    // 100 ideas and 50 questions: DataForSEO charges per keyword returned, and the page shows 5 of each
+    // (the content plan uses up to 80). The total count still comes from DataForSEO's total_count.
+    covered ? suggestions(100) : Promise.resolve([] as any[]),
+    covered ? suggestions(50, [["keyword", "regex", `^(${QUESTION_WORDS})[ ]`]]) : Promise.resolve([] as any[]),
   ]);
   // The keyword's own difficulty and intent come with the ideas call (its seed keyword data), so
   // they need no separate DataForSEO calls.
