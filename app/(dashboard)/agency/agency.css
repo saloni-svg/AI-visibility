@@ -245,3 +245,6 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 .tt-row-actions .btn-small { height: 32px; padding: 0 12px; margin: 0; }
 .tt-remove { color: var(--bad) !important; }
 .tt-table { min-width: 1120px; }
+/* "Need changes": the whole row in light red */
+.tt-table tr.tt-row-changes td { background: #fdecea; border-bottom-color: #f6cfc9; }
+.tt-table tr.tt-row-changes td:first-child { box-shadow: inset 3px 0 0 #d9534f; }

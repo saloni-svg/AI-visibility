@@ -155,25 +155,20 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                   const who = t.assignee ? byId.get(t.assignee) : null;
                   const late = isLate(t);
                   return (
-                    <tr key={t.id}>
+                    <tr key={t.id} className={t.status === "need_changes" ? "tt-row-changes" : undefined}>
                       <td>
                         {canEdit()
                           ? <button type="button" className="tt-title" onClick={() => setEditing(t)}>{t.title}</button>
                           : <span className="tt-title-static">{t.title}</span>}
                         {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
-                        {t.status === "need_changes" && t.change_note && (
-                          <div className="tt-changes">
-                            <b>Changes needed:</b> {t.change_note}
-                            <small>Added by {(t.status_by && byId.get(t.status_by)?.name) || "someone"}{mounted ? ` · ${fmtWhen(t.status_at)}` : ""}</small>
-                          </div>
-                        )}
                       </td>
                       <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
                       <td>{who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(who.id) }}>{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>}</td>
                       <td>{t.department ? DEPARTMENTS[t.department] : <span className="muted">–</span>}</td>
                       <td className={late ? "tt-due-late" : ""}>{t.due_date ? `${fmtDay(t.due_date)}${late ? " · late" : ""}` : <span className="muted">–</span>}</td>
                       <td>
-                        <button type="button" className={`tt-status tt-s-${t.status}`} onClick={() => setStatusFor(t)}>{TASK_STATUS[t.status]} ▾</button>
+                        <button type="button" className={`tt-status tt-s-${t.status}`} onClick={() => setStatusFor(t)}
+                          title={t.status === "need_changes" && t.change_note ? `Changes needed: ${t.change_note}\n(click to see the full note and history)` : "Change status"}>{TASK_STATUS[t.status]} ▾</button>
                         <small className="tt-since">{mounted ? `Since ${fmtWhen(t.status_at)}` : " "}</small>
                       </td>
                       {isManager && (
