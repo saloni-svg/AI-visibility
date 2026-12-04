@@ -1,0 +1,319 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { DEPARTMENTS, TASK_STATUS, type AgencyTask, type Department, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import Icon from "./Icon";
+import { changeTaskStatus, deleteTask, loadTaskHistory, saveTask } from "../(dashboard)/agency/tasks/actions";
+
+type ClientLite = { id: string; name: string; team: string[] };
+
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+// "4 Dec, 11:40 am" in the viewer's own time zone.
+const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}`;
+};
+const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.due_date < todayIso();
+
+// Dates and times are shown in the viewer's time zone, so they're written after the page loads.
+function useMounted() {
+  const [m, setM] = useState(false);
+  useEffect(() => setM(true), []);
+  return m;
+}
+
+export default function TeamTasks({ tasks, clients, team, meId, isManager }: { tasks: AgencyTask[]; clients: ClientLite[]; team: TeamMember[]; meId: string; isManager: boolean }) {
+  const router = useRouter();
+  const mounted = useMounted();
+  const [member, setMember] = useState("all");
+  const [status, setStatus] = useState<TaskStatus | "all">("all");
+  const [dept, setDept] = useState<Department | "all">("all");
+  const [client, setClient] = useState("all");
+  const [editing, setEditing] = useState<AgencyTask | "new" | null>(null);
+  const [statusFor, setStatusFor] = useState<AgencyTask | null>(null);
+  const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
+  const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
+  const canEdit = (t: AgencyTask) => isManager || t.created_by === meId || t.assignee === meId;
+
+  // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
+  // chosen department when one is picked).
+  const inDept = tasks.filter((t) => dept === "all" || t.department === dept);
+  const people = team
+    .map((p) => {
+      const mine = inDept.filter((t) => t.assignee === p.id);
+      return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, total: mine.length,
+        handles: clients.filter((c) => c.team.includes(p.id)).map((c) => c.name) };
+    })
+    .filter((p) => (dept === "all" ? p.total || p.handles.length : p.total))
+    .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
+
+  const shown = inDept.filter((t) =>
+    (member === "all" || t.assignee === member) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client));
+  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || t.assignee === member) && (client === "all" || t.client_id === client) && t.status === s).length;
+
+  return (
+    <>
+      <div className="tt-top">
+        <p className="note">Click a person to see only their tasks</p>
+        <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add task</button>
+      </div>
+
+      {people.length > 0 && (
+        <section className="tt-people">
+          {people.map((p) => (
+            <button key={p.id} type="button" className={`card tt-person${member === p.id ? " is-on" : ""}`} aria-pressed={member === p.id}
+              onClick={() => setMember(member === p.id ? "all" : p.id)}>
+              <span className="tt-person-head"><span className="ag-avatar">{initials(p.name)}</span><b>{p.name}</b></span>
+              <span className="tt-person-clients">{p.handles.length ? p.handles.join(", ") : "No clients yet"}</span>
+              <span className="tt-person-count"><b>{p.open}</b> open{p.late > 0 && <span className="tt-late"> · {p.late} late</span>}</span>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <section className="card ag-list">
+        <div className="tt-filters">
+          {member !== "all" && (
+            <button type="button" className="tt-clear" onClick={() => setMember("all")}>Showing {byId.get(member)?.name ?? "one person"} · show everyone ✕</button>
+          )}
+          <label>Status
+            <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus | "all")}>
+              <option value="all">All statuses</option>
+              {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => <option key={s} value={s}>{TASK_STATUS[s]} ({count(s)})</option>)}
+            </select>
+          </label>
+          <label>Department
+            <select value={dept} onChange={(e) => setDept(e.target.value as Department | "all")}>
+              <option value="all">All departments</option>
+              {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
+            </select>
+          </label>
+          <label>Client
+            <select value={client} onChange={(e) => setClient(e.target.value)}>
+              <option value="all">All clients</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+        </div>
+
+        {shown.length === 0 ? (
+          <div className="ag-empty">
+            <h3>{tasks.length ? "No tasks match these filters" : "No tasks yet"}</h3>
+            <p className="note">{tasks.length ? "Try another person, status, department or client." : "Add the first task to start tracking your team's work."}</p>
+          </div>
+        ) : (
+          <div className="ag-table-wrap">
+            <table className="ag-table tt-table">
+              <thead><tr><th>Task</th><th>Client</th><th>Assigned to</th><th>Department</th><th>Due date</th><th>Status</th></tr></thead>
+              <tbody>
+                {shown.map((t) => {
+                  const who = t.assignee ? byId.get(t.assignee) : null;
+                  const late = isLate(t);
+                  return (
+                    <tr key={t.id}>
+                      <td>
+                        {canEdit(t)
+                          ? <button type="button" className="tt-title" onClick={() => setEditing(t)}>{t.title}</button>
+                          : <span className="tt-title-static">{t.title}</span>}
+                        {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
+                        {t.status === "need_changes" && t.change_note && (
+                          <div className="tt-changes">
+                            <b>Changes needed:</b> {t.change_note}
+                            <small>Added by {(t.status_by && byId.get(t.status_by)?.name) || "someone"}{mounted ? ` · ${fmtWhen(t.status_at)}` : ""}</small>
+                          </div>
+                        )}
+                      </td>
+                      <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
+                      <td>{who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm">{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>}</td>
+                      <td>{t.department ? DEPARTMENTS[t.department] : <span className="muted">–</span>}</td>
+                      <td className={late ? "tt-due-late" : ""}>{t.due_date ? `${fmtDay(t.due_date)}${late ? " · late" : ""}` : <span className="muted">–</span>}</td>
+                      <td>
+                        <button type="button" className={`tt-status tt-s-${t.status}`} onClick={() => setStatusFor(t)}>{TASK_STATUS[t.status]} ▾</button>
+                        <small className="tt-since">{mounted ? `Since ${fmtWhen(t.status_at)}` : " "}</small>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {editing && (
+        <TaskForm task={editing === "new" ? null : editing} clients={clients} team={team} canRemove={editing !== "new" && (isManager || editing.created_by === meId)}
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />
+      )}
+      {statusFor && (
+        <StatusForm task={statusFor} clientName={(statusFor.client_id && clientName.get(statusFor.client_id)) || null} byId={byId}
+          onClose={() => setStatusFor(null)} onSaved={() => { setStatusFor(null); router.refresh(); }} />
+      )}
+    </>
+  );
+}
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="ag-modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {children}
+    </div>
+  );
+}
+
+function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState<TaskInput>({
+    title: task?.title ?? "", client_id: task?.client_id ?? null, assignee: task?.assignee ?? null,
+    department: task?.department ?? null, due_date: task?.due_date ?? null, notes: task?.notes ?? null,
+  });
+  const [error, setError] = useState("");
+  const [busy, start] = useTransition();
+  const set = <K extends keyof TaskInput>(k: K, v: TaskInput[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    start(async () => {
+      const r = await saveTask(task?.id ?? null, f);
+      if ("error" in r) setError(r.error); else onSaved();
+    });
+  }
+  function remove() {
+    if (!task || !confirm(`Remove the task "${task.title}"?`)) return;
+    start(async () => {
+      const r = await deleteTask(task.id, task.title);
+      if ("error" in r) setError(r.error); else onSaved();
+    });
+  }
+
+  return (
+    <Modal title={task ? "Edit task" : "Add a task"} onClose={onClose}>
+      <form className="ag-form tt-form" onSubmit={submit} noValidate>
+        <div className="ag-form-head">
+          <h2>{task ? "Edit task" : "Add a task"}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          <label className="ag-field">What needs to be done?
+            <input value={f.title} onChange={(e) => set("title", e.target.value)} autoFocus maxLength={200} />
+          </label>
+          <label className="ag-field">Client
+            <select value={f.client_id ?? ""} onChange={(e) => set("client_id", e.target.value || null)}>
+              <option value="">No client (internal)</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <div className="ag-grid">
+            <label className="ag-field">Assign to
+              <select value={f.assignee ?? ""} onChange={(e) => set("assignee", e.target.value || null)}>
+                <option value="">Not assigned</option>
+                {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
+            <label className="ag-field">Department
+              <select value={f.department ?? ""} onChange={(e) => set("department", (e.target.value || null) as Department | null)}>
+                <option value="">Choose…</option>
+                {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="ag-field">Due date
+            <input type="date" value={f.due_date ?? ""} onChange={(e) => set("due_date", e.target.value || null)} />
+          </label>
+          <label className="ag-field">Notes <span className="muted">(optional)</span>
+            <textarea rows={3} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value || null)} maxLength={2000} />
+          </label>
+          {error && <p className="field-error" role="alert">{error}</p>}
+        </div>
+        <div className="ag-form-foot">
+          {canRemove && <button type="button" className="ag-delete" onClick={remove} disabled={busy}>Remove task</button>}
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : task ? "Save changes" : "Save task"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; onClose: () => void; onSaved: () => void }) {
+  const [picked, setPicked] = useState<TaskStatus>(task.status);
+  const [note, setNote] = useState(task.status === "need_changes" ? task.change_note ?? "" : "");
+  const [history, setHistory] = useState<TaskHistory[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, start] = useTransition();
+  const who = task.assignee ? byId.get(task.assignee)?.name : null;
+
+  useEffect(() => {
+    loadTaskHistory(task.id).then((r) => setHistory("error" in r ? [] : r.history));
+  }, [task.id]);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (picked === "need_changes" && !note.trim()) { setError("Write what changes are needed."); return; }
+    start(async () => {
+      const r = await changeTaskStatus(task.id, picked, picked === "need_changes" ? note : null);
+      if ("error" in r) setError(r.error); else onSaved();
+    });
+  }
+
+  return (
+    <Modal title="Change status" onClose={onClose}>
+      <form className="ag-form tt-form" onSubmit={submit} noValidate>
+        <div className="ag-form-head">
+          <div>
+            <p className="tt-form-sub">{[clientName, who].filter(Boolean).join(" · ") || "Team task"}</p>
+            <h2>{task.title}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          <fieldset>
+            <legend>Change status to</legend>
+            <div className="tt-options">
+              {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => (
+                <label key={s} className={`tt-option${picked === s ? " is-on" : ""}`}>
+                  <input type="radio" name="status" value={s} checked={picked === s} onChange={() => setPicked(s)} />
+                  <span className={`tt-status tt-s-${s}`}>{TASK_STATUS[s]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {picked === "need_changes" && (
+            <label className="ag-field">What changes are needed? <span className="muted">(required)</span>
+              <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} autoFocus />
+            </label>
+          )}
+          <p className="tt-auto">The date and time are saved automatically when you click Save.</p>
+          {error && <p className="field-error" role="alert">{error}</p>}
+          <div className="tt-history">
+            <b>Status history</b>
+            {history === null ? <p className="note">Loading…</p> : history.length === 0 ? <p className="note">No changes yet.</p> : (
+              <ul>
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <span>{TASK_STATUS[h.status] ?? h.status} <span className="muted">· {(h.changed_by && byId.get(h.changed_by)?.name) || "someone"}</span>
+                      {h.note && <span className="tt-history-note">{h.note}</span>}
+                    </span>
+                    <span className="muted tt-history-when">{fmtWhen(h.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="ag-form-foot">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

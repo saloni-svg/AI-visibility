@@ -1,0 +1,60 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { logAction } from "@/lib/activity";
+import { cleanTask, createTask, removeTask, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
+import type { AgencyTask, TaskHistory, TaskInput, TaskStatus } from "@/lib/agency-shared";
+import { currentProfile } from "@/lib/users";
+
+type Result<T = object> = ({ ok: true } & T) | { error: string };
+
+async function me(action: string | null, detail?: unknown) {
+  const profile = await currentProfile();
+  if (!profile) throw new Error("Your session ended. Log in again.");
+  if (action) await logAction({ id: profile.id, email: profile.email }, action, detail);
+  return profile;
+}
+const fail = (e: unknown) => ({ error: (e as Error).message || "Something went wrong." });
+
+export async function saveTask(id: string | null, raw: Partial<TaskInput>): Promise<Result<{ task: AgencyTask }>> {
+  try {
+    const profile = await me(id ? "updateTask" : "addTask", { title: raw.title });
+    const input = cleanTask(raw);
+    const task = id ? await updateTask(profile, id, input) : await createTask(profile, input);
+    revalidatePath("/agency/tasks");
+    return { ok: true, task };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function changeTaskStatus(id: string, status: TaskStatus, note: string | null): Promise<Result> {
+  try {
+    const profile = await me("setTaskStatus", { id, status });
+    await setTaskStatus(profile, id, status, note);
+    revalidatePath("/agency/tasks");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteTask(id: string, title: string): Promise<Result> {
+  try {
+    const profile = await me("removeTask", { title });
+    await removeTask(profile, id);
+    revalidatePath("/agency/tasks");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function loadTaskHistory(id: string): Promise<Result<{ history: TaskHistory[] }>> {
+  try {
+    await me(null);
+    return { ok: true, history: await taskHistory(id) };
+  } catch (e) {
+    return fail(e);
+  }
+}
