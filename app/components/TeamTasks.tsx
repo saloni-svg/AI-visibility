@@ -19,6 +19,12 @@ const fmtWhen = (iso: string) => {
   const d = new Date(iso);
   return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}`;
 };
+// A server call that fails outright (most often: RyzeIQ was updated while this page was open, so the
+// page is out of date) comes back as a normal error message instead of breaking the page.
+const STALE = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again.";
+async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
+  try { return await call(); } catch { return { error: STALE }; }
+}
 const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.due_date < todayIso();
 
 // Dates and times are shown in the viewer's time zone, so they're written after the page loads.
@@ -73,7 +79,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
     if (!confirm(`Remove the task "${t.title}"? This can't be undone.`)) return;
     setNotice(null);
     startRemove(async () => {
-      const r = await deleteTask(t.id, t.title);
+      const r = await safe(() => deleteTask(t.id, t.title));
       setNotice("error" in r ? { ok: false, text: r.error } : { ok: true, text: `Removed "${t.title}".` });
       router.refresh();
     });
@@ -226,7 +232,7 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
     e.preventDefault();
     setError("");
     start(async () => {
-      const r = await saveTask(task?.id ?? null, f);
+      const r = await safe(() => saveTask(task?.id ?? null, f));
       if ("error" in r) return setError(r.error);
       const e = r.email;
       onSaved(!e ? { ok: true, text: task ? "Task saved." : "Task added." }
@@ -237,7 +243,7 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
   function remove() {
     if (!task || !confirm(`Remove the task "${task.title}"?`)) return;
     start(async () => {
-      const r = await deleteTask(task.id, task.title);
+      const r = await safe(() => deleteTask(task.id, task.title));
       if ("error" in r) setError(r.error); else onSaved();
     });
   }
@@ -304,7 +310,7 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
   const who = task.assignee ? byId.get(task.assignee)?.name : null;
 
   useEffect(() => {
-    loadTaskHistory(task.id).then((r) => setHistory("error" in r ? [] : r.history));
+    safe(() => loadTaskHistory(task.id)).then((r) => setHistory("error" in r ? [] : r.history));
   }, [task.id]);
 
   function submit(e: React.FormEvent) {
@@ -312,7 +318,7 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
     setError("");
     if (picked === "need_changes" && !note.trim()) { setError("Write what changes are needed."); return; }
     start(async () => {
-      const r = await changeTaskStatus(task.id, picked, picked === "need_changes" ? note : null);
+      const r = await safe(() => changeTaskStatus(task.id, picked, picked === "need_changes" ? note : null));
       if ("error" in r) setError(r.error); else onSaved();
     });
   }
