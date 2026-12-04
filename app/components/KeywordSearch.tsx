@@ -59,7 +59,7 @@ export default function KeywordSearch({ q, country, device, countries, autoRun }
       {busy && (
         <div className="card kw-loading">
           <div className="progress"><span className="kw-indeterminate" /></div>
-          <p className="note">Collecting volume, difficulty, intent, keyword ideas and the top 30 Google results… usually 1–3 minutes.</p>
+          <p className="note">Collecting volume, difficulty, intent, keyword ideas and the top 30 Google results… usually 1–2 minutes.</p>
         </div>
       )}
       {error && <p className="field-error">{error}</p>}

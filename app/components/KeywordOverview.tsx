@@ -2,7 +2,7 @@
 import { fmtDay, fmtMonth, fmtNum } from "./format";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Idea, KeywordReport } from "@/lib/keyword-research";
 import { researchKeyword } from "../(dashboard)/actions";
 import Icon from "./Icon";
@@ -98,6 +98,13 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
   const myDomain = mine.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
 
   const kd = r.kd !== null ? kdBand(r.kd) : null;
+  // Google's results still on the way (DataForSEO's standard queue): check again every 20 s.
+  const pendingRouter = useRouter();
+  useEffect(() => {
+    if (!r.serpPending) return;
+    const t = setInterval(() => pendingRouter.refresh(), 20_000);
+    return () => clearInterval(t);
+  }, [r.serpPending, pendingRouter]);
   const topCountries = r.byCountry.slice(0, 6);
   const otherVolume = r.globalVolume !== null ? Math.max(0, r.globalVolume - topCountries.reduce((s, c) => s + c.volume, 0)) : 0;
   const maxCountry = Math.max(1, ...topCountries.map((c) => c.volume), otherVolume);
@@ -167,7 +174,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
           ) : r.kd === null || !kd ? (
             <>
               <span className="kw-big muted">n/a</span>
-              {r.serp.rows.length ? null : <p className="note">Shown once Google&apos;s top results load (DataForSEO).</p>}
+              {r.serp.rows.length ? null : <p className="note">{r.serpPending ? "Shown once Google's top results arrive (usually within 5 minutes)." : "Shown once Google's top results load (DataForSEO)."}</p>}
             </>
           ) : (
             <>
@@ -341,6 +348,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
             <div className="entity-tags">{r.serp.features.length ? r.serp.features.map((f) => <span key={f} className="entity-tag">{FEATURE[f] ?? f.replace(/_/g, " ")}</span>) : <span className="muted">Only regular results</span>}</div>
           </div>
         </div>
+        {r.serpPending ? <p className="note" role="status">Google&apos;s top results are on the way (usually within 5 minutes). This section fills in by itself.</p> : null}
         <div className="seg kw-pages" role="group" aria-label="Results page">
           {Array.from({ length: Math.max(1, Math.ceil(r.serp.rows.length / PAGE)) }, (_, i) => (
             <button key={i} aria-pressed={page === i} onClick={() => setPage(i)}>{i * PAGE + 1}-{i * PAGE + PAGE}</button>

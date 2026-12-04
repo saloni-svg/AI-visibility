@@ -1,9 +1,9 @@
 import { estimateDifficulty, estimateIntent, intentFromWords } from "./keyword-estimates";
-import { COUNTRIES, CURRENCIES, labsCovers, type CountryCode } from "./countries";
+import { COUNTRIES, COUNTRY_CODES, CURRENCIES, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { config, requireEnv } from "./env";
-import { postJson } from "./http";
-import { cleanResultUrl, resolveSerpUrls } from "./serp-links";
+import { postJson, runPool } from "./http";
+import { cleanResultUrl, fixSerpLinks, resolveSerpUrls } from "./serp-links";
 import { keywordIdeas, keywordMetrics, metricsSource, plannerKey, type PlannerMetrics } from "./keyword-planner";
 import { db } from "./supabase";
 
@@ -30,6 +30,9 @@ export type KeywordReport = {
   // Free RyzeIQ estimates, used only where DataForSEO has no figure (e.g. Kuwait):
   // kdEstimate replaces kd, intentEstimated marks intents[0] as our estimate.
   kdEstimate?: "Easy" | "Medium" | "Hard" | null; intentEstimated?: boolean;
+  // Google's results are bought in DataForSEO's cheaper standard queue (usually 1-5 minutes): set
+  // while they're still on the way; the page fills them in when they arrive.
+  serpPending?: { id: string; since: string; loc: { location_code: number; language_code: string } };
   variations: { total: number; totalVolume: number; items: Idea[] };
   questions: { total: number; totalVolume: number; items: Idea[] };
   clusters: { pillar: string; pages: { title: string; keywords: string[] }[] };
@@ -56,6 +59,7 @@ export async function getReport(keyword: string, country: CountryCode, device: "
     // most every 10 minutes (a failed attempt costs nothing).
     const failed = data && ((data.data as KeywordReport).problems ?? []).some((p) => p.startsWith("SERP:"));
     if (failed && Date.now() - new Date(data.created_at).getTime() > 10 * 60_000) return null;
+    if (data && (data.data as KeywordReport).serpPending) return withEstimates(await completeSerp(data.data as KeywordReport));
     if (data) return withEstimates(data.data as KeywordReport); // old data too; the page offers "Update metrics"
   }
   return null;
@@ -102,13 +106,15 @@ export async function buildReport(keyword: string, country: CountryCode, device:
   const problems: string[] = [];
   const safe = <T,>(label: string, p: Promise<T>, fallback: T) => p.catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return fallback; });
 
-  const [google, serp, rate] = await Promise.all([
+  const [google, serpTask, rate] = await Promise.all([
     googleData(kw, loc),
-    // resolve_goto_urls: DataForSEO turns Google's google.com/goto redirect links into the real page
-    // addresses (slower: 1-2 minutes instead of ~20 s, same price).
-    safe("SERP", dataForSeo("serp/google/organic/live/advanced", [{ keyword: kw, ...loc, device, depth: 30, resolve_goto_urls: true }], 170_000).then((r) => r.tasks[0].result?.[0] ?? null), null),
+    // Google's top 30 in DataForSEO's standard queue (about a third of the live price).
+    safe("SERP", startSerp(kw, loc, device), null),
     usdRate(COUNTRIES[country].currency),
   ]);
+  // Wait up to 90 s here; if they're still queued, the page fills them in when they arrive.
+  const serp = serpTask ? await waitSerp(serpTask, 90_000).catch((e) => { problems.push(`SERP: ${(e as Error).message}`); return null; }) : null;
+  const serpPending = serpTask && serp === undefined ? { id: serpTask, since: new Date().toISOString(), loc } : undefined;
   // Search volume, average CPC and monthly trend only from Google Keyword Planner (our Google Ads
   // API access) for the keyword, its variations and questions, and worldwide. Not connected or
   // failed = left blank (never DataForSEO's figures).
@@ -151,21 +157,50 @@ export async function buildReport(keyword: string, country: CountryCode, device:
     ? [{ keyword: kw, volume, kd: google.kd, cpc: money(cpcUsd), intent: google.intent ?? intentFromWords(kw) }, ...ideas].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
     : ideas;
 
-  // ---- Global volume: Google's worldwide total, split by each country's clickstream share ----
+  // ---- Global volume: Google's worldwide total, and each country's own Keyword Planner volume ----
   const world = plannedWorld?.volume ?? null;
   const globalVolume = world;
-  // Only each country's share comes from DataForSEO; the numbers are Keyword Planner's worldwide total.
-  const byCountry = world == null ? [] : ((google.split?.country_distribution ?? []) as any[])
-    .filter((c) => c.percentage != null)
-    .map((c) => {
-      const code = String(c.country_iso_code ?? "").toUpperCase();
-      // The selected country shows the same number as the Volume card.
-      if (code === country && volume !== null) return { code, volume };
-      return { code, volume: Math.round((world * c.percentage) / 100) };
-    })
-    .filter((c) => c.code).sort((a, b) => b.volume - a.volume);
+  const byCountry = world == null ? [] : await countryVolumes(kw, country, volume);
 
-  // ---- SERP ----
+  // ---- SERP (Google's top results), when they've arrived ----
+  const sec = await serpSection(kw, loc, serp ?? null, p?.competition ?? null, google, problems);
+
+  // ---- Keyword strategy: GPT groups the top variations into subpages under one pillar ----
+  const clusters = ideas.length >= 6
+    ? await safe("Keyword strategy", clusterIdeas(kw, ideas.slice(0, 80)), { pillar: kw, pages: [] })
+    : { pillar: kw, pages: [] };
+
+  const report: KeywordReport = {
+    keyword: kw, country, device, createdAt: new Date().toISOString(),
+    volume, cpc: money(cpcUsd), currency, usdRate: rate ?? 1,
+    // Competitive density: ads actually showing on Google for the keyword (0 = none, 1 = a full
+    // page of 8), which tracks Semrush's advertiser-based density; Google's competition otherwise.
+    competition: sec.competition,
+    trend: p?.trend ?? [],
+    globalVolume, byCountry,
+    kd: google.kd, intents: [google.intent ?? sec.ownIntent].filter(Boolean) as string[],
+    kdEstimate: sec.kdEstimate, intentEstimated: !!sec.ownIntent, serpPending,
+    variations: { total: Math.max(google.ideasTotal + (volume !== null ? 1 : 0), variations.length), totalVolume: sum(variations), items: variations },
+    questions: { total: Math.max(google.questionsTotal, questions.length), totalVolume: sum(questions), items: questions },
+    clusters,
+    serp: sec.serp,
+    ads: sec.ads, pla: sec.pla, problems,
+    source: planned
+      ? "Google Keyword Planner (volume & CPC), DataForSEO (everything else)"
+      : "DataForSEO (volume & CPC unavailable: Google Keyword Planner not connected)",
+    notice: !volume && !ideas.length
+      ? `No search data for "${kw}" in ${COUNTRIES[country].name}: it's searched too rarely to be tracked. Try a shorter or more common phrase.`
+      : undefined,
+  };
+  await db().from("keyword_research").upsert({ keyword: kw, country, device, data: report, created_at: report.createdAt }, { onConflict: "keyword,country,device" });
+  return withEstimates(report);
+}
+
+// Google's top results for the report: real addresses, traffic estimates (top 10), backlinks when
+// the Backlinks subscription is active, ads, shopping results, and the free estimates that use them.
+async function serpSection(kw: string, loc: { location_code: number; language_code: string }, serp: any | null,
+  plannerCompetition: number | null, google: { kd: number | null; intent: string | null }, problems: string[]) {
+  const safe = <T,>(label: string, pr: Promise<T>, fallback: T) => pr.catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return fallback; });
   const items: any[] = serp?.items ?? [];
   // Top 30 only: DataForSEO charges per page of 10 results, and traffic estimates are bought per result.
   const organic = items.filter((i) => i.type === "organic").slice(0, 30);
@@ -176,7 +211,8 @@ export async function buildReport(keyword: string, country: CountryCode, device:
   const urls = organic.map((i) => String(i.url));
   const [traffic, backlinks] = await Promise.all([
     urls.length && labsCovers(loc.location_code) // Labs has no traffic estimates for some countries (e.g. Kuwait)
-      ? safe("Search traffic", dataForSeo("dataforseo_labs/google/bulk_traffic_estimation/live", [{ targets: urls, ...loc, item_types: ["organic"] }], 60_000)
+      // Traffic estimates for the top 10 only (bought per page).
+      ? safe("Search traffic", dataForSeo("dataforseo_labs/google/bulk_traffic_estimation/live", [{ targets: urls.slice(0, 10), ...loc, item_types: ["organic"] }], 60_000)
         .then((r) => new Map<string, { etv: number; count: number }>(((r.tasks[0].result?.[0]?.items ?? []) as any[]).map((t) => [t.target, { etv: t.metrics?.organic?.etv ?? 0, count: t.metrics?.organic?.count ?? 0 }]))),
         new Map<string, { etv: number; count: number }>())
       : Promise.resolve(new Map<string, { etv: number; count: number }>()),
@@ -210,7 +246,7 @@ export async function buildReport(keyword: string, country: CountryCode, device:
 
   // Where DataForSEO gave no difficulty or intent for the keyword: RyzeIQ's own free estimates.
   const serpFeatures = [...new Set(items.map((i) => String(i.type)).filter((t) => t !== "organic"))];
-  const kdEstimate = google.kd === null ? estimateDifficulty(rows.slice(0, 10), p?.competition ?? null) : null;
+  const kdEstimate = google.kd === null ? estimateDifficulty(rows.slice(0, 10), plannerCompetition) : null;
   const ownIntent = google.intent ? null as null | string
     : estimateIntent(kw, { features: serpFeatures, ads: items.filter((i) => i.type === "paid").length, topDomain: rows[0]?.domain ?? null });
   const ads: Ad[] = items.filter((i) => i.type === "paid").slice(0, 10).map((i) => ({
@@ -220,40 +256,82 @@ export async function buildReport(keyword: string, country: CountryCode, device:
     .flatMap((i) => (i.items ?? []).map((p: any) => ({ title: p.title ?? "", price: p.price?.displayed_price ?? (p.price?.current ? `${p.price.currency ?? ""} ${p.price.current}` : null), seller: p.seller ?? p.source ?? null, url: p.url ?? null })))
     .slice(0, 12);
 
-  // ---- Keyword strategy: GPT groups the top variations into subpages under one pillar ----
-  const clusters = ideas.length >= 6
-    ? await safe("Keyword strategy", clusterIdeas(kw, ideas.slice(0, 80)), { pillar: kw, pages: [] })
-    : { pillar: kw, pages: [] };
-
-  const report: KeywordReport = {
-    keyword: kw, country, device, createdAt: new Date().toISOString(),
-    volume, cpc: money(cpcUsd), currency, usdRate: rate ?? 1,
+  return {
+    serp: { results: (serp?.se_results_count ?? null) as number | null, features: serpFeatures, rows, backlinksAvailable: !!backlinks },
+    ads, pla, kdEstimate, ownIntent,
     // Competitive density: ads actually showing on Google for the keyword (0 = none, 1 = a full
     // page of 8), which tracks Semrush's advertiser-based density; Google's competition otherwise.
-    competition: serp ? Math.min(1, Math.round((ads.length / 8) * 100) / 100)
-      : p?.competition != null ? p.competition / 100 : null,
-    trend: p?.trend ?? [],
-    globalVolume, byCountry,
-    kd: google.kd, intents: [google.intent ?? ownIntent].filter(Boolean) as string[],
-    kdEstimate, intentEstimated: !!ownIntent,
-    variations: { total: Math.max(google.ideasTotal + (volume !== null ? 1 : 0), variations.length), totalVolume: sum(variations), items: variations },
-    questions: { total: Math.max(google.questionsTotal, questions.length), totalVolume: sum(questions), items: questions },
-    clusters,
-    serp: {
-      results: serp?.se_results_count ?? null,
-      features: [...new Set(items.map((i) => String(i.type)).filter((t) => t !== "organic"))],
-      rows, backlinksAvailable: !!backlinks,
-    },
-    ads, pla, problems,
-    source: planned
-      ? "Google Keyword Planner (volume & CPC), DataForSEO (everything else)"
-      : "DataForSEO (volume & CPC unavailable: Google Keyword Planner not connected)",
-    notice: !volume && !ideas.length
-      ? `No search data for "${kw}" in ${COUNTRIES[country].name}: it's searched too rarely to be tracked. Try a shorter or more common phrase.`
-      : undefined,
+    competition: serp ? Math.min(1, Math.round((ads.length / 8) * 100) / 100) : plannerCompetition != null ? plannerCompetition / 100 : null,
   };
-  await db().from("keyword_research").upsert({ keyword: kw, country, device, data: report, created_at: report.createdAt }, { onConflict: "keyword,country,device" });
-  return withEstimates(report);
+}
+
+// ---- Google's results in DataForSEO's standard queue ----
+// Posting the task is what's charged; checking on it is free.
+async function startSerp(kw: string, loc: { location_code: number; language_code: string }, device: string): Promise<string> {
+  const r = await dataForSeo("serp/google/organic/task_post", [{ keyword: kw, ...loc, device, depth: 30, priority: 1 }], 30_000);
+  const id = r.tasks?.[0]?.id;
+  if (!id) throw new Error("DataForSEO didn't accept the search.");
+  return String(id);
+}
+// The finished result, null while it's still queued (throws on a real error).
+async function serpResult(id: string): Promise<any | null> {
+  const auth = Buffer.from(`${requireEnv("DATAFORSEO_LOGIN")}:${requireEnv("DATAFORSEO_PASSWORD")}`).toString("base64");
+  const res = await fetch(`https://api.dataforseo.com/v3/serp/google/organic/task_get/advanced/${id}`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(30_000) });
+  const raw = fixSerpLinks(await res.json());
+  const t = raw?.tasks?.[0];
+  if (!t || [40601, 40602, 40100].includes(t.status_code)) return null; // handed / in queue
+  if (t.status_code >= 40000) throw new Error(`DataForSEO: ${t.status_message}`);
+  return t.result?.[0] ?? null;
+}
+// Polls every 8 s; undefined = still queued when the time ran out.
+async function waitSerp(id: string, ms: number): Promise<any | null | undefined> {
+  const until = Date.now() + ms;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 8_000));
+    const r = await serpResult(id);
+    if (r) return r;
+    if (Date.now() > until) return undefined;
+  }
+}
+
+// Fills in Google's results for a report saved while they were still queued. Gives up after 2 hours.
+async function completeSerp(r: KeywordReport): Promise<KeywordReport> {
+  const pend = r.serpPending!;
+  let serp: any | null = null;
+  try { serp = await serpResult(pend.id); } catch (e) {
+    const out = { ...r, serpPending: undefined, problems: [...(r.problems ?? []), `SERP: ${(e as Error).message}`] };
+    await saveReport(out); return out;
+  }
+  if (!serp) {
+    if (Date.now() - new Date(pend.since).getTime() < 2 * 3_600_000) return r;
+    const out = { ...r, serpPending: undefined, problems: [...(r.problems ?? []), "SERP: Google's results didn't arrive. Press Update metrics to try again."] };
+    await saveReport(out); return out;
+  }
+  const problems = [...(r.problems ?? [])];
+  const plannerCompetition = r.competition != null ? r.competition * 100 : null;
+  const sec = await serpSection(r.keyword, pend.loc, serp, plannerCompetition, { kd: r.kd, intent: r.intentEstimated ? null : r.intents[0] ?? null }, problems);
+  const out: KeywordReport = {
+    ...r, serpPending: undefined, problems,
+    serp: sec.serp, ads: sec.ads, pla: sec.pla, competition: sec.competition,
+    kdEstimate: r.kd === null ? sec.kdEstimate : r.kdEstimate,
+    ...(r.intentEstimated || !r.intents.length ? { intents: sec.ownIntent ? [sec.ownIntent] : r.intents, intentEstimated: !!sec.ownIntent || r.intentEstimated } : {}),
+  };
+  await saveReport(out);
+  return out;
+}
+async function saveReport(r: KeywordReport) {
+  await db().from("keyword_research").update({ data: r }).eq("keyword", r.keyword).eq("country", r.country).eq("device", r.device);
+}
+
+// Each country's monthly volume for the keyword, straight from Google Keyword Planner (free).
+async function countryVolumes(kw: string, country: CountryCode, volume: number | null): Promise<{ code: string; volume: number }[]> {
+  const out: { code: string; volume: number }[] = volume !== null ? [{ code: country, volume }] : [];
+  await runPool(COUNTRY_CODES.filter((c) => c !== country), 3, async (c) => {
+    const m = await keywordMetrics([kw], COUNTRIES[c].locationCode).catch(() => null);
+    const v = m?.get(plannerKey(kw))?.volume ?? m?.get(kw)?.volume ?? null;
+    if (v) out.push({ code: c, volume: v });
+  });
+  return out.sort((a, b) => b.volume - a.volume);
 }
 
 // DataForSEO Labs keyword ideas, questions, intent and difficulty. DataForSEO
@@ -267,13 +345,14 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
       { keyword: f, ...loc, include_seed_keyword: true, limit, order_by: ["keyword_info.search_volume,desc"], ...(filters ? { filters } : {}) },
     ], 60_000).then(first).catch(() => null)));
   const covered = labsCovers(loc.location_code);
-  const [split, ideaSets, questionSets] = await Promise.all([
-    // Clickstream data is only used for each country's share; its own totals run far too low.
-    dataForSeo("keywords_data/clickstream_data/global_search_volume/live", [{ keywords: [kw] }], 45_000).then((r) => r.tasks[0].result?.[0]?.items?.[0] ?? null).catch(() => null),
+  const [plannerIdeas, ideaSets, questionSets] = await Promise.all([
+    // Google Keyword Planner's ideas (free), only where DataForSEO Labs has no data (e.g. Kuwait).
+    covered ? Promise.resolve([] as { keyword: string }[]) : keywordIdeas(kw, loc.location_code).then((l) => l.filter((i) => sameScript(kw)(i.keyword))).catch(() => [] as { keyword: string }[]),
     // Not bought for countries DataForSEO Labs doesn't cover: they come back empty.
     // 100 ideas and 50 questions: DataForSEO charges per keyword returned, and the page shows 5 of each
     // (the content plan uses up to 80). The total count still comes from DataForSEO's total_count.
     covered ? suggestions(100) : Promise.resolve([] as any[]),
+    // Questions stay on DataForSEO: Google Keyword Planner returns no question-style searches.
     covered ? suggestions(50, [["keyword", "regex", `^(${QUESTION_WORDS})[ ]`]]) : Promise.resolve([] as any[]),
   ]);
   // The keyword's own difficulty and intent come with the ideas call (its seed keyword data), so
@@ -285,10 +364,9 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
   // DataForSEO Labs doesn't cover this country (e.g. Kuwait): ideas and questions from Google
   // Keyword Planner's own idea list instead.
   if (!labsCovers(loc.location_code)) {
-    const planner = (await keywordIdeas(kw, loc.location_code).catch(() => [])).filter((i) => sameScript(kw)(i.keyword));
-    const ideas: Idea[] = planner.map((i) => ({ keyword: i.keyword, volume: null, kd: null, cpc: null, intent: null }));
+    const ideas: Idea[] = plannerIdeas.map((i) => ({ keyword: i.keyword, volume: null, kd: null, cpc: null, intent: null }));
     const questions = ideas.filter((i) => new RegExp(`^(${QUESTION_WORDS}) `).test(i.keyword));
-    return { split, ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: null as string | null, kd: null as number | null };
+    return { ideas, ideasTotal: ideas.length, questions, questionsTotal: questions.length, intent: null as string | null, kd: null as number | null };
   }
   // Volume and CPC are filled in from Google Keyword Planner afterwards, never from DataForSEO.
   const toIdeas = (sets: any[]): Idea[] => sets.flatMap((r) => (r?.items ?? []) as any[]).map((i) => ({
@@ -297,7 +375,6 @@ async function googleData(kw: string, loc: { location_code: number; language_cod
   }));
   const total = (sets: any[]) => sets.reduce((s, r) => s + (r?.total_count ?? 0), 0);
   return {
-    split,
     ideas: toIdeas(ideaSets), ideasTotal: total(ideaSets) as number,
     questions: toIdeas(questionSets), questionsTotal: total(questionSets) as number,
     intent: seedIntent,
