@@ -42,6 +42,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
   const canEdit = () => isManager; // only owners and admins add, edit and remove tasks
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [, startRemove] = useTransition();
 
   // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
   // chosen department when one is picked).
@@ -67,6 +68,16 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const shown = inDept.filter((t) =>
     (member === "all" || t.assignee === member) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client));
   const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || t.assignee === member) && (client === "all" || t.client_id === client) && t.status === s).length;
+
+  function removeTask(t: AgencyTask) {
+    if (!confirm(`Remove the task "${t.title}"? This can't be undone.`)) return;
+    setNotice(null);
+    startRemove(async () => {
+      const r = await deleteTask(t.id, t.title);
+      setNotice("error" in r ? { ok: false, text: r.error } : { ok: true, text: `Removed "${t.title}".` });
+      router.refresh();
+    });
+  }
 
   return (
     <>
@@ -138,7 +149,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
         ) : (
           <div className="ag-table-wrap">
             <table className="ag-table tt-table">
-              <thead><tr><th>Task</th><th>Client</th><th>Assigned to</th><th>Department</th><th>Due date</th><th>Status</th></tr></thead>
+              <thead><tr><th>Task</th><th>Client</th><th>Assigned to</th><th>Department</th><th>Due date</th><th>Status</th>{isManager && <th className="ag-actions">Actions</th>}</tr></thead>
               <tbody>
                 {shown.map((t) => {
                   const who = t.assignee ? byId.get(t.assignee) : null;
@@ -165,6 +176,14 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                         <button type="button" className={`tt-status tt-s-${t.status}`} onClick={() => setStatusFor(t)}>{TASK_STATUS[t.status]} ▾</button>
                         <small className="tt-since">{mounted ? `Since ${fmtWhen(t.status_at)}` : " "}</small>
                       </td>
+                      {isManager && (
+                        <td className="ag-actions">
+                          <span className="tt-row-actions">
+                            <button type="button" className="btn-secondary btn-small" onClick={() => { setNotice(null); setEditing(t); }}>Edit</button>
+                            <button type="button" className="btn-secondary btn-small tt-remove" onClick={() => removeTask(t)}>Remove</button>
+                          </span>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

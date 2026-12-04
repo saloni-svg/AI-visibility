@@ -241,3 +241,7 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 .tt-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--good-soft); color: var(--good); font-size: 13.5px; font-weight: 500; }
 .tt-notice.is-warn { background: #fff4e5; color: #7a4b00; }
 .tt-notice button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; padding: 4px; }
+.tt-row-actions { display: inline-flex; gap: 6px; white-space: nowrap; }
+.tt-row-actions .btn-small { height: 32px; padding: 0 12px; margin: 0; }
+.tt-remove { color: var(--bad) !important; }
+.tt-table { min-width: 1120px; }
