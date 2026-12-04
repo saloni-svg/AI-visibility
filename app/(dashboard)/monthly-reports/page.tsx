@@ -10,12 +10,13 @@ import MonthlyReports from "../../components/MonthlyReports";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export default async function MonthlyReportsPage() {
+export default async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ gbp?: string; gbp_error?: string }> }) {
+  const sp = await searchParams;
   const me = await currentProfile();
   if (!me) redirect("/login");
   const [{ clients }, { settings, ready }, reports, lists] = await Promise.all([
     listClients(), loadSettings(), listReports().catch(() => []),
-    hasWindsor() ? accountLists() : Promise.resolve({ ads: [], ga4: [], gsc: [], gmb: [], meta: [], error: "WINDSOR_API_KEY is not set." }),
+    accountLists(hasWindsor()),
   ]);
   const rows = clients.filter((c) => c.status !== "ended").map((c) => {
     const saved = settings.get(c.id);
@@ -52,7 +53,8 @@ export default async function MonthlyReportsPage() {
         </section>
       ) : (
         <MonthlyReports rows={rows} canEdit={canAddClients(me)} defaultMonth={lastFinishedMonth()}
-          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta) }} accountsError={lists.error} />
+          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta) }} accountsError={lists.error}
+          gbp={{ ...lists.gbp, just: sp.gbp === "connected", flash: sp.gbp_error ?? null }} />
       )}
     </main>
   );

@@ -3,6 +3,7 @@ import { currentUser, safeNext } from "@/lib/auth";
 import { findBrand } from "@/lib/brands";
 import { autoChooseLocation, redirectUri, saveConnection } from "@/lib/google-business";
 import { saveAdsLogin } from "@/lib/keyword-planner";
+import { saveAgencyGbpLogin } from "@/lib/gbp-agency";
 
 // Google sends the user back here after sign-in (see /google/connect).
 //  Business Profile: saves the tokens for the brand, picks the matching location when there's
@@ -13,8 +14,9 @@ export async function GET(request: NextRequest) {
   let saved: { state?: string; domain?: string; kind?: string; next?: string } = {};
   try { saved = JSON.parse(request.cookies.get("gbp_oauth")?.value ?? "{}"); } catch { /* bad cookie */ }
   const ads = saved.kind === "ads";
+  const agency = saved.kind === "gbp_agency";
   const domain = saved.domain ?? "";
-  const back = new URL(ads ? safeNext(saved.next) : domain ? `/reviews?domain=${encodeURIComponent(domain)}` : "/", request.url);
+  const back = new URL(ads ? safeNext(saved.next) : agency ? "/monthly-reports" : domain ? `/reviews?domain=${encodeURIComponent(domain)}` : "/", request.url);
   const errKey = ads ? "ads_error" : "gbp_error";
   const done = (key?: string, value?: string) => {
     if (key && value) back.searchParams.set(key, value);
@@ -27,6 +29,15 @@ export async function GET(request: NextRequest) {
   if (p.get("error")) return done(errKey, p.get("error") === "access_denied" ? "Google sign-in was cancelled." : `Google sign-in failed: ${p.get("error")}`);
   if (!saved.state || p.get("state") !== saved.state || !p.get("code")) return done(errKey, "Google sign-in expired. Try Connect again.");
   const redirect = redirectUri(request.nextUrl.origin);
+
+  if (agency) {
+    try {
+      await saveAgencyGbpLogin(p.get("code")!, redirect);
+      return done("gbp", "connected");
+    } catch (err) {
+      return done("gbp_error", (err as Error).message);
+    }
+  }
 
   if (ads) {
     try {

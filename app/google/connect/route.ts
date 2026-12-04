@@ -10,6 +10,7 @@ import { ADS_SCOPE, keywordPlannerConfigured } from "@/lib/keyword-planner";
 // random state value, checked on the way back):
 //   ?domain=x.com            Google Business Profile for that brand (posting review replies)
 //   ?kind=ads&next=/path     Google Ads, app-wide (Keyword Planner volume and CPC)
+//   ?kind=gbp_agency         Google Business Profile, agency-wide (Monthly reports › GMB)
 export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   if (!(await currentUser())) return NextResponse.redirect(new URL("/login", request.url));
@@ -30,6 +31,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(back);
     }
     return cookie({ kind: "ads", next }, authUrl(state, redirectUri(request.nextUrl.origin), ["openid", "email", ADS_SCOPE]));
+  }
+
+  if (p.get("kind") === "gbp_agency") {
+    if (!hasGoogleOAuth()) return NextResponse.redirect(new URL("/monthly-reports?gbp_error=Add+GOOGLE_CLIENT_ID+and+GOOGLE_CLIENT_SECRET+to+the+environment.", request.url));
+    return cookie({ kind: "gbp_agency", next: "/monthly-reports" }, authUrl(state, redirectUri(request.nextUrl.origin)));
   }
 
   const domain = cleanDomain(p.get("domain") ?? "") ?? "";

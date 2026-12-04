@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReportKind, ReportSettings, SavedReport } from "@/lib/monthly-report";
-import { generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
+import { disconnectGoogleBusinessAgency, generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
 
 type Account = { id: string; name: string };
 type Lists = "ads" | "ga4" | "gsc" | "gmb" | "meta";
@@ -27,12 +27,43 @@ const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", w
 const ORDER: ReportKind[] = SOURCES.map((x) => x.kind);
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
-export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth }: {
-  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string;
+type Gbp = { connected: boolean; email: string | null; error: string | null; just: boolean; flash: string | null };
+const GBP_CONNECT = "/google/connect?kind=gbp_agency";
+
+export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth, gbp }: {
+  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string; gbp: Gbp;
 }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  async function disconnect() {
+    if (!confirm("Disconnect Google Business Profile? GMB sections that use it will need a location again after reconnecting.")) return;
+    setBusy(true);
+    await disconnectGoogleBusinessAgency().catch(() => null);
+    setBusy(false);
+    router.refresh();
+  }
+  const gbpBar = canEdit && (
+    <section className={`card mr-gbp${gbp.connected ? " is-on" : ""}`}>
+      <div>
+        <b>Google Business Profile (GMB)</b>
+        <p className="note">
+          {gbp.connected
+            ? <>Connected{gbp.email ? <> as <b>{gbp.email}</b></> : null}. Every location this Google account manages can be chosen in a client&apos;s GMB section.</>
+            : "Sign in with the Google account that owns or manages your clients' Business Profiles to choose their locations below. No Windsor.ai needed."}
+        </p>
+        {gbp.just && <p className="note mr-gbp-ok">Connected. Choose each client&apos;s location in their GMB section and click Save settings.</p>}
+        {(gbp.flash || gbp.error) && <p className="field-error">{gbp.flash ?? gbp.error}</p>}
+      </div>
+      <div className="mr-gbp-actions">
+        <a className={gbp.connected ? "btn-secondary btn-small" : "btn-primary btn-small"} href={GBP_CONNECT}>{gbp.connected ? "Change Google account" : "Connect Google Business Profile"}</a>
+        {gbp.connected && <button type="button" className="btn-secondary btn-small pf-danger" onClick={disconnect} disabled={busy}>Disconnect</button>}
+      </div>
+    </section>
+  );
   if (!rows.length) return <section className="card empty-state"><h2>No clients yet</h2><p className="note">Add clients in the Agency dashboard first.</p></section>;
   return (
     <>
+      {gbpBar}
       {accountsError && <p className="field-error">Couldn&apos;t load all Windsor.ai accounts: {accountsError}</p>}
       <div className="mr-list">
         {rows.map((r) => <ClientReport key={r.client.id} row={r} accounts={accounts} canEdit={canEdit} defaultMonth={defaultMonth} />)}
@@ -100,10 +131,16 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
               accounts[src.list].length ? (
                 <select value={s[src.key] ?? ""} disabled={!canEdit || !on(src.kind)} onChange={(e) => setS({ ...s, [src.key!]: e.target.value || null })} aria-label={`${src.label} account`}>
                   <option value="">Choose account…</option>
-                  {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" ? "" : ` (${a.id})`}</option>)}
+                  {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" || a.id.startsWith("gbp:") ? "" : ` (${a.id})`}</option>)}
                 </select>
               ) : (
-                <span className="note mr-hint">
+                src.list === "gmb" ? (
+                  <span className="note mr-hint">
+                    No locations yet.{" "}
+                    {canEdit ? <a href={GBP_CONNECT}>Connect Google Business Profile</a> : "Ask an owner or admin to connect Google Business Profile"}
+                    {" "}(or <a href={`https://onboard.windsor.ai?datasource=${WINDSOR_SOURCE.gmb}`} target="_blank" rel="noopener noreferrer">Windsor.ai ↗</a>).
+                  </span>
+                ) : <span className="note mr-hint">
                   No {src.label} accounts connected in Windsor.ai yet.{" "}
                   <a href={`https://onboard.windsor.ai?datasource=${WINDSOR_SOURCE[src.list]}`} target="_blank" rel="noopener noreferrer">Connect in Windsor.ai ↗</a>
                   {" "}then reload this page.

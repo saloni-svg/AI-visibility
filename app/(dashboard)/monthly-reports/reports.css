@@ -32,3 +32,12 @@
 .mr-hint { margin: 0; font-size: 12.5px; line-height: 1.4; }
 .mr-pdf-main { background: var(--sr-ink, #15171c); color: #fff; border-color: var(--sr-ink, #15171c); font-weight: 600; }
 .mr-pdf-main:hover { background: #2a2d35; color: #fff; }
+
+/* Google Business Profile (agency sign-in) */
+.mr-gbp { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin-bottom: 16px; }
+.mr-gbp.is-on { border-color: rgba(43, 138, 87, 0.35); }
+.mr-gbp .note { margin: 4px 0 0; font-size: 13px; max-width: 760px; }
+.mr-gbp .field-error { margin: 6px 0 0; }
+.mr-gbp-ok { color: var(--good) !important; font-weight: 600; }
+.mr-gbp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mr-gbp-actions .btn-small { margin: 0; }

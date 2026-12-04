@@ -38,3 +38,15 @@ export async function generateMonthlyReport(s: ReportSettings, month: string, on
     return { error: (e as Error).message };
   }
 }
+
+export async function disconnectGoogleBusinessAgency(): Promise<Result> {
+  try {
+    await editor("disconnectGoogleBusinessAgency", {});
+    const { disconnectAgencyGbp } = await import("@/lib/gbp-agency");
+    await disconnectAgencyGbp();
+    revalidatePath("/monthly-reports");
+    return { ok: true };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}

@@ -4,6 +4,7 @@ import { hasKeywordCom } from "./keywordcom";
 import { loadOverview } from "./overview";
 import { loadRankReport } from "./rank-report";
 import { db } from "./supabase";
+import { agencyGbpInfo, agencyGbpLocations, GBP_PREFIX, gbpDailyRows, gbpReviews } from "./gbp-agency";
 import { hostOf, matchAccount, pickField, windsor, windsorAccounts, type WindsorAccount } from "./windsor";
 
 // Monthly client reports, built from Windsor.ai: Google Ads, website traffic (GA4) and Search
@@ -302,12 +303,28 @@ async function simpleAccounts(connector: string, nameField = "account_name"): Pr
   return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export type AccountLists = { ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; gmb: WindsorAccount[]; meta: WindsorAccount[]; error: string | null };
-export async function accountLists(): Promise<AccountLists> {
-  const [ads, ga4, gsc, gmb, meta] = await Promise.allSettled([adsAccounts(), windsorAccounts("googleanalytics4"), windsorAccounts("searchconsole"), simpleAccounts("google_my_business"), simpleAccounts("facebook")]);
+export type AccountLists = {
+  ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; gmb: WindsorAccount[]; meta: WindsorAccount[]; error: string | null;
+  // The agency's own Google Business Profile sign-in (GMB straight from Google).
+  gbp: { connected: boolean; email: string | null; error: string | null };
+};
+export async function accountLists(windsorOn = true): Promise<AccountLists> {
+  const none = Promise.resolve([] as WindsorAccount[]);
+  const [ads, ga4, gsc, gmb, meta, gbpLoc, gbpInfo] = await Promise.allSettled([
+    windsorOn ? adsAccounts() : none, windsorOn ? windsorAccounts("googleanalytics4") : none, windsorOn ? windsorAccounts("searchconsole") : none,
+    windsorOn ? simpleAccounts("google_my_business") : none, windsorOn ? simpleAccounts("facebook") : none,
+    agencyGbpLocations(), agencyGbpInfo(),
+  ]);
   const err = [ads, ga4, gsc].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
   const v = <T,>(r: PromiseSettledResult<T[]>) => (r.status === "fulfilled" ? r.value : []);
-  return { ads: v(ads), ga4: v(ga4), gsc: v(gsc), gmb: v(gmb), meta: v(meta), error: err ? String((err.reason as Error)?.message ?? err.reason) : null };
+  const info = gbpInfo.status === "fulfilled" ? gbpInfo.value : null;
+  return {
+    ads: v(ads), ga4: v(ga4), gsc: v(gsc), meta: v(meta),
+    // Locations from the Google sign-in first, then any connected in Windsor.ai.
+    gmb: [...v(gbpLoc), ...v(gmb)],
+    error: !windsorOn ? "WINDSOR_API_KEY is not set." : err ? String((err.reason as Error)?.message ?? err.reason) : null,
+    gbp: { connected: !!info, email: info?.email ?? null, error: gbpLoc.status === "rejected" ? String((gbpLoc.reason as Error)?.message ?? gbpLoc.reason) : null },
+  };
 }
 
 // Best guess of each Windsor account for a client: website for GA4 / Search Console, name for Ads.
@@ -400,11 +417,13 @@ const GMB_METRICS = {
 export async function buildGmbReport(account: string, month: string, site: string | null): Promise<GmbReport> {
   const problems: string[] = [];
   const prev = prevMonth(month);
+  // Straight from Google (agency sign-in) or from Windsor.ai; both give the same daily rows.
+  const google = account.startsWith(GBP_PREFIX);
   const f: Record<string, string> = {};
-  for (const [k, c] of Object.entries(GMB_METRICS)) f[k] = (await pickField("google_my_business", c)) ?? c[0];
+  for (const [k, c] of Object.entries(GMB_METRICS)) f[k] = google ? c[0] : (await pickField("google_my_business", c)) ?? c[0];
   const fields = Object.values(f);
   const get = (label: string, m: string, extra: string[] = []) =>
-    windsor("google_my_business", { ...monthRange(m), accounts: [account], fields: [...extra, ...fields], maxRows: 5000 })
+    (google ? gbpDailyRows(account, monthRange(m)) : windsor("google_my_business", { ...monthRange(m), accounts: [account], fields: [...extra, ...fields], maxRows: 5000 }))
       .catch((e) => { problems.push(`${label}: ${(e as Error).message}`); return [] as Row[]; });
   const [cur, old] = await Promise.all([get("This month", month, ["date"]), get("Previous month", prev, ["date"])]);
   const totals = (rows: Row[]): GmbTotals => ({
@@ -430,6 +449,8 @@ export async function buildGmbReport(account: string, month: string, site: strin
       latest: inMonth.slice(0, 8).map((r) => ({ author: r.author ?? "", rating: r.rating ?? 0, text: (r.text ?? "").slice(0, 300), date: r.published_at!.slice(0, 10) })),
     };
   }
+  // No reviews saved in Review management: read them from Google.
+  if (!reviews && google) reviews = await gbpReviews(account, monthRange(month)).catch((e) => { problems.push(`Reviews: ${(e as Error).message}`); return null; });
   const c = totals(cur);
   return {
     account, month, prev, totals: { cur: c, prev: totals(old) }, daily: { cur: daily(cur), prev: daily(old) },
