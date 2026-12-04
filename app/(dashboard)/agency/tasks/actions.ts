@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { cleanTask, createTask, removeTask, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
+import { cleanTask, createTask, type EmailOutcome, removeTask, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
 import type { AgencyTask, TaskHistory, TaskInput, TaskStatus } from "@/lib/agency-shared";
 import { currentProfile } from "@/lib/users";
 
@@ -16,13 +16,13 @@ async function me(action: string | null, detail?: unknown) {
 }
 const fail = (e: unknown) => ({ error: (e as Error).message || "Something went wrong." });
 
-export async function saveTask(id: string | null, raw: Partial<TaskInput>): Promise<Result<{ task: AgencyTask }>> {
+export async function saveTask(id: string | null, raw: Partial<TaskInput>): Promise<Result<{ task: AgencyTask; email: EmailOutcome }>> {
   try {
     const profile = await me(id ? "updateTask" : "addTask", { title: raw.title });
     const input = cleanTask(raw);
-    const task = id ? await updateTask(profile, id, input) : await createTask(profile, input);
+    const { task, email } = id ? await updateTask(profile, id, input) : await createTask(profile, input);
     revalidatePath("/agency/tasks");
-    return { ok: true, task };
+    return { ok: true, task, email };
   } catch (e) {
     return fail(e);
   }

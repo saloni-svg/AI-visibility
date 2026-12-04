@@ -40,12 +40,13 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const [statusFor, setStatusFor] = useState<AgencyTask | null>(null);
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
-  const canEdit = (t: AgencyTask) => isManager || t.created_by === meId || t.assignee === meId;
+  const canEdit = () => isManager; // only owners and admins add, edit and remove tasks
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
   // chosen department when one is picked).
-  // The server only sends the tasks this person may see. "My tasks": assigned to me or added by me.
-  const visible = mineOnly ? tasks.filter((t) => t.assignee === meId || t.created_by === meId) : tasks;
+  // The server only sends the tasks this person may see. "My tasks": the ones assigned to me.
+  const visible = mineOnly ? tasks.filter((t) => t.assignee === meId) : tasks;
   const inDept = visible.filter((t) => !isManager || dept === "all" || t.department === dept);
   // Owners and admins see everyone; users see the people in their department (and themselves).
   const people = team
@@ -74,8 +75,9 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
           <button type="button" aria-pressed={!mineOnly} onClick={() => setMineOnly(false)}>{isManager ? "All tasks" : myDept ? `${DEPARTMENTS[myDept]} team` : "All my tasks"}</button>
           <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly(true); setMember("all"); }}>View my tasks</button>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add task</button>
+        {isManager && <button type="button" className="btn-primary" onClick={() => { setNotice(null); setEditing("new"); }}>+ Add task</button>}
       </div>
+      {notice && <p className={`tt-notice${notice.ok ? "" : " is-warn"}`} role="status">{notice.text}<button type="button" onClick={() => setNotice(null)} aria-label="Close">✕</button></p>}
 
       {people.length > 0 && !mineOnly && (
         <section className="tt-people-wrap" aria-label="Team">
@@ -144,7 +146,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                   return (
                     <tr key={t.id}>
                       <td>
-                        {canEdit(t)
+                        {canEdit()
                           ? <button type="button" className="tt-title" onClick={() => setEditing(t)}>{t.title}</button>
                           : <span className="tt-title-static">{t.title}</span>}
                         {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
@@ -173,8 +175,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       </section>
 
       {editing && (
-        <TaskForm task={editing === "new" ? null : editing} clients={clients} team={team} canRemove={editing !== "new" && (isManager || editing.created_by === meId)}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />
+        <TaskForm task={editing === "new" ? null : editing} clients={clients} team={team} canRemove={editing !== "new" && isManager}
+          onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
       {statusFor && (
         <StatusForm task={statusFor} clientName={(statusFor.client_id && clientName.get(statusFor.client_id)) || null} byId={byId}
@@ -197,7 +199,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: () => void }) {
+function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
   const [f, setF] = useState<TaskInput>({
     title: task?.title ?? "", client_id: task?.client_id ?? null, assignee: task?.assignee ?? null,
     department: task?.department ?? null, due_date: task?.due_date ?? null, notes: task?.notes ?? null,
@@ -211,7 +213,11 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
     setError("");
     start(async () => {
       const r = await saveTask(task?.id ?? null, f);
-      if ("error" in r) setError(r.error); else onSaved();
+      if ("error" in r) return setError(r.error);
+      const e = r.email;
+      onSaved(!e ? { ok: true, text: task ? "Task saved." : "Task added." }
+        : e.sent ? { ok: true, text: `${task ? "Task saved" : "Task added"}. Email sent to ${e.to}.` }
+        : { ok: false, text: `${task ? "Task saved" : "Task added"}, but the email to ${e.to} wasn't sent: ${e.error ?? "unknown error"}` });
     });
   }
   function remove() {

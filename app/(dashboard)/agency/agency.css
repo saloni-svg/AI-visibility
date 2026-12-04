@@ -238,3 +238,6 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 .tt-history li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
 .tt-history-note { display: block; margin-top: 2px; font-size: 12.5px; color: #7a5a1f; white-space: pre-line; }
 .tt-history-when { white-space: nowrap; }
+.tt-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--good-soft); color: var(--good); font-size: 13.5px; font-weight: 500; }
+.tt-notice.is-warn { background: #fff4e5; color: #7a4b00; }
+.tt-notice button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; padding: 4px; }

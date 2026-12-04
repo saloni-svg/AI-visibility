@@ -1,5 +1,6 @@
 import { db } from "./supabase";
 import type { Profile } from "./users";
+import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
 import { DEPARTMENTS, TASK_STATUS, type AgencyTask, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
@@ -7,9 +8,8 @@ import { DEPARTMENTS, TASK_STATUS, type AgencyTask, type Department, type TaskHi
 //   Users see their own tasks (assigned to them or added by them) plus their department's work:
 //   tasks in their department and tasks assigned to people in their department. A user without a
 //   department sees only their own.
-// Everyone adds tasks and changes the status of tasks they can see. Owners and admins, whoever
-// added the task and whoever it's assigned to can edit it; owners, admins and whoever added it can
-// remove it. Each status change is saved with its date and time in agency_task_history.
+// Only owners and admins add, edit and remove tasks; everyone changes the status of the tasks they
+// can see. The person a task is assigned to gets an email (lib/email.ts) with the details. Each status change is saved with its date and time in agency_task_history.
 
 export const isManager = (me: Pick<Profile, "role">) => me.role === "owner" || me.role === "admin";
 
@@ -25,8 +25,8 @@ export function canSeeTask(me: Profile, t: Pick<AgencyTask, "assignee" | "create
   if (!mine) return false;
   return t.department === mine || (!!t.assignee && deptOf.get(t.assignee) === mine);
 }
-export const canEditTask = (me: Profile, t: Pick<AgencyTask, "created_by" | "assignee">) => isManager(me) || t.created_by === me.id || t.assignee === me.id;
-export const canRemoveTask = (me: Profile, t: Pick<AgencyTask, "created_by">) => isManager(me) || t.created_by === me.id;
+export const canEditTask = (me: Profile) => isManager(me);
+export const canRemoveTask = (me: Profile) => isManager(me);
 
 const SETUP = "Run supabase/migrations/0021_agency_tasks.sql in the Supabase SQL editor to use Task management.";
 const dbError = (m: string) => (/agency_task|does not exist|schema cache/.test(m) ? SETUP : m);
@@ -79,23 +79,57 @@ async function visibleTask(me: Profile, id: string) {
   return t;
 }
 
+export type EmailOutcome = { to: string; sent: boolean; error?: string } | null;
+
+// "A task was assigned to you": what, for which client, who assigned it, due date, notes, link.
+async function emailAssignee(me: Profile, task: AgencyTask): Promise<EmailOutcome> {
+  if (!task.assignee || task.assignee === me.id) return null;
+  const { data: person } = await db().from("profiles").select("email, full_name").eq("id", task.assignee).maybeSingle();
+  if (!person?.email) return null;
+  if (!emailReady()) return { to: person.email, sent: false, error: "Email isn't set up yet." };
+  const client = task.client_id ? (await db().from("agency_clients").select("name").eq("id", task.client_id).maybeSingle()).data?.name ?? null : null;
+  const by = me.full_name?.trim() || me.email;
+  const name = person.full_name?.trim().split(/\s+/)[0] || "there";
+  const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";
+  const link = `${appUrl()}/agency/tasks`;
+  const rows: [string, string][] = [
+    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? DEPARTMENTS[task.department] : "–"],
+    ["Due date", due], ["Assigned by", by], ["Status", TASK_STATUS[task.status]],
+  ];
+  if (task.notes) rows.push(["Notes", task.notes]);
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#15171c;max-width:560px">
+<p style="font-size:15px">Hi ${escapeHtml(name)},</p>
+<p style="font-size:15px"><b>${escapeHtml(by)}</b> assigned you a task in RyzeIQ.</p>
+<table style="border-collapse:collapse;width:100%;font-size:14px;margin:12px 0">${rows.map(([k, v]) =>
+    `<tr><td style="padding:8px 12px;border:1px solid #e3e5e9;background:#f6f7f9;width:120px;color:#5b6170">${k}</td><td style="padding:8px 12px;border:1px solid #e3e5e9;white-space:pre-line">${escapeHtml(v)}</td></tr>`).join("")}</table>
+<p><a href="${link}" style="display:inline-block;background:#15171c;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:14px">Open Task management</a></p>
+</div>`;
+  const text = `Hi ${name},\n\n${by} assigned you a task in RyzeIQ.\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nOpen Task management: ${link}\n`;
+  const r = await sendEmail({ to: person.email, subject: `New task: ${task.title}${client ? ` (${client})` : ""} – due ${task.due_date ? due : "no date"}`, html, text, replyTo: me.email });
+  return { to: person.email, ...r };
+}
+
 export async function createTask(me: Profile, raw: TaskInput) {
+  if (!isManager(me)) throw new Error("Only owners and admins can add tasks.");
   const input = await withDepartment(raw);
   const now = new Date().toISOString();
   const { data, error } = await db().from("agency_tasks")
     .insert({ ...input, status: "todo", status_at: now, status_by: me.id, created_by: me.id }).select("*").single();
   if (error) throw new Error(dbError(error.message));
   await addHistory(data.id, "todo", null, me.id);
-  return data as AgencyTask;
+  const task = data as AgencyTask;
+  return { task, email: await emailAssignee(me, task) };
 }
 
 export async function updateTask(me: Profile, id: string, raw: TaskInput) {
   const current = await visibleTask(me, id);
   const input = await withDepartment(raw);
-  if (!canEditTask(me, current)) throw new Error("You can only edit tasks you added or that are assigned to you.");
+  if (!canEditTask(me)) throw new Error("Only owners and admins can edit tasks.");
   const { data, error } = await db().from("agency_tasks").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id).select("*").single();
   if (error) throw new Error(dbError(error.message));
-  return data as AgencyTask;
+  const task = data as AgencyTask;
+  // Given to someone new: email them.
+  return { task, email: task.assignee !== current.assignee ? await emailAssignee(me, task) : null };
 }
 
 export async function setTaskStatus(me: Profile, id: string, status: TaskStatus, note: string | null) {
@@ -112,7 +146,7 @@ export async function setTaskStatus(me: Profile, id: string, status: TaskStatus,
 
 export async function removeTask(me: Profile, id: string) {
   const current = await visibleTask(me, id);
-  if (!canRemoveTask(me, current)) throw new Error("Only owners, admins or whoever added the task can remove it.");
+  if (!canRemoveTask(me) || !current) throw new Error("Only owners and admins can remove tasks.");
   const { error } = await db().from("agency_tasks").delete().eq("id", id);
   if (error) throw new Error(dbError(error.message));
 }
