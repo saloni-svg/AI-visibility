@@ -11,6 +11,8 @@ type AccountKey = "gmb_account" | "gsc_account" | "ga4_account" | "ads_account" 
 type RowData = { client: { id: string; name: string; website: string | null }; settings: ReportSettings; saved: boolean; reports: SavedReport[] };
 // The report sections, in report order. Data sources need a Windsor.ai account; the others work
 // from the client's website (Keyword.com ranks, RyzeIQ AI visibility) or from the other sections.
+// Windsor.ai's name for each data source (its connect page: onboard.windsor.ai?datasource=…).
+const WINDSOR_SOURCE: Record<Lists, string> = { gmb: "google_my_business", gsc: "searchconsole", ga4: "googleanalytics4", ads: "google_ads", meta: "facebook" };
 const SOURCES: { kind: ReportKind; label: string; key?: AccountKey; list?: Lists; hint?: string }[] = [
   { kind: "gmb", label: "GMB (Google Business Profile)", key: "gmb_account", list: "gmb" },
   { kind: "gsc", label: "Google Search Console", key: "gsc_account", list: "gsc" },
@@ -100,7 +102,13 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
                   <option value="">Choose account…</option>
                   {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" ? "" : ` (${a.id})`}</option>)}
                 </select>
-              ) : <span className="note mr-hint">No {src.label} accounts connected in Windsor.ai yet (onboard.windsor.ai).</span>
+              ) : (
+                <span className="note mr-hint">
+                  No {src.label} accounts connected in Windsor.ai yet.{" "}
+                  <a href={`https://onboard.windsor.ai?datasource=${WINDSOR_SOURCE[src.list]}`} target="_blank" rel="noopener noreferrer">Connect in Windsor.ai ↗</a>
+                  {" "}then reload this page.
+                </span>
+              )
             ) : <span className="note mr-hint">{src.hint}{(src.kind === "ranks" || src.kind === "ai") && !row.client.website ? " Add the client's website first." : ""}</span>}
           </div>
         ))}
