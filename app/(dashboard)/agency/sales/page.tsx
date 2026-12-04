@@ -19,7 +19,6 @@ export default async function SalesPage() {
         <div>
           <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Sales overview</p>
           <h1>Sales overview</h1>
-          <p className="subtitle">{manager ? "Are we growing? New leads, calls, proposals, wins and the money in the pipeline." : "Your leads: calls, proposals, wins and the money in your pipeline."}</p>
         </div>
       </header>
       {ready ? (
