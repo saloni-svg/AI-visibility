@@ -52,8 +52,8 @@ export async function deleteTask(id: string, title: string): Promise<Result> {
 
 export async function loadTaskHistory(id: string): Promise<Result<{ history: TaskHistory[] }>> {
   try {
-    await me(null);
-    return { ok: true, history: await taskHistory(id) };
+    const profile = await me(null);
+    return { ok: true, history: await taskHistory(profile, id) };
   } catch (e) {
     return fail(e);
   }

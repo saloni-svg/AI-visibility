@@ -19,8 +19,9 @@ export async function listClients(): Promise<{ clients: AgencyClient[]; ready: b
 }
 
 export async function teamMembers(): Promise<TeamMember[]> {
-  const { data } = await db().from("profiles").select("id, email, full_name, role").order("email");
-  return (data ?? []).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name?.trim() || p.email.split("@")[0] }));
+  // select("*"): works before and after migration 0022 (department).
+  const { data } = await db().from("profiles").select("*").order("email");
+  return (data ?? []).map((p) => ({ id: p.id, email: p.email, role: p.role, department: p.department ?? null, name: p.full_name?.trim() || p.email.split("@")[0] }));
 }
 
 const text = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);

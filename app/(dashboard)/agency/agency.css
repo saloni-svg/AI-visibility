@@ -178,7 +178,7 @@ html body .ag-charts > :nth-child(2) { grid-area: service; }
 html body .ag-charts > :nth-child(3) { grid-area: team; }
 @media (max-width: 1000px) { html body .ag-charts { grid-template-columns: minmax(0, 1fr); grid-template-areas: "health" "service" "team"; } }
 
-/* ---------- Team tasks ---------- */
+/* ---------- Task management ---------- */
 .tt-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .tt-top .note { margin: 0; font-size: 13px; }
 .tt-top .btn-primary { height: 42px; padding: 0 20px; margin: 0; }
@@ -225,3 +225,8 @@ html body .ag-charts > :nth-child(3) { grid-area: team; }
 .tt-history li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
 .tt-history-note { display: block; margin-top: 2px; font-size: 12.5px; color: #7a5a1f; white-space: pre-line; }
 .tt-history-when { white-space: nowrap; }
+.tt-top { justify-content: flex-start; }
+.tt-top .btn-primary { margin-left: auto; }
+.tt-view button { min-height: 40px; }
+.tt-hint { margin: 0; }
+.tt-person-dept { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }

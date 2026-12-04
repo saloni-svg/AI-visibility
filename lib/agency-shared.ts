@@ -18,10 +18,10 @@ export type AgencyClient = {
   created_by: string | null; created_at: string; updated_at: string;
 };
 export type ClientInput = Omit<AgencyClient, "id" | "created_by" | "created_at" | "updated_at">;
-export type TeamMember = { id: string; name: string; email: string; role: string };
+export type TeamMember = { id: string; name: string; email: string; role: string; department?: Department | null };
 
 
-// ---- Team tasks ----
+// ---- Task management ----
 export const TASK_STATUS = {
   todo: "To do",
   in_progress: "In progress",

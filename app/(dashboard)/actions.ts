@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { clearCache } from "@/lib/cache";
 import { getOrStartRun, stepRun } from "@/lib/analyze";
 import { authClient, currentUser } from "@/lib/auth";
-import { createUser, currentProfile, getProfile, removeUser, resetUserPassword, setUserRole, updateProfile, type ProfileFields, type Role } from "@/lib/users";
+import { createUser, currentProfile, getProfile, removeUser, resetUserPassword, setUserDepartment, setUserRole, updateProfile, type ProfileFields, type Role } from "@/lib/users";
 import { logAction, logFailure, PAGE_NAMES, writeLog } from "@/lib/activity";
 import { ensureBasicBrand, ensureBrand, findBrand, setCountries } from "@/lib/brands";
 import { auditStep, startAudit } from "@/lib/audit/crawl";
@@ -747,7 +747,7 @@ export async function changeMyPassword(password: string): Promise<Fail | { ok: t
   }
 }
 
-export async function addUser(input: { email: string; role: Role; full_name?: string; job_title?: string }): Promise<Fail | { email: string; password: string }> {
+export async function addUser(input: { email: string; role: Role; full_name?: string; job_title?: string; department?: string | null }): Promise<Fail | { email: string; password: string }> {
   try {
     await signedIn("createUser", { email: input.email, role: input.role, name: input.full_name });
     const r = await createUser(await me(), input);
@@ -764,6 +764,19 @@ export async function changeUserRole(userId: string, role: Role): Promise<Fail |
     await signedIn("setUserRole", { user: target?.email ?? userId, role });
     await setUserRole(await me(), userId, role);
     revalidatePath("/profile");
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function changeUserDepartment(userId: string, department: string | null): Promise<Fail | { ok: true }> {
+  try {
+    const target = await getProfile(userId).catch(() => null);
+    await signedIn("setUserDepartment", { user: target?.email ?? userId, department });
+    await setUserDepartment(await me(), userId, department);
+    revalidatePath("/profile");
+    revalidatePath("/agency/tasks");
     return { ok: true };
   } catch (err) {
     return fail(err);

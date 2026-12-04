@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { addUser, changeMyPassword, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
+import { DEPARTMENTS, type Department } from "@/lib/agency-shared";
+import { addUser, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
 
 type Fields = { full_name: string | null; phone: string | null; company: string | null; job_title: string | null };
 const LABELS: [keyof Fields, string, string][] = [
@@ -78,13 +79,13 @@ export function PasswordForm() {
 }
 
 type Role = "owner" | "admin" | "user";
-type UserRow = { id: string; email: string; full_name: string | null; job_title: string | null; role: Role; created_at: string; last_sign_in_at: string | null; logs?: { activity: number; queries: number; last: string | null } };
+type UserRow = { id: string; email: string; full_name: string | null; job_title: string | null; department?: Department | null; role: Role; created_at: string; last_sign_in_at: string | null; logs?: { activity: number; queries: number; last: string | null } };
 const when = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never");
 
 // Owner only: add users (with a temporary password shown once), change roles, reset passwords, remove.
 export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; meId: string; manage?: boolean }) {
   const router = useRouter();
-  const [form, setForm] = useState({ email: "", full_name: "", job_title: "", role: "user" as Role });
+  const [form, setForm] = useState({ email: "", full_name: "", job_title: "", department: "" as Department | "", role: "user" as Role });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [secret, setSecret] = useState<{ email: string; password: string; isNew: boolean } | null>(null);
@@ -92,11 +93,11 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
   async function add(e: React.FormEvent) {
     e.preventDefault();
     setBusy("add"); setError(""); setSecret(null);
-    const r = await addUser(form);
+    const r = await addUser({ ...form, department: form.department || null });
     setBusy("");
     if ("error" in r) return setError(r.error);
     setSecret({ ...r, isNew: true });
-    setForm({ email: "", full_name: "", job_title: "", role: "user" });
+    setForm({ email: "", full_name: "", job_title: "", department: "", role: "user" });
     router.refresh();
   }
   async function role(u: UserRow, value: Role) {
@@ -106,6 +107,15 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
     if ("error" in r) setError(r.error);
     router.refresh();
   }
+  async function department(u: UserRow, value: string) {
+    setBusy(u.id); setError("");
+    const r = await changeUserDepartment(u.id, value || null);
+    setBusy("");
+    if ("error" in r) setError(r.error);
+    router.refresh();
+  }
+  // Owner: anyone's department. Admin: users' and their own.
+  const canSetDept = (u: UserRow) => manage || u.role === "user" || u.id === meId;
   async function reset(u: UserRow) {
     if (!confirm(`Give ${u.email} a new temporary password? Their current password stops working.`)) return;
     setBusy(u.id); setError(""); setSecret(null);
@@ -131,6 +141,12 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
           <label className="pf-field"><span>Email</span><input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@company.com" /></label>
           <label className="pf-field"><span>Full name</span><input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></label>
           <label className="pf-field"><span>Job title</span><input value={form.job_title} onChange={(e) => setForm({ ...form, job_title: e.target.value })} /></label>
+          <label className="pf-field"><span>Department</span>
+            <select value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value as Department | "" })}>
+              <option value="">No department</option>
+              {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
+            </select>
+          </label>
           <label className="pf-field"><span>Role</span>
             <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
               <option value="user">User</option>
@@ -159,11 +175,19 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
 
       <div className="table-wrap">
         <table className="pf-table">
-          <thead><tr><th>User</th><th>Role</th><th>Last sign-in</th>{manage && <th>Last action</th>}<th>Added</th><th /></tr></thead>
+          <thead><tr><th>User</th><th>Department</th><th>Role</th><th>Last sign-in</th>{manage && <th>Last action</th>}<th>Added</th><th /></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
                 <td><b>{u.full_name || u.email}</b>{u.full_name && <><br /><span className="note">{u.email}</span></>}{u.job_title && <><br /><span className="note">{u.job_title}</span></>}</td>
+                <td>
+                  {canSetDept(u) ? (
+                    <select value={u.department ?? ""} disabled={busy === u.id} onChange={(e) => department(u, e.target.value)} aria-label={`Department of ${u.email}`}>
+                      <option value="">No department</option>
+                      {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
+                    </select>
+                  ) : u.department ? DEPARTMENTS[u.department] : <span className="note">–</span>}
+                </td>
                 <td>
                   {u.id === meId || !manage ? <span className={`pill ${u.role === "owner" ? "pill-strong" : u.role === "admin" ? "pill-weak" : "pill-shared"}`}>{u.role[0].toUpperCase() + u.role.slice(1)}</span> : (
                     <select value={u.role} disabled={busy === u.id} onChange={(e) => role(u, e.target.value as Role)} aria-label={`Role of ${u.email}`} title={u.role === "owner" ? "Owners can't be removed, but another owner can change their role." : undefined}>

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cache } from "react";
 import { currentUser } from "./auth";
 import { db } from "./supabase";
+import { DEPARTMENTS, type Department } from "./agency-shared";
 
 // Users and roles (table profiles, one row per Supabase Auth user).
 //   owner: adds and removes users, sets their role, edits anyone's details, sees everyone's logs.
@@ -14,7 +15,7 @@ export type Role = "owner" | "admin" | "user";
 export const ROLES: Role[] = ["owner", "admin", "user"];
 export type Profile = {
   id: string; email: string; full_name: string | null; phone: string | null; company: string | null; job_title: string | null;
-  role: Role; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
+  role: Role; department?: Department | null; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
 };
 export type ProfileFields = Pick<Profile, "full_name" | "phone" | "company" | "job_title">;
 
@@ -109,7 +110,7 @@ export async function updateProfile(me: Profile, id: string, fields: Partial<Pro
 
 const tempPassword = () => `${randomBytes(9).toString("base64url")}#7a`;
 
-export async function createUser(me: Profile, input: { email: string; role: Role; full_name?: string; job_title?: string }) {
+export async function createUser(me: Profile, input: { email: string; role: Role; full_name?: string; job_title?: string; department?: string | null }) {
   need(canManageUsers(me));
   const email = input.email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
@@ -121,7 +122,19 @@ export async function createUser(me: Profile, input: { email: string; role: Role
     id: data.user!.id, email, role: input.role, full_name: tidy(input.full_name), job_title: tidy(input.job_title), created_by: me.id,
   });
   if (pErr) throw pErr;
+  const department = input.department && input.department in DEPARTMENTS ? input.department : null;
+  if (department) await db().from("profiles").update({ department }).eq("id", data.user!.id); // needs migration 0022
   return { id: data.user!.id, email, password };
+}
+
+// Department (Task management): set by the owner for anyone, by admins for users.
+export async function setUserDepartment(me: Profile, id: string, department: string | null) {
+  const target = await getProfile(id);
+  need(me.role === "owner" || (me.role === "admin" && (target.role === "user" || target.id === me.id)), "Only the owner and admins can change departments.");
+  const value = department && department in DEPARTMENTS ? department : null;
+  const { error } = await db().from("profiles").update({ department: value, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(/department/.test(error.message) ? "Run supabase/migrations/0022_user_departments.sql in the Supabase SQL editor to use departments." : error.message);
+  return { email: target.email };
 }
 
 export async function setUserRole(me: Profile, id: string, role: Role) {

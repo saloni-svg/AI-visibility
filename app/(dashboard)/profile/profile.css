@@ -24,7 +24,7 @@
 .pf-pages { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 20px 18px; }
 .pf-users { display: grid; gap: 18px; }
 .pf-add h3 { font-size: 15px; margin: 0 0 10px; }
-.pf-add-row { display: grid; grid-template-columns: minmax(200px, 1.6fr) minmax(150px, 1.2fr) minmax(140px, 1.2fr) minmax(120px, 0.8fr) auto; gap: 12px; align-items: end; }
+.pf-add-row { display: grid; grid-template-columns: minmax(200px, 1.6fr) minmax(150px, 1.2fr) minmax(140px, 1.2fr) minmax(140px, 1fr) minmax(120px, 0.8fr) auto; gap: 12px; align-items: end; }
 .pf-add-row .pf-field { min-width: 0; }
 .pf-add-row .pf-field input, .pf-add-row .pf-field select { width: 100%; min-width: 0; box-sizing: border-box; }
 .pf-add-btn { height: 38px; margin: 0; padding: 0 18px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }

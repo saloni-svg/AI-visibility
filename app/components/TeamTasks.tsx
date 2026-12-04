@@ -25,9 +25,10 @@ function useMounted() {
   return m;
 }
 
-export default function TeamTasks({ tasks, clients, team, meId, isManager }: { tasks: AgencyTask[]; clients: ClientLite[]; team: TeamMember[]; meId: string; isManager: boolean }) {
+export default function TeamTasks({ tasks, clients, team, meId, isManager, myDept }: { tasks: AgencyTask[]; clients: ClientLite[]; team: TeamMember[]; meId: string; isManager: boolean; myDept: Department | null }) {
   const router = useRouter();
   const mounted = useMounted();
+  const [mineOnly, setMineOnly] = useState(false);
   const [member, setMember] = useState("all");
   const [status, setStatus] = useState<TaskStatus | "all">("all");
   const [dept, setDept] = useState<Department | "all">("all");
@@ -40,14 +41,19 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager }: { t
 
   // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
   // chosen department when one is picked).
-  const inDept = tasks.filter((t) => dept === "all" || t.department === dept);
+  // The server only sends the tasks this person may see. "My tasks": assigned to me or added by me.
+  const visible = mineOnly ? tasks.filter((t) => t.assignee === meId || t.created_by === meId) : tasks;
+  const inDept = visible.filter((t) => !isManager || dept === "all" || t.department === dept);
+  // Owners and admins see everyone; users see the people in their department (and themselves).
   const people = team
+    .filter((p) => isManager || p.id === meId || (!!myDept && p.department === myDept))
+    .filter((p) => !mineOnly || p.id === meId)
     .map((p) => {
       const mine = inDept.filter((t) => t.assignee === p.id);
       return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, total: mine.length,
         handles: clients.filter((c) => c.team.includes(p.id)).map((c) => c.name) };
     })
-    .filter((p) => (dept === "all" ? p.total || p.handles.length : p.total))
+    .filter((p) => (isManager && dept !== "all" ? p.total || p.department === dept : p.total || p.handles.length || p.department))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   const shown = inDept.filter((t) =>
@@ -57,7 +63,11 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager }: { t
   return (
     <>
       <div className="tt-top">
-        <p className="note">Click a person to see only their tasks</p>
+        <div className="seg tt-view" role="group" aria-label="Which tasks">
+          <button type="button" aria-pressed={!mineOnly} onClick={() => setMineOnly(false)}>{isManager ? "All tasks" : myDept ? `${DEPARTMENTS[myDept]} team` : "All my tasks"}</button>
+          <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly(true); setMember("all"); }}>View my tasks</button>
+        </div>
+        {!mineOnly && people.length > 1 && <p className="note tt-hint">Click a person to see only their tasks</p>}
         <button type="button" className="btn-primary" onClick={() => setEditing("new")}>+ Add task</button>
       </div>
 
@@ -66,7 +76,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager }: { t
           {people.map((p) => (
             <button key={p.id} type="button" className={`card tt-person${member === p.id ? " is-on" : ""}`} aria-pressed={member === p.id}
               onClick={() => setMember(member === p.id ? "all" : p.id)}>
-              <span className="tt-person-head"><span className="ag-avatar">{initials(p.name)}</span><b>{p.name}</b></span>
+              <span className="tt-person-head"><span className="ag-avatar">{initials(p.name)}</span><span><b>{p.name}</b>{p.department && <small className="tt-person-dept">{DEPARTMENTS[p.department]}</small>}</span></span>
               <span className="tt-person-clients">{p.handles.length ? p.handles.join(", ") : "No clients yet"}</span>
               <span className="tt-person-count"><b>{p.open}</b> open{p.late > 0 && <span className="tt-late"> · {p.late} late</span>}</span>
             </button>
@@ -85,12 +95,12 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager }: { t
               {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => <option key={s} value={s}>{TASK_STATUS[s]} ({count(s)})</option>)}
             </select>
           </label>
-          <label>Department
+          {isManager && <label>Department
             <select value={dept} onChange={(e) => setDept(e.target.value as Department | "all")}>
               <option value="all">All departments</option>
               {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
             </select>
-          </label>
+          </label>}
           <label>Client
             <select value={client} onChange={(e) => setClient(e.target.value)}>
               <option value="all">All clients</option>
@@ -101,8 +111,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager }: { t
 
         {shown.length === 0 ? (
           <div className="ag-empty">
-            <h3>{tasks.length ? "No tasks match these filters" : "No tasks yet"}</h3>
-            <p className="note">{tasks.length ? "Try another person, status, department or client." : "Add the first task to start tracking your team's work."}</p>
+            <h3>{visible.length ? "No tasks match these filters" : mineOnly ? "You have no tasks yet" : "No tasks yet"}</h3>
+            <p className="note">{visible.length ? "Try another person, status, department or client." : "Add a task to start tracking the work."}</p>
           </div>
         ) : (
           <div className="ag-table-wrap">
@@ -212,9 +222,13 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
           </label>
           <div className="ag-grid">
             <label className="ag-field">Assign to
-              <select value={f.assignee ?? ""} onChange={(e) => set("assignee", e.target.value || null)}>
+              <select value={f.assignee ?? ""} onChange={(e) => {
+                const id = e.target.value || null;
+                const d = id ? team.find((t) => t.id === id)?.department : null;
+                setF((x) => ({ ...x, assignee: id, department: x.department ?? d ?? null }));
+              }}>
                 <option value="">Not assigned</option>
-                {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {team.map((t) => <option key={t.id} value={t.id}>{t.name}{t.department ? ` (${DEPARTMENTS[t.department]})` : ""}</option>)}
               </select>
             </label>
             <label className="ag-field">Department
