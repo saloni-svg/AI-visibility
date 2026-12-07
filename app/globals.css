@@ -35,40 +35,6 @@
   --bad-soft: rgba(201, 42, 42, 0.08);
   --radius: 14px;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --page: #0b0c0e;
-    --surface: #15171a;
-    --surface-2: #1b1d21;
-    --text-primary: #f1f2f4;
-    --text-secondary: #b7bbc3;
-    --text-muted: #80858f;
-    --grid: #24272c;
-    --baseline: #3a3e45;
-    --border: #262a30;
-    --wash: rgba(255, 255, 255, 0.05);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
-    --accent: #8b80f0;
-    --accent-hover: #9d94f3;
-    --accent-soft: rgba(139, 128, 240, 0.14);
-    --on-accent: #0f1115;
-    --openai: #3987e5;
-    --gemini: #d95926;
-    --perplexity: #199e70;
-    --you: #9085e9;
-    --other: #4a4e56;
-    --c1: #2bb59c;
-    --c2: #e0a030;
-    --c3: #ec6b92;
-    --c4: #6ea2ec;
-    --good: #2fbf6b;
-    --good-soft: rgba(47, 191, 107, 0.12);
-    --bad: #f07070;
-    --bad-soft: rgba(240, 112, 112, 0.1);
-  }
-}
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0b0c0e;
@@ -392,9 +358,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .pill-bad { background: var(--bad-soft); color: var(--bad); }
 .pill-weak { background: rgba(196, 127, 10, 0.12); color: #9a6200; }
 .pill-shared { background: var(--accent-soft); color: var(--accent); }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .pill-weak { color: #e0a030; background: rgba(224, 160, 48, 0.14); }
-}
 :root[data-theme="dark"] .pill-weak { color: #e0a030; background: rgba(224, 160, 48, 0.14); }
 @media (max-width: 1100px) {
   .comp-form { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
@@ -553,9 +516,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
    outlined selected tabs, thin borders). Placed last so it wins.
    ====================================================================== */
 :root { --radius: 10px; --ink: #1b1c22; --select-bg: #eef1ff; --select-line: #7b86f2; }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) { --ink: #f1f2f4; --select-bg: rgba(139, 128, 240, 0.16); --select-line: #8b80f0; }
-}
 :root[data-theme="dark"] { --ink: #f1f2f4; --select-bg: rgba(139, 128, 240, 0.16); --select-line: #8b80f0; }
 
 .card { box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); }
@@ -811,16 +771,6 @@ select { box-shadow: none; border-radius: 8px; }
   --amber: #e3a13b;
   --radius: 16px;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    --page: #0c1614; --surface: #12201d; --surface-2: #172824; --text-primary: #e7f0ed; --text-secondary: #a8bab5; --text-muted: #77898a;
-    --grid: #1e302c; --baseline: #2f4641; --border: #223631; --wash: rgba(255, 255, 255, 0.05);
-    --accent: #4fd1b0; --accent-hover: #6ad9bd; --accent-soft: rgba(79, 209, 176, 0.13); --on-accent: #0c1614;
-    --you: #3ccba6; --other: #3e524d; --c1: #6ea7e6; --c2: #ecb257; --c3: #b18ad4; --c4: #e8849a;
-    --good: #45c486; --good-soft: rgba(69, 196, 134, 0.13); --bad: #ef7a63; --bad-soft: rgba(239, 122, 99, 0.12);
-    --ink: #2fb896; --select-bg: rgba(47, 184, 150, 0.15); --select-line: #2fb896; --rail: #0a2622;
-  }
-}
 :root[data-theme="dark"] {
   --page: #0c1614; --surface: #12201d; --surface-2: #172824; --text-primary: #e7f0ed; --text-secondary: #a8bab5; --text-muted: #77898a;
   --grid: #1e302c; --baseline: #2f4641; --border: #223631; --wash: rgba(255, 255, 255, 0.05);
@@ -899,12 +849,6 @@ select, .seg, .segmented, .cr-search input, input[type="text"], input:not([type]
 .progress span { background: linear-gradient(90deg, var(--ink), var(--mint)); }
 :focus-visible { outline-color: var(--mint); }
 
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .btn-primary, :root:where(:not([data-theme="light"])) .btn-dark { color: #0c1614; }
-  :root:where(:not([data-theme="light"])) .btn-primary:hover, :root:where(:not([data-theme="light"])) .btn-dark:hover { background: #4fd1b0; }
-  :root:where(:not([data-theme="light"])) .seg button[aria-pressed="true"], :root:where(:not([data-theme="light"])) .segmented a[aria-current="true"] { color: #0c1614; }
-}
-
 /* ======================================================================
    Look & feel v4: top navigation, one white sheet per page, Schibsted
    Grotesk. Brand green only on primary buttons, active navigation and
@@ -944,17 +888,6 @@ select, .seg, .segmented, .cr-search input, input[type="text"], input:not([type]
   --raise: 0 1px 2px rgba(23, 32, 43, 0.06), 0 2px 8px rgba(23, 32, 43, 0.06);
   --raise-hover: 0 2px 4px rgba(23, 32, 43, 0.08), 0 6px 16px rgba(23, 32, 43, 0.08);
   --radius: 8px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    --page: #0e1217; --surface: #161b22; --surface-2: #1b212a; --text-primary: #e8edf2; --text-secondary: #a9b3c1; --text-muted: #7b8595;
-    --grid: #222a34; --baseline: #34404e; --border: #263040; --wash: rgba(255, 255, 255, 0.05);
-    --brand: #3fae8f; --brand-hover: #56c2a3; --ink: #3fae8f; --accent: #38bdd8; --accent-hover: #67cfe4; --accent-soft: rgba(56, 189, 216, 0.14);
-    --you: #38bdd8; --other: #3d4756; --c1: #e8a04d; --c2: #ec6aa5; --c3: #93c25a; --c4: #8aa0de;
-    --good: #4ac27c; --good-soft: rgba(74, 194, 124, 0.13); --bad: #f07a6e; --bad-soft: rgba(240, 122, 110, 0.12);
-    --select-bg: rgba(56, 189, 216, 0.14); --select-line: #38bdd8;
-    --raise: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3); --raise-hover: 0 4px 14px rgba(0, 0, 0, 0.45);
-  }
 }
 :root[data-theme="dark"] {
   --page: #0e1217; --surface: #161b22; --surface-2: #1b212a; --text-primary: #e8edf2; --text-secondary: #a9b3c1; --text-muted: #7b8595;

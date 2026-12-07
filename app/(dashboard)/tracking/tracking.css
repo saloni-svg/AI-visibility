@@ -10,11 +10,6 @@
   --tr-line: var(--mint, var(--accent));
   --tr-area: rgba(47, 184, 150, 0.14);
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    --tr-first: #3ccba6; --tr-top3: #2a9c80; --tr-top10: #1f5f50; --tr-cited: #ecb257; --tr-absent: #2b3a37; --tr-other: #5d6b74; --tr-area: rgba(79, 209, 176, 0.14);
-  }
-}
 :root[data-theme="dark"] {
   --tr-first: #3ccba6; --tr-top3: #2a9c80; --tr-top10: #1f5f50; --tr-cited: #ecb257; --tr-absent: #2b3a37; --tr-other: #5d6b74; --tr-area: rgba(79, 209, 176, 0.14);
 }

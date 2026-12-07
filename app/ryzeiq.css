@@ -46,19 +46,6 @@
   --raise-hover: 0 2px 4px rgba(11, 31, 36, 0.06), 0 10px 26px rgba(11, 26, 74, 0.1);
   --radius: 14px;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    --page: #070b1a; --surface: #0e1428; --surface-2: #131b34; --text-primary: #e8edfa; --text-secondary: #a7b1cc; --text-muted: #737e99;
-    --grid: #1b2440; --baseline: #2d3a5e; --border: #1e2846; --wash: rgba(255, 255, 255, 0.05);
-    --brand: #6d8bff; --brand-hover: #93a9ff; --brand-ink: #dbe4ff; --ink: #6d8bff;
-    --accent: #7aa2ff; --accent-hover: #a3bfff; --accent-soft: rgba(122, 162, 255, 0.14);
-    --you: #6d8bff; --other: #2d3a5e; --c1: #22d3ee; --c2: #f472b6; --c3: #facc15; --c4: #94a3b8;
-    --good: #4ade80; --good-soft: rgba(74, 222, 128, 0.13); --bad: #f87171; --bad-soft: rgba(248, 113, 113, 0.12);
-    --select-bg: rgba(109, 139, 255, 0.14); --select-line: #6d8bff;
-    --raise: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3); --raise-hover: 0 10px 26px rgba(0, 0, 0, 0.45);
-  }
-}
-
 /* ---------- Canvas ---------- */
 body {
   background:
@@ -177,12 +164,6 @@ html body .auth-shell { background: radial-gradient(700px 400px at 0% 100%, rgba
 /* ---------- Shared report bar ---------- */
 .shared-bar .rz-name { font-size: 16px; }
 
-@media (prefers-color-scheme: dark) {
-  html body .leftnav { background: linear-gradient(180deg, #0a1030 0%, #050918 100%); }
-  html body .appbar { background: rgba(14, 20, 40, 0.8); }
-  .stat-value { color: var(--text-primary); }
-  .seg button[aria-pressed="true"], .segmented a[aria-current="true"], .cr-chart-tabs button[aria-selected="true"] { background: var(--brand); color: #060b22; }
-}
 @media print {
   body { background: #fff !important; }
   .card { box-shadow: none !important; }

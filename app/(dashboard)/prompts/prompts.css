@@ -10,12 +10,6 @@
   --pr-google: #4285f4;
   --pr-chatgpt: #10a37f;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    --pr-informational: #6ea7e6; --pr-navigational: #b18ad4; --pr-commercial: #ecb257; --pr-transactional: #45c486; --pr-task: #e8849a;
-    --pr-area: rgba(79, 209, 176, 0.16); --pr-google: #6ea2ec; --pr-chatgpt: #3ccba6;
-  }
-}
 :root[data-theme="dark"] {
   --pr-informational: #6ea7e6; --pr-navigational: #b18ad4; --pr-commercial: #ecb257; --pr-transactional: #45c486; --pr-task: #e8849a;
   --pr-area: rgba(79, 209, 176, 0.16); --pr-google: #6ea2ec; --pr-chatgpt: #3ccba6;
