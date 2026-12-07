@@ -5,6 +5,7 @@ import { loadOverview } from "./overview";
 import { loadRankReport } from "./rank-report";
 import { db } from "./supabase";
 import { agencyGbpInfo, agencyGbpLocations, GBP_PREFIX, gbpDailyRows, gbpReviews } from "./gbp-agency";
+import { cleanEdits, type ReportEdits } from "./report-edits";
 import { hostOf, matchAccount, pickField, windsor, windsorAccounts, type WindsorAccount } from "./windsor";
 
 // Monthly client reports, built from Windsor.ai: Google Ads, website traffic (GA4) and Search
@@ -358,7 +359,32 @@ export async function loadMonth(clientId: string, month: string) {
   if (!client) throw new Error("Client not found.");
   const sections = (rows ?? []).filter((r) => !settings || (settings as Record<string, unknown>)[`include_${r.kind}`] !== false) as { kind: ReportKind; data: unknown }[];
   if (!sections.length) throw new Error("No report has been made for this month yet.");
-  return { client: client.name as string, sections };
+  return { client: client.name as string, sections, edits: await loadEdits(clientId, month) };
+}
+
+// ---- Edits made before sending (hidden pages, notes, rewritten text, extra pages) ----
+export async function loadEdits(clientId: string, month: string): Promise<ReportEdits | null> {
+  const { data, error } = await db().from("monthly_report_edits").select("edits").eq("client_id", clientId).eq("month", month).maybeSingle();
+  if (error || !data) return null; // none yet, or migration 0026 not run
+  return cleanEdits(data.edits);
+}
+
+export async function saveEdits(clientId: string, month: string, edits: ReportEdits | null, by: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Unknown month.");
+  const q = edits
+    ? db().from("monthly_report_edits").upsert({ client_id: clientId, month, edits: cleanEdits(edits), updated_by: by, updated_at: new Date().toISOString() })
+    : db().from("monthly_report_edits").delete().eq("client_id", clientId).eq("month", month);
+  const { error } = await q;
+  if (error) throw new Error(/monthly_report_edits/.test(error.message) ? "Run supabase/migrations/0026_monthly_report_edits.sql in the Supabase SQL editor to edit reports." : error.message);
+}
+
+// After a section is made again, rewritten text for it no longer matches: drop it.
+async function dropTextEdits(clientId: string, month: string, kind: ReportKind) {
+  if (kind !== "recs" && kind !== "ai") return;
+  const e = await loadEdits(clientId, month);
+  if (!e || (kind === "recs" ? !e.recs : !e.aiInsights)) return;
+  if (kind === "recs") delete e.recs; else delete e.aiInsights;
+  await db().from("monthly_report_edits").update({ edits: e, updated_at: new Date().toISOString() }).eq("client_id", clientId).eq("month", month);
 }
 
 export async function getReport(id: string) {
@@ -385,6 +411,7 @@ export async function generateReports(s: ReportSettings, month: string, only?: R
   const save = async (kind: ReportKind, data: unknown) => {
     const { error } = await db().from("monthly_reports").upsert({ client_id: s.client_id, month, kind, data, created_at: new Date().toISOString() }, { onConflict: "client_id,month,kind" });
     if (error) throw new Error(error.message);
+    await dropTextEdits(s.client_id, month, kind).catch(() => null);
   };
   const results = await Promise.all(on.filter((k) => k !== "recs" && need[k]).map(async (kind) => {
     try { await save(kind, await builders[kind as Exclude<ReportKind, "recs">](need[kind]!)); return { kind, ok: true as const }; }

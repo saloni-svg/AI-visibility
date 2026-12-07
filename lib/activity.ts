@@ -25,7 +25,7 @@ const QUERIES: Record<string, string> = {
 // Changes (activity log) with a nicer name than the function name.
 const ACTIVITIES: Record<string, string> = {
   addClient: "Added agency client", updateClient: "Edited agency client", setClientHealth: "Changed client project status", removeClient: "Removed agency client",
-  addTask: "Added task", updateTask: "Edited task", setTaskStatus: "Changed task status", removeTask: "Removed task", addLead: "Added sales lead", updateLead: "Edited sales lead", setLeadStage: "Moved sales lead", removeLead: "Removed sales lead", setUserDepartment: "Changed user department",
+  addTask: "Added task", updateTask: "Edited task", setTaskStatus: "Changed task status", removeTask: "Removed task", addLead: "Added sales lead", updateLead: "Edited sales lead", setLeadStage: "Moved sales lead", removeLead: "Removed sales lead", editMonthlyReport: "Edited monthly report", resetMonthlyReport: "Reset monthly report edits", setUserDepartment: "Changed user department",
   updateCompetitors: "Changed competitors", updateCountries: "Changed countries", toggleTopicMonitoring: "Turned topic monitoring on/off",
   updateDraft: "Updated content draft", updatePageFix: "Updated page fix", addTrackedKeywords: "Added tracked keywords",
   removeTrackedKeyword: "Removed tracked keyword", createAuditProject: "Created audit project", saveTrackingLocation: "Saved tracking location",

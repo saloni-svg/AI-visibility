@@ -48,3 +48,45 @@
 .mr-gbp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 .mr-gbp-remove { border: 0; background: none; color: var(--bad); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 999px; }
 .mr-gbp-remove:hover { background: var(--bad-soft); }
+
+/* Edit report */
+.mr-edit { margin: 0; height: 32px; }
+.re-form { width: min(820px, 100%); }
+.re-sub { margin: 2px 0 0; font-size: 13px; color: var(--text-muted); }
+.re-tabs { padding: 12px 22px 0; }
+.re-body { gap: 12px; padding-top: 14px; }
+.re-body > .note { margin: 0; font-size: 13px; }
+.re-section { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+.re-section.is-off { background: var(--surface-2); }
+.re-section.is-off b { color: var(--text-muted); text-decoration: line-through; }
+.re-section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.re-section-head .note { margin: 0 auto 0 0; font-size: 12.5px; }
+.re-section-head .btn-small { margin: 0; height: 32px; }
+.re-check { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; font-size: 14px; }
+.re-check input { width: 17px; height: 17px; accent-color: var(--sr-ink, var(--brand)); margin: 0; }
+.re-pages { list-style: none; margin: 8px 0 2px; padding: 8px 0 0 28px; border-top: 1px solid var(--grid); display: grid; gap: 6px; }
+.re-pages li { display: grid; gap: 4px; }
+.re-pages textarea, .re-item textarea, .re-item input, .re-item-row textarea, .re-item select, .re-group textarea {
+  width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13.5px; background: #fff; color: var(--text-primary); resize: vertical;
+}
+.re-item input, .re-item select { height: 38px; padding: 0 10px; }
+.re-group { display: grid; gap: 8px; margin-top: 12px; }
+.re-group > b { font-size: 13px; }
+.re-item { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--grid); border-radius: 10px; background: var(--surface-2); margin-bottom: 8px; }
+.re-item-row { display: flex; gap: 8px; align-items: flex-start; }
+.re-item-row > input { flex: 0 0 160px; }
+.re-item > .re-item-row > input { flex: 1; }
+.re-rec-top { display: flex; gap: 8px; }
+.re-rec-top input:first-child { flex: 1; }
+.re-rec-top select { flex: 0 0 110px; }
+.re-rec-top .re-area { flex: 0 0 140px; }
+.re-remove { flex: none; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--bad); cursor: pointer; font-size: 13px; }
+.re-remove:hover { background: var(--bad-soft); }
+.re-add { justify-self: start; border: 1px dashed var(--border); background: none; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--text-secondary); }
+.re-add:hover { border-color: var(--text-muted); color: var(--text-primary); }
+.re-undo { justify-self: start; margin-top: 10px; border: 0; background: none; color: var(--text-muted); text-decoration: underline; font: inherit; font-size: 12.5px; cursor: pointer; padding: 0; }
+.re-edited { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fff1d6; color: #8a5a00; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.re-hint { font-size: 12px !important; }
+.re-saved { margin-right: auto; font-size: 13px; color: var(--good); font-weight: 600; }
+.ag-form-foot .ag-delete + .re-saved { margin-right: auto; margin-left: 0; }
+@media (max-width: 640px) { .re-rec-top, .re-item-row { flex-wrap: wrap; } .re-item-row > input, .re-rec-top select, .re-rec-top .re-area { flex: 1 1 100%; } }

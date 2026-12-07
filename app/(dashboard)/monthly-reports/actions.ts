@@ -3,16 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
 import { canAddClients } from "@/lib/agency";
-import { generateReports, saveSettings, type ReportKind, type ReportSettings } from "@/lib/monthly-report";
+import { generateReports, loadMonth, saveEdits, saveSettings, type RecsReport, type ReportKind, type ReportSettings } from "@/lib/monthly-report";
+import type { ReportEdits } from "@/lib/report-edits";
 import { currentProfile } from "@/lib/users";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
 
-async function editor(action: string, detail: unknown) {
+async function editor(action: string | null, detail: unknown) {
   const me = await currentProfile();
   if (!me) throw new Error("Your session ended. Log in again.");
   if (!canAddClients(me)) throw new Error("Only owners and admins can change monthly reports.");
-  await logAction({ id: me.id, email: me.email }, action, detail);
+  if (action) await logAction({ id: me.id, email: me.email }, action, detail);
+  return me;
 }
 
 export async function saveReportSettings(s: ReportSettings): Promise<Result> {
@@ -44,6 +46,30 @@ export async function disconnectGoogleBusinessAgency(id: string, email: string |
     await editor("disconnectGoogleBusinessAgency", { email });
     const { disconnectAgencyGbp } = await import("@/lib/gbp-agency");
     await disconnectAgencyGbp(id);
+    revalidatePath("/monthly-reports");
+    return { ok: true };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// What the report editor needs: the sections made for the month, the generated text and the edits.
+export type ReportForEdit = { kinds: ReportKind[]; recs: RecsReport | null; aiInsights: { title: string; body: string }[] | null; edits: ReportEdits | null };
+export async function loadReportForEdit(clientId: string, month: string): Promise<Result<{ report: ReportForEdit }>> {
+  try {
+    await editor(null, null);
+    const { sections, edits } = await loadMonth(clientId, month);
+    const find = (k: ReportKind) => sections.find((x) => x.kind === k)?.data as any;
+    return { ok: true, report: { kinds: sections.map((x) => x.kind), recs: (find("recs") as RecsReport) ?? null, aiInsights: find("ai")?.insights ?? null, edits } };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function saveReportEdits(clientId: string, month: string, edits: ReportEdits | null): Promise<Result> {
+  try {
+    const me = await editor(edits ? "editMonthlyReport" : "resetMonthlyReport", { client: clientId, month });
+    await saveEdits(clientId, month, edits, me.id);
     revalidatePath("/monthly-reports");
     return { ok: true };
   } catch (e) {

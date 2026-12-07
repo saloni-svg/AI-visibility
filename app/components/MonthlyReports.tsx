@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReportKind, ReportSettings, SavedReport } from "@/lib/monthly-report";
+import ReportEditor from "./ReportEditor";
 import { disconnectGoogleBusinessAgency, generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
 
 type Account = { id: string; name: string };
@@ -92,6 +93,7 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
     return x;
   });
   const [month, setMonth] = useState(defaultMonth);
+  const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "save" | "gen">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const dirty = JSON.stringify(s) !== JSON.stringify(row.settings) || !row.saved;
@@ -181,11 +183,13 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
             <div key={m} className="mr-month">
               <span className="mr-month-name">{monthName(m)}</span>
               <a className="mr-pdf mr-pdf-main" href={`/monthly-reports/pdf?client=${row.client.id}&month=${m}`} target="_blank" rel="noreferrer">Download report (PDF)</a>
+              {canEdit && <button type="button" className="btn-secondary btn-small mr-edit" onClick={() => setEditing(m)}>Edit report</button>}
               <span className="note">{row.reports.filter((r) => r.month === m && s[`include_${r.kind}`]).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).map((r) => LABEL[r.kind]).join(" · ")}</span>
             </div>
           ))}
         </div>
       )}
+      {editing && <ReportEditor clientId={row.client.id} clientName={row.client.name} month={editing} monthLabel={monthName(editing)} onClose={() => setEditing(null)} />}
     </section>
   );
 }

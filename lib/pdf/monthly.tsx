@@ -1,6 +1,7 @@
 import { Document, G, Page, Path, Rect, Svg, Text, View } from "@react-pdf/renderer";
 import type { AdsReport, AiReport, GmbReport, GscReport, MetaReport, RanksReport, RecsReport, ReportKind, WebReport } from "../monthly-report";
 import { monthName } from "../monthly-report";
+import { pageId, sectionHidden, type ReportEdits } from "../report-edits";
 import { clean, Donut, Legend, LineChart } from "./kit"; // kit also registers the Inter font
 
 // Monthly client reports, laid out like the agency's report formats: a dark cover with a
@@ -64,7 +65,13 @@ function MarkTile({ size = 22 }: { size?: number }) {
 
 // One content page: grey bar with the client name, a centred title, then the content.
 // `section`: the report section the page belongs to, shown under the client name in the title bar.
-function SectionPage({ client, section, title, note, children, light = false }: { client: string; section?: string; title: string; note?: string; children: React.ReactNode; light?: boolean }) {
+// `ed`: the report's edits for this section: the page is left out if hidden, and a note added to
+// it shows at the bottom.
+type Ed = { kind: ReportKind; edits: ReportEdits | null } | undefined;
+function SectionPage({ client, section, title, note, children, light = false, ed }: { client: string; section?: string; title: string; note?: string; children: React.ReactNode; light?: boolean; ed?: Ed }) {
+  const id = ed ? pageId(ed.kind, title) : null;
+  if (id && ed?.edits?.hidden.includes(id)) return null;
+  const comment = id ? ed?.edits?.notes[id] : undefined;
   return (
     <Page size="A4" style={{ fontFamily: "Inter", fontSize: 8.5, color: TEXT, paddingTop: 92, paddingBottom: 52, paddingHorizontal: 14 }} wrap>
       <View fixed style={{ position: "absolute", top: 0, left: 0, right: 0, height: 62, backgroundColor: light ? "#D9D9D9" : "#444444", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18 }}>
@@ -78,6 +85,12 @@ function SectionPage({ client, section, title, note, children, light = false }: 
       <Text style={{ fontSize: 15, fontWeight: 600, color: "#333333", textAlign: "center", marginBottom: note ? 8 : 16 }}>{title}</Text>
       {note ? <Text style={{ fontSize: 8.5, color: MUTED, marginBottom: 14, marginHorizontal: 4 }}>{note}</Text> : null}
       {children}
+      {comment ? (
+        <View style={{ marginTop: 16, marginHorizontal: 8, padding: 12, borderRadius: 8, backgroundColor: "#FFF6E8", borderLeftWidth: 4, borderLeftColor: "#FF6B2C" }} wrap={false}>
+          <Text style={{ fontSize: 9, fontWeight: 700, color: INK, marginBottom: 3 }}>Note from your account team</Text>
+          <Text style={{ fontSize: 9, color: TEXT, lineHeight: 1.5 }}>{clean(comment)}</Text>
+        </View>
+      ) : null}
     </Page>
   );
 }
@@ -199,13 +212,13 @@ function Acronyms({ kind }: { kind: ReportKind }) {
 }
 
 // ---------- Google Ads ----------
-function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?: string }) {
+function AdsDoc({ r, client, section, ed }: { r: AdsReport; client: string; section?: string; ed?: Ed }) {
   const c = r.totals.cur, p = r.totals.prev, cur = r.currency;
   const ctr = (t: typeof c) => ratio(t.clicks, t.impressions) * 100, cpc = (t: typeof c) => ratio(t.cost, t.clicks), cvr = (t: typeof c) => ratio(t.conversions, t.clicks) * 100;
   const pal = ["#0E7FA1", "#4AAED6", "#1BBF9A", "#F2C40F", "#8E44AD", "#E67E22"];
   return (
     <>
-      <SectionPage client={client} section={section} title="Account Performance Overview">
+      <SectionPage ed={ed} client={client} section={section} title="Account Performance Overview">
         <Figures items={[
           { label: "Impressions", value: fmt(c.impressions), prev: fmt(p.impressions), change: change(c.impressions, p.impressions) },
           { label: "Clicks", value: fmt(c.clicks), prev: fmt(p.clicks), change: change(c.clicks, p.clicks) },
@@ -224,7 +237,7 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
         </View>
       </SectionPage>
 
-      <SectionPage client={client} section={section} title="Network Performance">
+      <SectionPage ed={ed} client={client} section={section} title="Network Performance">
         <View style={{ alignItems: "center", marginBottom: 14 }}>
           <Donut size={170} list={false} slices={r.networks.map((n, i) => ({ label: n.name, value: n.clicks, color: pal[i % pal.length] }))} />
           <Legend items={r.networks.map((n, i) => ({ label: `${n.name}  ${share(n.clicks, r.networks.map((x) => x.clicks))}`, color: pal[i % pal.length] }))} />
@@ -233,7 +246,7 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
           rows={r.networks.map((n) => [n.name, fmt(n.impressions), fmt(n.clicks), fmt(ratio(n.clicks, n.impressions) * 100, 2), fmt(n.cost, 2), fmt(n.conversions, 2)])} />
       </SectionPage>
 
-      <SectionPage client={client} section={section} title="Impression Share Performance">
+      <SectionPage ed={ed} client={client} section={section} title="Impression Share Performance">
         {r.dailyShare.length > 1 && (
           <View style={{ paddingHorizontal: 10, marginBottom: 14 }}>
             <LineChart labels={r.dailyShare.map((d) => shortDay(d.date))} height={170}
@@ -245,7 +258,7 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
           rows={r.impressionShare.map((s) => [s.campaign, s.search == null ? "–" : fmt(s.search, 2), s.display == null ? "0.00" : fmt(s.display, 2)])} />
       </SectionPage>
 
-      <SectionPage client={client} section={section} title="Campaign Performance">
+      <SectionPage ed={ed} client={client} section={section} title="Campaign Performance">
         <View style={{ alignItems: "center", marginBottom: 14 }}>
           <Donut size={170} list={false} slices={r.campaigns.map((x, i) => ({ label: x.name, value: x.clicks, color: pal[i % pal.length] }))} />
           <Legend items={r.campaigns.map((x, i) => ({ label: `${x.name}  ${share(x.clicks, r.campaigns.map((c) => c.clicks))}`, color: pal[i % pal.length] }))} />
@@ -254,12 +267,12 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
           rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(ratio(x.cost, x.clicks), 2), fmt(x.conversions, 2)])} />
       </SectionPage>
 
-      <SectionPage client={client} section={section} title={`Ad Group Performance - Top ${Math.min(15, r.adGroups.length) || 15}`}>
+      <SectionPage ed={ed} client={client} section={section} title={`Ad Group Performance - Top ${Math.min(15, r.adGroups.length) || 15}`}>
         <Grid kind="ads" cols={[{ label: "", w: 22 }, { label: "Campaign Name", w: 18 }, { label: "Clicks", w: 8 }, { label: `Average CPC (${cur})`, w: 13 }, { label: "CTR (%)", w: 9 }, { label: "Impressions", w: 10 }, { label: `Cost (${cur})`, w: 10 }, { label: "Conversions", w: 10 }]}
           rows={r.adGroups.map((g) => [g.name, g.campaign, fmt(g.clicks), fmt(ratio(g.cost, g.clicks), 2), fmt(ratio(g.clicks, g.impressions) * 100, 2), fmt(g.impressions), fmt(g.cost, 2), fmt(g.conversions, 2)])} />
       </SectionPage>
 
-      <SectionPage client={client} section={section} title={`Ad Copy Performance - Top ${Math.min(20, r.ads.length) || 20}`}>
+      <SectionPage ed={ed} client={client} section={section} title={`Ad Copy Performance - Top ${Math.min(20, r.ads.length) || 20}`}>
         <Grid kind="ads" cols={[{ label: "", w: 40 }, { label: "Clicks", w: 7 }, { label: `Average CPC (${cur})`, w: 10 }, { label: "CTR (%)", w: 7 }, { label: "Impressions", w: 10 }, { label: `Cost (${cur})`, w: 8 }, { label: "Conversions", w: 9 }, { label: "Campaign Name", w: 9 }]}
           rows={r.ads.map((a) => [
             <View key="ad">
@@ -271,18 +284,18 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
       </SectionPage>
 
       {r.calls.length > 0 && (
-        <SectionPage client={client} section={section} title="Phone Calls">
+        <SectionPage ed={ed} client={client} section={section} title="Phone Calls">
           <Grid kind="ads" cols={[{ label: "", w: 28 }, { label: "Call source", w: 18 }, { label: "Call Status", w: 18 }, { label: "Caller Area Code", w: 18 }, { label: "Call Duration (Secs)", w: 18 }]}
             rows={r.calls.map((x) => [x.time, "Ad", x.status, x.areaCode, fmt(x.duration)])} />
         </SectionPage>
       )}
 
-      <SectionPage client={client} section={section} title="Search Keywords">
+      <SectionPage ed={ed} client={client} section={section} title="Search Keywords">
         <Grid kind="ads" cols={[{ label: "", w: 36 }, { label: "Clicks", w: 9 }, { label: `Average CPC (${cur})`, w: 14 }, { label: "CTR (%)", w: 9 }, { label: "Impressions", w: 11 }, { label: `Cost (${cur})`, w: 10 }, { label: "Conversions", w: 11 }]}
           rows={r.keywords.map((k) => [`${k.name} (${k.match ? k.match[0] + k.match.slice(1).toLowerCase() : ""})`, fmt(k.clicks), fmt(ratio(k.cost, k.clicks), 2), fmt(ratio(k.clicks, k.impressions) * 100, 2), fmt(k.impressions), fmt(k.cost, 2), fmt(k.conversions, 2)])} />
       </SectionPage>
 
-      <SectionPage client={client} section={section} title="Industry Averages">
+      <SectionPage ed={ed} client={client} section={section} title="Industry Averages">
         <Grid kind="ads" cols={[{ label: "Metric", w: 34, align: "left" }, { label: "Search", w: 33, align: "left" }, { label: "Display", w: 33, align: "left" }]}
           rows={[["CPC", `£${INDUSTRY.cpc[0]}`, `£${INDUSTRY.cpc[1]}`], ["CTR", `${INDUSTRY.ctr[0]}%`, `${INDUSTRY.ctr[1]}%`], ["CVR", `${INDUSTRY.cvr[0]}%`, `${INDUSTRY.cvr[1]}%`]]} />
       </SectionPage>
@@ -291,7 +304,7 @@ function AdsDoc({ r, client, section }: { r: AdsReport; client: string; section?
 }
 
 // ---------- Website traffic (GA4) ----------
-function WebDoc({ r, client, section }: { r: WebReport; client: string; section?: string }) {
+function WebDoc({ r, client, section, ed }: { r: WebReport; client: string; section?: string; ed?: Ed }) {
   const c = r.totals.cur, p = r.totals.prev;
   // GA4 definitions: engagement rate = engaged sessions ÷ sessions; sessions per user = sessions ÷ active users.
   const er = (t: typeof c) => ratio(t.engaged, t.sessions) * 100, spu = (t: typeof c) => ratio(t.sessions, t.activeUsers || t.users);
@@ -300,7 +313,7 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
   const pctCell = (v: number | null) => <ChangeCell v={v} />;
   return (
     <>
-      <SectionPage light client={client} section={section} title="Performance Overview">
+      <SectionPage ed={ed} light client={client} section={section} title="Performance Overview">
         <Figures items={[
           { label: "Sessions", value: fmt(c.sessions), prev: fmt(p.sessions), change: change(c.sessions, p.sessions) },
           { label: "New users", value: fmt(c.newUsers), prev: fmt(p.newUsers), change: change(c.newUsers, p.newUsers) },
@@ -311,7 +324,7 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
         ]} />
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Visitor Sessions" note="Session: the period in which a user is on your website, until they leave completely (including multiple page views).">
+      <SectionPage ed={ed} light client={client} section={section} title="Visitor Sessions" note="Session: the period in which a user is on your website, until they leave completely (including multiple page views).">
         <MonthLines label="Sessions" color={O} prevColor="#8E44AD" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.sessions }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.sessions }))} />
         <View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 40 }, { label: "Sessions", w: 30 }, { label: "Sessions per user", w: 30 }]}
@@ -319,7 +332,7 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
         </View>
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Page Views">
+      <SectionPage ed={ed} light client={client} section={section} title="Page Views">
         <MonthLines label="Views" color={O} prevColor="#B5B5B5" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} />
         <View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 50 }, { label: "Views", w: 50 }]}
@@ -327,20 +340,20 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
         </View>
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Traffic Sources">
+      <SectionPage ed={ed} light client={client} section={section} title="Traffic Sources">
         <PairBars color="#1BBF9A" items={r.sources.map((s) => ({ label: s.name, cur: s.sessions, prev: s.prev }))} />
         <View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.channels.map((x) => [x.name, fmt(x.sessions)])} />
         </View>
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Event Analysis">
+      <SectionPage ed={ed} light client={client} section={section} title="Event Analysis">
         <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Event count", w: 40 }]} rows={r.events.map((e) => [e.name, fmt(e.count)])} />
         <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 20, marginBottom: 14 }}>Key Event Analysis</Text>
         <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Key events", w: 40 }]} rows={r.keyEvents.map((e) => [e.name, fmt(e.count)])} empty="No key events recorded this month." />
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Browser Performance">
+      <SectionPage ed={ed} light client={client} section={section} title="Browser Performance">
         <PairBars color={O} prevColor="#B5B5B5" items={r.browsers.map((b) => ({ label: b.name, cur: b.sessions, prev: 0 }))} />
         <View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 22 }, { label: "New users", w: 14 }, { label: "Total users", w: 14 }, { label: "Sessions", w: 14 }, { label: "Bounce rate", w: 14 }, { label: "Average session duration", w: 22 }]}
@@ -348,14 +361,14 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
         </View>
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Device Performance">
+      <SectionPage ed={ed} light client={client} section={section} title="Device Performance">
         <PairBars color={O} prevColor="#666666" items={r.devices.map((d) => ({ label: d.name, cur: d.sessions, prev: d.prev }))} />
         <View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.devices.map((d) => [d.name, fmt(d.sessions)])} />
         </View>
       </SectionPage>
 
-      <SectionPage light client={client} section={section} title="Top 10 Landing Pages" note="Landing page: the page a user first views when they land on your website.">
+      <SectionPage ed={ed} light client={client} section={section} title="Top 10 Landing Pages" note="Landing page: the page a user first views when they land on your website.">
         <Grid kind="web" cols={[{ label: "", w: 40 }, { label: "Sessions", w: 12 }, { label: "New users", w: 12 }, { label: "Bounce rate", w: 14 }, { label: "Average session duration", w: 22 }]}
           rows={r.landing.map((l) => [l.page, fmt(l.sessions), fmt(l.newUsers), fmt(l.bounce, 2), dur(l.duration)])} />
       </SectionPage>
@@ -365,12 +378,12 @@ function WebDoc({ r, client, section }: { r: WebReport; client: string; section?
 }
 
 // ---------- Search Console ----------
-function GscDoc({ r, client, section }: { r: GscReport; client: string; section?: string }) {
+function GscDoc({ r, client, section, ed }: { r: GscReport; client: string; section?: string; ed?: Ed }) {
   const c = r.totals.cur, p = r.totals.prev;
   const ctr = (t: typeof c) => ratio(t.clicks, t.impressions) * 100;
   return (
     <>
-      <SectionPage light client={client} section={section} title="Search Performance Overview" note={`Google Search Console: ${r.account}`}>
+      <SectionPage ed={ed} light client={client} section={section} title="Search Performance Overview" note={`Google Search Console: ${r.account}`}>
         <Figures items={[
           { label: "Clicks", value: fmt(c.clicks), prev: fmt(p.clicks), change: change(c.clicks, p.clicks) },
           { label: "Impressions", value: fmt(c.impressions), prev: fmt(p.impressions), change: change(c.impressions, p.impressions) },
@@ -380,11 +393,11 @@ function GscDoc({ r, client, section }: { r: GscReport; client: string; section?
         <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Clicks from Google</Text>
         <MonthLines label="Clicks" color="#22B07D" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
       </SectionPage>
-      <SectionPage light client={client} section={section} title="Top Search Queries">
+      <SectionPage ed={ed} light client={client} section={section} title="Top Search Queries">
         <Grid kind="gsc" cols={[{ label: "", w: 40 }, { label: "Clicks", w: 11 }, { label: "Last month", w: 12 }, { label: "Impressions", w: 13 }, { label: "CTR (%)", w: 11 }, { label: "Position", w: 13 }]}
           rows={r.queries.map((q) => [q.query, fmt(q.clicks), fmt(q.prevClicks), fmt(q.impressions), fmt(ratio(q.clicks, q.impressions) * 100, 2), fmt(q.position, 1)])} />
       </SectionPage>
-      <SectionPage light client={client} section={section} title="Top Pages">
+      <SectionPage ed={ed} light client={client} section={section} title="Top Pages">
         <Grid kind="gsc" cols={[{ label: "", w: 52 }, { label: "Clicks", w: 12 }, { label: "Impressions", w: 13 }, { label: "CTR (%)", w: 11 }, { label: "Position", w: 12 }]}
           rows={r.pages.map((x) => [x.page.replace(/^https?:\/\/(www\.)?/, ""), fmt(x.clicks), fmt(x.impressions), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.position, 1)])} />
       </SectionPage>
@@ -393,13 +406,13 @@ function GscDoc({ r, client, section }: { r: GscReport; client: string; section?
 }
 
 // ---------- Google Business Profile ----------
-function GmbDoc({ r, client, section }: { r: GmbReport; client: string; section?: string }) {
+function GmbDoc({ r, client, section, ed }: { r: GmbReport; client: string; section?: string; ed?: Ed }) {
   const c = r.totals.cur, p = r.totals.prev;
   const f = (label: string, a: number, b: number): Fig => ({ label, value: fmt(a), prev: fmt(b), change: change(a, b) });
   const stars = (v: number) => "★".repeat(Math.round(v)) + "☆".repeat(5 - Math.round(v));
   return (
     <>
-      <SectionPage light client={client} section={section} title="Business Profile Performance">
+      <SectionPage ed={ed} light client={client} section={section} title="Business Profile Performance">
         <Figures items={[
           f("Profile views", c.searchViews + c.mapsViews, p.searchViews + p.mapsViews), f("Search views", c.searchViews, p.searchViews), f("Maps views", c.mapsViews, p.mapsViews),
           f("Calls", c.calls, p.calls), f("Website clicks", c.website, p.website), f("Direction requests", c.directions, p.directions),
@@ -408,7 +421,7 @@ function GmbDoc({ r, client, section }: { r: GmbReport; client: string; section?
         <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Profile Views</Text>
         <MonthLines label="Views" color="#4285F4" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} />
       </SectionPage>
-      <SectionPage light client={client} section={section} title="How Customers Find You">
+      <SectionPage ed={ed} light client={client} section={section} title="How Customers Find You">
         <Grid kind="gmb" cols={[{ label: "", w: 60 }, { label: "Views", w: 40 }]} rows={r.views.map((v) => [v.label, fmt(v.value)])} />
         <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Customer Actions</Text>
         <Grid kind="gmb" cols={[{ label: "", w: 40 }, { label: monthName(r.month), w: 20 }, { label: monthName(r.prev), w: 20 }, { label: "% change", w: 20 }]}
@@ -416,7 +429,7 @@ function GmbDoc({ r, client, section }: { r: GmbReport; client: string; section?
             .map(([l, a, b]) => [l, fmt(a), fmt(b), <ChangeCell key="c" v={change(a, b)} />])} />
       </SectionPage>
       {r.reviews && (
-        <SectionPage light client={client} section={section} title="Google Reviews">
+        <SectionPage ed={ed} light client={client} section={section} title="Google Reviews">
           <Figures items={[
             { label: "New reviews this month", value: fmt(r.reviews.count), prev: `${fmt(r.reviews.total)} in total`, change: null },
             { label: "Average rating this month", value: r.reviews.average == null ? "–" : fmt(r.reviews.average, 1), prev: r.reviews.overall == null ? "" : `${fmt(r.reviews.overall, 1)} overall`, change: null },
@@ -431,12 +444,12 @@ function GmbDoc({ r, client, section }: { r: GmbReport; client: string; section?
 }
 
 // ---------- Meta Ads ----------
-function MetaDoc({ r, client, section }: { r: MetaReport; client: string; section?: string }) {
+function MetaDoc({ r, client, section, ed }: { r: MetaReport; client: string; section?: string; ed?: Ed }) {
   const c = r.totals.cur, p = r.totals.prev, cur = r.currency;
   const ctr = (t: typeof c) => ratio(t.clicks, t.impressions) * 100, cpc = (t: typeof c) => ratio(t.cost, t.clicks), cpl = (t: typeof c) => ratio(t.cost, t.leads);
   return (
     <>
-      <SectionPage client={client} section={section} title="Account Performance Overview">
+      <SectionPage ed={ed} client={client} section={section} title="Account Performance Overview">
         <Figures items={[
           { label: "Impressions", value: fmt(c.impressions), prev: fmt(p.impressions), change: change(c.impressions, p.impressions) },
           { label: "Reach", value: fmt(c.reach), prev: fmt(p.reach), change: change(c.reach, p.reach) },
@@ -450,7 +463,7 @@ function MetaDoc({ r, client, section }: { r: MetaReport; client: string; sectio
         <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
         <MonthLines label="Clicks" color="#0866FF" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
       </SectionPage>
-      <SectionPage client={client} section={section} title="Campaign Performance">
+      <SectionPage ed={ed} client={client} section={section} title="Campaign Performance">
         <Grid kind="meta" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 12 }, { label: "Reach", w: 11 }, { label: "Clicks", w: 9 }, { label: "CTR (%)", w: 9 }, { label: `Spent (${cur})`, w: 11 }, { label: "Leads", w: 8 }, { label: `CPL (${cur})`, w: 10 }]}
           rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.reach), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(x.leads), x.leads ? fmt(x.cost / x.leads, 2) : "–"])} />
         {r.ads.length > 0 && <>
@@ -472,12 +485,12 @@ const shortPath = (u: string | null) => {
   const out = parts.length > 1 ? `/…/${parts[parts.length - 1]}` : path;
   return out.length > 34 ? `${out.slice(0, 33)}…` : out;
 };
-function RanksDoc({ r, client, section }: { r: RanksReport; client: string; section?: string }) {
+function RanksDoc({ r, client, section, ed }: { r: RanksReport; client: string; section?: string; ed?: Ed }) {
   const s2 = r.summary;
   const chg = (v: number | null) => (v == null || v === 0 ? "–" : <Text style={{ fontSize: 7.5, textAlign: "center", color: v > 0 ? UP : DOWN }}>{v > 0 ? "▲" : "▼"} {Math.abs(v)}</Text>);
   return (
     <>
-      <SectionPage light client={client} section={section} title="Keyword Ranking Overview" note={`Google rankings for ${r.domain}${r.checked ? `, checked ${r.checked}` : ""}. Change = places gained or lost over the last month.`}>
+      <SectionPage ed={ed} light client={client} section={section} title="Keyword Ranking Overview" note={`Google rankings for ${r.domain}${r.checked ? `, checked ${r.checked}` : ""}. Change = places gained or lost over the last month.`}>
         <Figures items={[
           { label: "Keywords tracked", value: fmt(s2.tracked), prev: "", change: null },
           { label: "In the top 3", value: fmt(s2.top3), prev: "", change: null },
@@ -487,7 +500,7 @@ function RanksDoc({ r, client, section }: { r: RanksReport; client: string; sect
           { label: "Cited in AI Overview", value: fmt(s2.aiCited), prev: "", change: null },
         ]} />
       </SectionPage>
-      <SectionPage light client={client} section={section} title="Keyword Rankings">
+      <SectionPage ed={ed} light client={client} section={section} title="Keyword Rankings">
         <Grid kind="ranks" cols={[{ label: "Keyword", w: 30, align: "left" }, { label: "Location", w: 16 }, { label: "Rank", w: 8 }, { label: "Change", w: 9 }, { label: "Best", w: 8 }, { label: "Volume", w: 9 }, { label: "Ranking page", w: 20, align: "left" }]}
           rows={r.rows.map((x) => [x.keyword, x.location || "–", x.rank == null ? ">100" : String(x.rank), chg(x.change), x.best == null ? "–" : String(x.best), x.volume == null ? "–" : fmt(x.volume), shortPath(x.url)])} />
       </SectionPage>
@@ -496,17 +509,17 @@ function RanksDoc({ r, client, section }: { r: RanksReport; client: string; sect
 }
 
 // ---------- AI insights ----------
-function AiDoc({ r, client, section }: { r: AiReport; client: string; section?: string }) {
+function AiDoc({ r, client, section, ed }: { r: AiReport; client: string; section?: string; ed?: Ed }) {
   const m = (v: [number, number | null], label: string): Fig => ({ label, value: fmt(v[0]), prev: v[1] == null ? "" : fmt(v[1]), change: v[1] == null ? null : change(v[0], v[1]) });
   return (
     <>
-      <SectionPage light client={client} section={section} title="AI Search Visibility" note={`How ChatGPT, Gemini, Perplexity and Google AI Overview talk about ${r.domain} (check of ${r.checkedAt}; grey figures are the previous check).`}>
+      <SectionPage ed={ed} light client={client} section={section} title="AI Search Visibility" note={`How ChatGPT, Gemini, Perplexity and Google AI Overview talk about ${r.domain} (check of ${r.checkedAt}; grey figures are the previous check).`}>
         <Figures items={[{ label: `AI visibility score (${r.band})`, value: r.score == null ? "–" : fmt(r.score), unit: "/100", prev: "", change: null }, m(r.metrics.mentions, "Mentions"), m(r.metrics.citations, "Citations"), m(r.metrics.pages, "Cited pages")]} />
         <Text style={{ fontSize: 9, color: MUTED, textAlign: "center", marginBottom: 14 }}>{clean(r.note)}</Text>
         <Grid kind="ai" cols={[{ label: "AI assistant", w: 50, align: "left" }, { label: "Share of mentions", w: 25 }, { label: "Answers naming you", w: 25 }]}
           rows={r.engines.map((e) => [e.name, `${fmt(e.share * 100, 1)}%`, fmt(e.mentions)])} />
       </SectionPage>
-      <SectionPage light client={client} section={section} title="Topics">
+      <SectionPage ed={ed} light client={client} section={section} title="Topics">
         <Grid kind="ai" cols={[{ label: "Where AI recommends you", w: 70, align: "left" }, { label: "Visibility", w: 30 }]} rows={r.strong.map((t) => [t.topic, fmt(t.visibility)])} empty="Not mentioned in any topic yet." />
         <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Opportunities</Text>
         <Grid kind="ai" cols={[{ label: "Topic where others are named instead", w: 50, align: "left" }, { label: "Brands AI names instead", w: 50, align: "left" }]} rows={r.gaps.map((g) => [g.topic, g.competitors.join(", ") || "–"])} empty="No gaps found." />
@@ -514,7 +527,7 @@ function AiDoc({ r, client, section }: { r: AiReport; client: string; section?: 
         <Grid kind="ai" cols={[{ label: "Website", w: 70, align: "left" }, { label: "Answers citing it", w: 30 }]} rows={r.sources.map((x) => [x.domain, fmt(x.answers)])} />
       </SectionPage>
       {r.insights.length > 0 && (
-        <SectionPage light client={client} section={section} title="AI Visibility Recommendations">
+        <SectionPage ed={ed} light client={client} section={section} title="AI Visibility Recommendations">
           {r.insights.map((i, k) => (
             <View key={k} style={{ marginBottom: 12, padding: 12, borderWidth: 1, borderColor: LINE, borderRadius: 8 }} wrap={false}>
               <Text style={{ fontSize: 10.5, fontWeight: 700, color: INK, marginBottom: 3 }}>{clean(i.title)}</Text>
@@ -528,12 +541,12 @@ function AiDoc({ r, client, section }: { r: AiReport; client: string; section?: 
 }
 
 // ---------- Observations & recommendations ----------
-function RecsDoc({ r, client, section }: { r: RecsReport; client: string; section?: string }) {
+function RecsDoc({ r, client, section, ed }: { r: RecsReport; client: string; section?: string; ed?: Ed }) {
   const PR: Record<string, string> = { high: "#D9534F", medium: "#E0A526", low: "#7A8090" };
   const H = ({ children }: { children: string }) => <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", marginTop: 16, marginBottom: 8, marginHorizontal: 8 }}>{children}</Text>;
   return (
     <>
-      <SectionPage light client={client} section={section} title="Observations & Recommendations">
+      <SectionPage ed={ed} light client={client} section={section} title="Observations & Recommendations">
         <Text style={{ fontSize: 10, color: INK, lineHeight: 1.55, marginHorizontal: 8, marginBottom: 6 }}>{clean(r.summary)}</Text>
         {r.wins.length > 0 && <><H>What went well</H>{r.wins.map((w, i) => <Text key={i} style={{ fontSize: 9, color: TEXT, lineHeight: 1.5, marginHorizontal: 8, marginBottom: 3 }}>✓  {clean(w)}</Text>)}</>}
         <H>Observations</H>
@@ -561,23 +574,28 @@ const SECTION_TITLE: Record<ReportKind, string> = {
 };
 const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "ai", "recs"];
 
-function Sections({ kind, data, client }: { kind: ReportKind; data: any; client: string }) {
+function Sections({ kind, data, client, edits }: { kind: ReportKind; data: any; client: string; edits: ReportEdits | null }) {
   const section = SECTION_TITLE[kind];
+  const ed: Ed = { kind, edits };
+  // Rewritten text replaces what was generated.
+  if (kind === "recs" && edits?.recs) data = edits.recs;
+  if (kind === "ai" && edits?.aiInsights) data = { ...data, insights: edits.aiInsights };
   switch (kind) {
-    case "ads": return <AdsDoc r={data as AdsReport} client={client} section={section} />;
-    case "web": return <WebDoc r={data as WebReport} client={client} section={section} />;
-    case "gmb": return <GmbDoc r={data as GmbReport} client={client} section={section} />;
-    case "meta": return <MetaDoc r={data as MetaReport} client={client} section={section} />;
-    case "ranks": return <RanksDoc r={data as RanksReport} client={client} section={section} />;
-    case "ai": return <AiDoc r={data as AiReport} client={client} section={section} />;
-    case "recs": return <RecsDoc r={data as RecsReport} client={client} section={section} />;
-    default: return <GscDoc r={data as GscReport} client={client} section={section} />;
+    case "ads": return <AdsDoc r={data as AdsReport} client={client} section={section} ed={ed} />;
+    case "web": return <WebDoc r={data as WebReport} client={client} section={section} ed={ed} />;
+    case "gmb": return <GmbDoc r={data as GmbReport} client={client} section={section} ed={ed} />;
+    case "meta": return <MetaDoc r={data as MetaReport} client={client} section={section} ed={ed} />;
+    case "ranks": return <RanksDoc r={data as RanksReport} client={client} section={section} ed={ed} />;
+    case "ai": return <AiDoc r={data as AiReport} client={client} section={section} ed={ed} />;
+    case "recs": return <RecsDoc r={data as RecsReport} client={client} section={section} ed={ed} />;
+    default: return <GscDoc r={data as GscReport} client={client} section={section} ed={ed} />;
   }
 }
 
 // One report per client and month: a cover, a contents page, then every section in order.
-export function monthlyReportDoc(month: string, client: string, sections: { kind: ReportKind; data: any }[]) {
-  const list = ORDER.map((k) => sections.find((x) => x.kind === k)).filter((x): x is { kind: ReportKind; data: any } => !!x);
+export function monthlyReportDoc(month: string, client: string, sections: { kind: ReportKind; data: any }[], edits: ReportEdits | null = null) {
+  const list = ORDER.map((k) => sections.find((x) => x.kind === k)).filter((x): x is { kind: ReportKind; data: any } => !!x && !sectionHidden(edits, x.kind));
+  const extra = edits?.custom ?? [];
   return (
     <Document title={`Monthly Report - ${client} - ${monthName(month)}`} author="DigitalRYZE" creator="RyzeIQ">
       <Cover client={client} month={month} />
@@ -588,8 +606,19 @@ export function monthlyReportDoc(month: string, client: string, sections: { kind
               <Text style={{ fontSize: 13, color: INK }}>{SECTION_TITLE[x.kind]}</Text>
             </View>
           ))}
+          {extra.map((c, i) => (
+            <View key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 40, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: LINE }}>
+              <Text style={{ fontSize: 16, fontWeight: 700, color: "#FF6B2C", width: 34 }}>{String(list.length + i + 1).padStart(2, "0")}</Text>
+              <Text style={{ fontSize: 13, color: INK }}>{clean(c.title || "Notes")}</Text>
+            </View>
+          ))}
       </SectionPage>
-      {list.map((x) => <Sections key={x.kind} kind={x.kind} data={x.data} client={client} />)}
+      {list.map((x) => <Sections key={x.kind} kind={x.kind} data={x.data} client={client} edits={edits} />)}
+      {extra.map((c) => (
+        <SectionPage key={c.id} light client={client} title={c.title || "Notes"}>
+          <Text style={{ fontSize: 10, color: TEXT, lineHeight: 1.6, marginHorizontal: 8 }}>{clean(c.body)}</Text>
+        </SectionPage>
+      ))}
     </Document>
   );
 }

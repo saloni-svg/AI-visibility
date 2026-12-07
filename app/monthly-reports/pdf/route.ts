@@ -11,8 +11,8 @@ export async function GET(req: Request) {
   if (!(await currentUser())) return new Response("Sign in first.", { status: 401 });
   const q = new URL(req.url).searchParams;
   try {
-    const { client, sections } = await loadMonth(q.get("client") ?? "", q.get("month") ?? "");
-    const buffer = await renderToBuffer(monthlyReportDoc(q.get("month")!, client, sections));
+    const { client, sections, edits } = await loadMonth(q.get("client") ?? "", q.get("month") ?? "");
+    const buffer = await renderToBuffer(monthlyReportDoc(q.get("month")!, client, sections, edits));
     const file = `Monthly Report - ${client} - ${monthName(q.get("month")!)}.pdf`.replace(/[^\w .-]/g, "");
     return new Response(new Uint8Array(buffer), {
       headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${file}"`, "Cache-Control": "private, no-store" },
