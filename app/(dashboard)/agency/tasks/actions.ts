@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { cleanTask, createTask, type EmailOutcome, removeTask, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
+import { cleanTask, createTask, type EmailOutcome, fileDownloadUrl, fileUploadUrl, removeTask, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
 import type { AgencyTask, TaskHistory, TaskInput, TaskStatus } from "@/lib/agency-shared";
 import { currentProfile } from "@/lib/users";
 
@@ -54,6 +54,24 @@ export async function loadTaskHistory(id: string): Promise<Result<{ history: Tas
   try {
     const profile = await me(null);
     return { ok: true, history: await taskHistory(profile, id) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function taskFileUploadUrl(name: string, size: number): Promise<Result<{ url: string; path: string }>> {
+  try {
+    const profile = await me(null);
+    return { ok: true, ...(await fileUploadUrl(profile, name, size)) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function taskFileLink(taskId: string, path: string): Promise<Result<{ url: string }>> {
+  try {
+    const profile = await me(null);
+    return { ok: true, url: await fileDownloadUrl(profile, taskId, path) };
   } catch (e) {
     return fail(e);
   }

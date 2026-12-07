@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { DEPARTMENTS, TASK_STATUS, type AgencyTask, type Department, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import { DEPARTMENTS, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
-import { changeTaskStatus, deleteTask, loadTaskHistory, saveTask } from "../(dashboard)/agency/tasks/actions";
+import { changeTaskStatus, deleteTask, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
 type ClientLite = { id: string; name: string; team: string[] };
 
@@ -25,6 +25,11 @@ const STALE = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: STALE }; }
 }
+const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+// Notes with web addresses made clickable.
+function Linked({ text }: { text: string }) {
+  return <>{text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => (i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>;
+}
 const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.due_date < todayIso();
 
 // Dates and times are shown in the viewer's time zone, so they're written after the page loads.
@@ -42,7 +47,9 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const [status, setStatus] = useState<TaskStatus | "all">("all");
   const [dept, setDept] = useState<Department | "all">("all");
   const [client, setClient] = useState("all");
-  const [editing, setEditing] = useState<AgencyTask | "new" | null>(null);
+  // The task form: a new task, an existing one to edit, or a copy of one (Duplicate).
+  const [editing, setEditing] = useState<{ task: AgencyTask | null; copy?: boolean } | null>(null);
+  const [viewing, setViewing] = useState<AgencyTask | null>(null);
   const [statusFor, setStatusFor] = useState<AgencyTask | null>(null);
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
@@ -92,7 +99,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
           <button type="button" aria-pressed={!mineOnly} onClick={() => setMineOnly(false)}>{isManager ? "All tasks" : myDept ? `${DEPARTMENTS[myDept]} team` : "All my tasks"}</button>
           <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly(true); setMember("all"); }}>View my tasks</button>
         </div>
-        {isManager && <button type="button" className="btn-primary" onClick={() => { setNotice(null); setEditing("new"); }}>+ Add task</button>}
+        {isManager && <button type="button" className="btn-primary" onClick={() => { setNotice(null); setEditing({ task: null }); }}>+ Add task</button>}
       </div>
       {notice && <p className={`tt-notice${notice.ok ? "" : " is-warn"}`} role="status">{notice.text}<button type="button" onClick={() => setNotice(null)} aria-label="Close">✕</button></p>}
 
@@ -163,9 +170,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                   return (
                     <tr key={t.id} className={t.status === "need_changes" ? "tt-row-changes" : undefined}>
                       <td>
-                        {canEdit()
-                          ? <button type="button" className="tt-title" onClick={() => setEditing(t)}>{t.title}</button>
-                          : <span className="tt-title-static">{t.title}</span>}
+                        <button type="button" className="tt-title" onClick={() => setViewing(t)} title="Open the full task">{t.title}</button>
+                        {!!t.attachments?.length && <span className="tt-clip" title={t.attachments.map((f) => f.name).join(", ")}>📎 {t.attachments.length}</span>}
                         {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
                       </td>
                       <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
@@ -180,7 +186,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                       {isManager && (
                         <td className="ag-actions">
                           <span className="tt-row-actions">
-                            <button type="button" className="btn-secondary btn-small" onClick={() => { setNotice(null); setEditing(t); }}>Edit</button>
+                            <button type="button" className="btn-secondary btn-small" onClick={() => { setNotice(null); setEditing({ task: t }); }}>Edit</button>
+                            <button type="button" className="btn-secondary btn-small" onClick={() => { setNotice(null); setEditing({ task: t, copy: true }); }}>Duplicate</button>
                             <button type="button" className="btn-secondary btn-small tt-remove" onClick={() => removeTask(t)}>Remove</button>
                           </span>
                         </td>
@@ -194,8 +201,15 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
         )}
       </section>
 
+      {viewing && (
+        <TaskView task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} mounted={mounted}
+          onClose={() => setViewing(null)}
+          onEdit={() => { setViewing(null); setNotice(null); setEditing({ task: viewing }); }}
+          onDuplicate={() => { setViewing(null); setNotice(null); setEditing({ task: viewing, copy: true }); }}
+          onStatus={() => { setViewing(null); setStatusFor(viewing); }} />
+      )}
       {editing && (
-        <TaskForm task={editing === "new" ? null : editing} clients={clients} team={team} canRemove={editing !== "new" && isManager}
+        <TaskForm key={`${editing.task?.id ?? "new"}${editing.copy ? "-copy" : ""}`} task={editing.copy ? null : editing.task} from={editing.task} clients={clients} team={team} canRemove={!!editing.task && !editing.copy && isManager}
           onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
       {statusFor && (
@@ -219,11 +233,16 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
+// "task": the task being edited (null for a new one). "from": the task the form starts from, the same
+// task when editing, or the one being duplicated (its details and files, saved as a new To do task).
+function TaskForm({ task, from, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; from: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
+  const copy = !task && !!from;
   const [f, setF] = useState<TaskInput>({
-    title: task?.title ?? "", client_id: task?.client_id ?? null, assignee: task?.assignee ?? null,
-    department: task?.department ?? null, due_date: task?.due_date ?? null, notes: task?.notes ?? null,
+    title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null,
+    department: from?.department ?? null, due_date: from?.due_date ?? null, notes: from?.notes ?? null,
+    attachments: from?.attachments ?? [],
   });
+  const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
   const set = <K extends keyof TaskInput>(k: K, v: TaskInput[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -240,6 +259,32 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
         : { ok: false, text: `${task ? "Task saved" : "Task added"}, but the email to ${e.to} wasn't sent: ${e.error ?? "unknown error"}` });
     });
   }
+  async function addFiles(list: FileList | null) {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    setError("");
+    if (f.attachments.length + files.length > TASK_FILES_MAX) return setError(`A task can have up to ${TASK_FILES_MAX} files.`);
+    const big = files.find((x) => x.size > TASK_FILE_MAX);
+    if (big) return setError(`"${big.name}" is bigger than 25 MB.`);
+    for (const file of files) {
+      setUploading(file.name);
+      try {
+        const r = await safe(() => taskFileUploadUrl(file.name, file.size));
+        if ("error" in r) throw new Error(r.error);
+        const body = new FormData();
+        body.append("cacheControl", "3600");
+        body.append("", file);
+        const res = await fetch(r.url, { method: "PUT", body, headers: { "x-upsert": "false" } });
+        if (!res.ok) throw new Error(`"${file.name}" didn't upload (${res.status}). Try again.`);
+        const added: TaskFile = { path: r.path, name: file.name, size: file.size, type: file.type };
+        setF((x) => ({ ...x, attachments: [...x.attachments, added] }));
+      } catch (e) {
+        setError((e as Error).message);
+        break;
+      }
+    }
+    setUploading("");
+  }
   function remove() {
     if (!task || !confirm(`Remove the task "${task.title}"?`)) return;
     start(async () => {
@@ -249,10 +294,10 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
   }
 
   return (
-    <Modal title={task ? "Edit task" : "Add a task"} onClose={onClose}>
+    <Modal title={task ? "Edit task" : copy ? "Duplicate task" : "Add a task"} onClose={onClose}>
       <form className="ag-form tt-form" onSubmit={submit} noValidate>
         <div className="ag-form-head">
-          <h2>{task ? "Edit task" : "Add a task"}</h2>
+          <h2>{task ? "Edit task" : copy ? "Duplicate task" : "Add a task"}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         </div>
         <div className="ag-form-body">
@@ -289,12 +334,30 @@ function TaskForm({ task, clients, team, canRemove, onClose, onSaved }: { task: 
           <label className="ag-field">Notes <span className="muted">(optional)</span>
             <textarea rows={3} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value || null)} maxLength={2000} />
           </label>
+          <div className="ag-field">
+            <span>Files <span className="muted">(optional, up to {TASK_FILES_MAX}, 25 MB each)</span></span>
+            {f.attachments.length > 0 && (
+              <ul className="tt-files">
+                {f.attachments.map((x) => (
+                  <li key={x.path}>
+                    <span className="tt-file-name">📎 {x.name}</span><span className="muted">{fileSize(x.size)}</span>
+                    <button type="button" className="tt-file-x" onClick={() => setF((y) => ({ ...y, attachments: y.attachments.filter((z) => z.path !== x.path) }))} aria-label={`Remove ${x.name}`}>✕</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className={`tt-attach${uploading ? " is-busy" : ""}`}>
+              <input type="file" multiple disabled={!!uploading || busy} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              {uploading ? `Uploading ${uploading}…` : "+ Attach files"}
+            </label>
+          </div>
+          {copy && <p className="tt-auto">This makes a new task with the same details and files. It starts as To do; change anything you need first.</p>}
           {error && <p className="field-error" role="alert">{error}</p>}
         </div>
         <div className="ag-form-foot">
           {canRemove && <button type="button" className="ag-delete" onClick={remove} disabled={busy}>Remove task</button>}
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : task ? "Save changes" : "Save task"}</button>
+          <button type="submit" className="btn-primary" disabled={busy || !!uploading}>{busy ? "Saving…" : task ? "Save changes" : copy ? "Save copy" : "Save task"}</button>
         </div>
       </form>
     </Modal>
@@ -373,6 +436,97 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
           <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+// The whole task, for everyone who can see it. Only owners and admins get Edit and Duplicate;
+// everyone can download its files and change its status.
+function TaskView({ task, clientName, byId, isManager, mounted, onClose, onEdit, onDuplicate, onStatus }: {
+  task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; isManager: boolean; mounted: boolean;
+  onClose: () => void; onEdit: () => void; onDuplicate: () => void; onStatus: () => void;
+}) {
+  const [history, setHistory] = useState<TaskHistory[] | null>(null);
+  const [error, setError] = useState("");
+  const [opening, setOpening] = useState("");
+  const who = task.assignee ? byId.get(task.assignee) : null;
+  const by = task.created_by ? byId.get(task.created_by)?.name : null;
+  const late = isLate(task);
+  useEffect(() => {
+    safe(() => loadTaskHistory(task.id)).then((r) => setHistory("error" in r ? [] : r.history));
+  }, [task.id]);
+  async function open(f: TaskFile) {
+    setError(""); setOpening(f.path);
+    const r = await safe(() => taskFileLink(task.id, f.path));
+    setOpening("");
+    if ("error" in r) setError(r.error); else window.location.href = r.url;
+  }
+  const rows: [string, React.ReactNode][] = [
+    ["Client", clientName ?? <span className="muted">No client (internal)</span>],
+    ["Assigned to", who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(who.id) }}>{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>],
+    ["Department", task.department ? DEPARTMENTS[task.department] : <span className="muted">–</span>],
+    ["Due date", task.due_date ? <span className={late ? "tt-due-late" : ""}>{new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}{late ? " · late" : ""}</span> : <span className="muted">No due date</span>],
+    ["Status", <span key="s"><span className={`tt-status tt-s-${task.status}`}>{TASK_STATUS[task.status]}</span> <small className="muted">{mounted ? `since ${fmtWhen(task.status_at)}` : ""}</small></span>],
+    ["Added", <span key="a">{mounted ? fmtWhen(task.created_at) : ""}{by ? ` by ${by}` : ""}</span>],
+  ];
+  return (
+    <Modal title={task.title} onClose={onClose}>
+      <div className="ag-form tt-form tt-view-task">
+        <div className="ag-form-head">
+          <div>
+            <p className="tt-form-sub">Task</p>
+            <h2>{task.title}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          <dl className="tt-facts">
+            {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
+          {task.status === "need_changes" && task.change_note && (
+            <div className="tt-changes-box"><b>Changes needed</b><p><Linked text={task.change_note} /></p></div>
+          )}
+          <div className="tt-view-block">
+            <b>Notes</b>
+            {task.notes ? <p className="tt-view-notes"><Linked text={task.notes} /></p> : <p className="note">No notes.</p>}
+          </div>
+          <div className="tt-view-block">
+            <b>Files</b>
+            {task.attachments?.length ? (
+              <ul className="tt-files">
+                {task.attachments.map((f) => (
+                  <li key={f.path}>
+                    <button type="button" className="tt-file-open" onClick={() => open(f)} disabled={opening === f.path}>📎 {f.name}</button>
+                    <span className="muted">{opening === f.path ? "Opening…" : fileSize(f.size)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="note">No files.</p>}
+            {error && <p className="field-error" role="alert">{error}</p>}
+          </div>
+          <div className="tt-history">
+            <b>Status history</b>
+            {history === null ? <p className="note">Loading…</p> : history.length === 0 ? <p className="note">No changes yet.</p> : (
+              <ul>
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <span>{TASK_STATUS[h.status] ?? h.status} <span className="muted">· {(h.changed_by && byId.get(h.changed_by)?.name) || "someone"}</span>
+                      {h.note && <span className="tt-history-note">{h.note}</span>}
+                    </span>
+                    <span className="muted tt-history-when">{fmtWhen(h.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="ag-form-foot">
+          {isManager && <button type="button" className="btn-secondary" onClick={onDuplicate}>Duplicate</button>}
+          {isManager && <button type="button" className="btn-secondary" onClick={onEdit}>Edit</button>}
+          <button type="button" className="btn-secondary" onClick={onStatus}>Change status</button>
+          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        </div>
+      </div>
     </Modal>
   );
 }

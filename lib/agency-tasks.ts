@@ -1,7 +1,7 @@
 import { db } from "./supabase";
 import type { Profile } from "./users";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
-import { DEPARTMENTS, TASK_STATUS, type AgencyTask, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
+import { DEPARTMENTS, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
 //   Owners and admins see every task (and can filter by department).
@@ -54,7 +54,72 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
     department: raw.department && raw.department in DEPARTMENTS ? raw.department : null,
     due_date: typeof raw.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.due_date) ? raw.due_date : null,
     notes: text(raw.notes, 2000),
+    attachments: cleanFiles(raw.attachments),
   };
+}
+
+// ---- Files (private storage bucket "task-files", migration 0028) ----
+const BUCKET = "task-files";
+const FILES_SETUP = "Run supabase/migrations/0028_task_files.sql in the Supabase SQL editor to attach files to tasks.";
+
+function cleanFiles(raw: unknown): TaskFile[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  return raw.filter((f) => f && typeof f.path === "string" && /^tasks\/[0-9a-f-]{36}\/[^/]{1,200}$/i.test(f.path) && !seen.has(f.path) && seen.add(f.path))
+    .slice(0, TASK_FILES_MAX)
+    .map((f) => ({ path: f.path, name: String(f.name ?? "file").slice(0, 200), size: Math.max(0, Number(f.size) || 0), type: String(f.type ?? "").slice(0, 120) }));
+}
+
+// Where the browser uploads a file to (a one-time link straight to storage, so big files don't go
+// through the server). Only owners and admins attach files.
+export async function fileUploadUrl(me: Profile, name: string, size: number) {
+  if (!isManager(me)) throw new Error("Only owners and admins can attach files.");
+  if (!(size > 0)) throw new Error("That file is empty.");
+  if (size > TASK_FILE_MAX) throw new Error(`"${name}" is bigger than 25 MB.`);
+  const safeName = name.normalize("NFKD").replace(/[^\w.\- ()]+/g, "_").replace(/\s+/g, " ").trim().slice(-120) || "file";
+  const path = `tasks/${crypto.randomUUID()}/${safeName}`;
+  const store = db().storage.from(BUCKET);
+  let r = await store.createSignedUploadUrl(path);
+  if (r.error && /not found|does not exist/i.test(r.error.message)) {
+    // Bucket missing (migration 0028 not run): make it.
+    const made = await db().storage.createBucket(BUCKET, { public: false, fileSizeLimit: TASK_FILE_MAX });
+    if (made.error && !/already exists/i.test(made.error.message)) throw new Error(FILES_SETUP);
+    r = await store.createSignedUploadUrl(path);
+  }
+  if (r.error || !r.data) throw new Error(r.error?.message ?? "Couldn't prepare the upload.");
+  return { url: r.data.signedUrl, path };
+}
+
+// A short-lived download link, for anyone who can see the task.
+export async function fileDownloadUrl(me: Profile, taskId: string, path: string) {
+  const t = await visibleTask(me, taskId);
+  const f = (t.attachments ?? []).find((x) => x.path === path);
+  if (!f) throw new Error("File not found.");
+  const { data, error } = await db().storage.from(BUCKET).createSignedUrl(path, 300, { download: f.name });
+  if (error || !data) throw new Error(error?.message ?? "Couldn't open the file.");
+  return data.signedUrl;
+}
+
+// Deletes files no task uses any more (a duplicated task shares files with the original).
+async function dropUnusedFiles(paths: string[]) {
+  const gone: string[] = [];
+  for (const p of paths) {
+    const { count } = await db().from("agency_tasks").select("id", { count: "exact", head: true }).contains("attachments", [{ path: p }]);
+    if (!count) gone.push(p);
+  }
+  if (gone.length) await db().storage.from(BUCKET).remove(gone);
+}
+
+// Saving with files before migration 0028 was run: say what to do; without files, save as before.
+async function writeTask<T>(input: TaskInput, run: (row: Partial<TaskInput>) => PromiseLike<{ data: T | null; error: { message: string } | null }>) {
+  let { data, error } = await run(input);
+  if (error && /attachments/.test(error.message)) {
+    if (input.attachments.length) throw new Error(FILES_SETUP);
+    const { attachments: _a, ...rest } = input;
+    ({ data, error } = await run(rest));
+  }
+  if (error) throw new Error(dbError(error.message));
+  return data as T;
 }
 
 async function getTask(id: string): Promise<AgencyTask> {
@@ -97,6 +162,7 @@ async function emailAssignee(me: Profile, task: AgencyTask): Promise<EmailOutcom
     ["Due date", due], ["Assigned by", by], ["Status", TASK_STATUS[task.status]],
   ];
   if (task.notes) rows.push(["Notes", task.notes]);
+  if (task.attachments?.length) rows.push(["Files", `${task.attachments.map((f) => f.name).join(", ")} (open the task in RyzeIQ to download)`]);
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#15171c;max-width:560px">
 <p style="font-size:15px">Hi ${escapeHtml(name)},</p>
 <p style="font-size:15px"><b>${escapeHtml(by)}</b> assigned you a task in RyzeIQ.</p>
@@ -113,11 +179,9 @@ export async function createTask(me: Profile, raw: TaskInput) {
   if (!isManager(me)) throw new Error("Only owners and admins can add tasks.");
   const input = await withDepartment(raw);
   const now = new Date().toISOString();
-  const { data, error } = await db().from("agency_tasks")
-    .insert({ ...input, status: "todo", status_at: now, status_by: me.id, created_by: me.id }).select("*").single();
-  if (error) throw new Error(dbError(error.message));
-  await addHistory(data.id, "todo", null, me.id);
-  const task = data as AgencyTask;
+  const task = await writeTask<AgencyTask>(input, (row) => db().from("agency_tasks")
+    .insert({ ...row, status: "todo", status_at: now, status_by: me.id, created_by: me.id }).select("*").single());
+  await addHistory(task.id, "todo", null, me.id);
   return { task, email: await emailAssignee(me, task) };
 }
 
@@ -125,9 +189,9 @@ export async function updateTask(me: Profile, id: string, raw: TaskInput) {
   const current = await visibleTask(me, id);
   const input = await withDepartment(raw);
   if (!canEditTask(me)) throw new Error("Only owners and admins can edit tasks.");
-  const { data, error } = await db().from("agency_tasks").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id).select("*").single();
-  if (error) throw new Error(dbError(error.message));
-  const task = data as AgencyTask;
+  const task = await writeTask<AgencyTask>(input, (row) => db().from("agency_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id).select("*").single());
+  const kept = new Set(input.attachments.map((f) => f.path));
+  await dropUnusedFiles((current.attachments ?? []).map((f) => f.path).filter((p) => !kept.has(p))).catch(() => null);
   // Given to someone new: email them.
   return { task, email: task.assignee !== current.assignee ? await emailAssignee(me, task) : null };
 }
@@ -149,6 +213,7 @@ export async function removeTask(me: Profile, id: string) {
   if (!canRemoveTask(me) || !current) throw new Error("Only owners and admins can remove tasks.");
   const { error } = await db().from("agency_tasks").delete().eq("id", id);
   if (error) throw new Error(dbError(error.message));
+  await dropUnusedFiles((current.attachments ?? []).map((f) => f.path)).catch(() => null);
 }
 
 export async function taskHistory(me: Profile, id: string): Promise<TaskHistory[]> {
