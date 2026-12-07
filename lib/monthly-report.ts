@@ -6,23 +6,25 @@ import { loadRankReport } from "./rank-report";
 import { db } from "./supabase";
 import { agencyGbpInfo, agencyGbpLocations, GBP_PREFIX, gbpDailyRows, gbpReviews } from "./gbp-agency";
 import { cleanEdits, type ReportEdits } from "./report-edits";
+import { buildLeadsReport, leadOptions } from "./lead-sources";
 import { hostOf, matchAccount, pickField, windsor, windsorAccounts, type WindsorAccount } from "./windsor";
 
 // Monthly client reports, built from Windsor.ai: Google Ads, website traffic (GA4) and Search
 // Console for one calendar month, compared with the month before. The data is saved in
 // monthly_reports (migration 0019); lib/pdf/monthly.tsx draws the PDF from it.
 
-export type ReportKind = "gmb" | "gsc" | "web" | "ads" | "meta" | "ranks" | "recs" | "ai";
-export const KINDS: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "recs", "ai"];
+export type ReportKind = "gmb" | "gsc" | "web" | "ads" | "meta" | "leads" | "ranks" | "recs" | "ai";
+export const KINDS: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "leads", "ranks", "recs", "ai"];
 export const KIND_LABEL: Record<ReportKind, string> = {
-  gmb: "Google Business Profile", gsc: "Search Console", web: "Website traffic", ads: "Google Ads", meta: "Meta Ads",
+  gmb: "Google Business Profile", gsc: "Search Console", web: "Website traffic", ads: "Google Ads", meta: "Meta Ads", leads: "Lead analysis",
   ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights",
 };
 export type ReportSettings = {
   client_id: string; auto: boolean;
   include_gmb: boolean; include_gsc: boolean; include_web: boolean; include_ads: boolean; include_meta: boolean;
-  include_ranks: boolean; include_recs: boolean; include_ai: boolean;
+  include_ranks: boolean; include_recs: boolean; include_ai: boolean; include_leads?: boolean;
   gmb_account: string | null; gsc_account: string | null; ga4_account: string | null; ads_account: string | null; meta_account: string | null;
+  leads_account?: string | null; // "ghl:<connection>" or "monday:<connection>:<board>" (migration 0027)
 };
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
@@ -281,7 +283,13 @@ export async function loadSettings(): Promise<{ settings: Map<string, ReportSett
 }
 
 export async function saveSettings(s: ReportSettings) {
-  const { error } = await db().from("report_settings").upsert({ ...s, updated_at: new Date().toISOString() }, { onConflict: "client_id" });
+  let { error } = await db().from("report_settings").upsert({ ...s, updated_at: new Date().toISOString() }, { onConflict: "client_id" });
+  // Migration 0027 not run yet: save the rest, and say what to do if Lead analysis was switched on.
+  if (error && /include_leads|leads_account/.test(error.message)) {
+    const { include_leads, leads_account, ...rest } = s;
+    ({ error } = await db().from("report_settings").upsert({ ...rest, updated_at: new Date().toISOString() }, { onConflict: "client_id" }));
+    if (!error && (include_leads || leads_account)) throw new Error("Run supabase/migrations/0027_lead_analysis.sql in the Supabase SQL editor to use Lead analysis. Your other settings were saved.");
+  }
   if (error) throw new Error(error.message);
 }
 
@@ -308,6 +316,8 @@ export type AccountLists = {
   ads: WindsorAccount[]; ga4: WindsorAccount[]; gsc: WindsorAccount[]; gmb: WindsorAccount[]; meta: WindsorAccount[]; error: string | null;
   // The agency's own Google Business Profile sign-in (GMB straight from Google).
   gbp: { logins: { id: string; email: string | null }[]; error: string | null };
+  // GoHighLevel sub-accounts and monday.com boards (Lead analysis).
+  leads: WindsorAccount[]; leadsError: string | null;
 };
 export async function accountLists(windsorOn = true): Promise<AccountLists> {
   const none = Promise.resolve([] as WindsorAccount[]);
@@ -316,6 +326,7 @@ export async function accountLists(windsorOn = true): Promise<AccountLists> {
     windsorOn ? simpleAccounts("google_my_business") : none, windsorOn ? simpleAccounts("facebook") : none,
     agencyGbpLocations(), agencyGbpInfo(),
   ]);
+  const leadRes = await leadOptions().catch((e) => ({ list: [], errors: [String((e as Error)?.message ?? e)] }));
   const err = [ads, ga4, gsc].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
   const v = <T,>(r: PromiseSettledResult<T[]>) => (r.status === "fulfilled" ? r.value : []);
   const info = gbpInfo.status === "fulfilled" ? gbpInfo.value : [];
@@ -326,6 +337,7 @@ export async function accountLists(windsorOn = true): Promise<AccountLists> {
     gmb: [...gbpRes.list, ...v(gmb)],
     error: !windsorOn ? "WINDSOR_API_KEY is not set." : err ? String((err.reason as Error)?.message ?? err.reason) : null,
     gbp: { logins: info, error: gbpRes.errors.length ? gbpRes.errors.join(" · ") : null },
+    leads: leadRes.list.map((x) => ({ ...x, volume: 0 })), leadsError: leadRes.errors.length ? leadRes.errors.join(" · ") : null,
   };
 }
 
@@ -337,6 +349,8 @@ export function guessAccounts(client: { name: string; website: string | null }, 
   const byName = (l: WindsorAccount[]) => l.find((a) => { const x = norm(a.name); return (key && (x.includes(key) || key.includes(x))) || (root && x.includes(root)); })?.id ?? null;
   return {
     ads: byName(lists.ads), gmb: byName(lists.gmb), meta: byName(lists.meta),
+    // GoHighLevel sub-accounts carry the client's name; monday boards often do too.
+    leads: byName(lists.leads.map((a) => ({ ...a, name: a.name.replace(/^(GoHighLevel|monday\.com) · /, "") }))),
     ga4: site ? matchAccount(lists.ga4, site)?.id ?? null : null,
     gsc: site ? matchAccount(lists.gsc, site)?.id ?? null : null,
   };
@@ -399,12 +413,12 @@ export async function generateReports(s: ReportSettings, month: string, only?: R
   const { data: client } = await db().from("agency_clients").select("name, website").eq("id", s.client_id).single();
   const site = client?.website ? hostOf(client.website) : null;
   const need: Record<ReportKind, string | null> = {
-    gmb: s.gmb_account, gsc: s.gsc_account, web: s.ga4_account, ads: s.ads_account, meta: s.meta_account,
+    gmb: s.gmb_account, gsc: s.gsc_account, web: s.ga4_account, ads: s.ads_account, meta: s.meta_account, leads: s.leads_account ?? null,
     ranks: site, ai: site, recs: "ok",
   };
   const builders: Record<Exclude<ReportKind, "recs">, (acc: string) => Promise<unknown>> = {
     gmb: (a) => buildGmbReport(a, month, site), gsc: (a) => buildGscReport(a, month), web: (a) => buildWebReport(a, month),
-    ads: (a) => buildAdsReport(a, month), meta: (a) => buildMetaReport(a, month), ranks: (d) => buildRanksReport(d, month), ai: (d) => buildAiReport(d, month),
+    ads: (a) => buildAdsReport(a, month), meta: (a) => buildMetaReport(a, month), leads: (a) => buildLeadsReport(a, month, prevMonth(month)), ranks: (d) => buildRanksReport(d, month), ai: (d) => buildAiReport(d, month),
   };
   const on = KINDS.filter((k) => s[`include_${k}`] && (!only || only.includes(k)));
   const missing = on.filter((k) => !need[k]).map((k) => (k === "ranks" || k === "ai" ? `${KIND_LABEL[k]} (add the client's website)` : KIND_LABEL[k]));
@@ -618,6 +632,7 @@ function digest(kind: string, d: any) {
     case "gsc": return { totals: d.totals, queries: d.queries?.slice(0, 15), pages: d.pages?.slice(0, 8) };
     case "gmb": return pick(d, ["totals", "reviews"]);
     case "meta": return { totals: d.totals, currency: d.currency, campaigns: d.campaigns?.slice(0, 8) };
+    case "leads": return { totals: d.totals, sources: d.sources?.slice(0, 10), stages: d.stages?.slice(0, 10) };
     case "ranks": return { summary: d.summary, keywords: d.rows?.slice(0, 30) };
     case "ai": return pick(d, ["score", "band", "metrics", "engines", "gaps", "strong"]);
     default: return d;

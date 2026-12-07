@@ -53,6 +53,31 @@ export async function disconnectGoogleBusinessAgency(id: string, email: string |
   }
 }
 
+// Lead analysis: connect a GoHighLevel sub-account or a monday.com account (the key is checked first).
+export async function connectLeadSourceAction(input: { provider: "ghl" | "monday"; token: string; locationId?: string; name?: string }): Promise<Result<{ name: string }>> {
+  try {
+    const me = await editor("connectLeadSource", { provider: input.provider, location: input.locationId ?? null });
+    const { connectLeadSource } = await import("@/lib/lead-sources");
+    const name = await connectLeadSource(me.id, input);
+    revalidatePath("/monthly-reports");
+    return { ok: true, name };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function disconnectLeadSourceAction(id: string, name: string): Promise<Result> {
+  try {
+    await editor("disconnectLeadSource", { name });
+    const { disconnectLeadSource } = await import("@/lib/lead-sources");
+    await disconnectLeadSource(id);
+    revalidatePath("/monthly-reports");
+    return { ok: true };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
 // What the report editor needs: the sections made for the month, the generated text and the edits.
 export type ReportForEdit = { kinds: ReportKind[]; recs: RecsReport | null; aiInsights: { title: string; body: string }[] | null; edits: ReportEdits | null };
 export async function loadReportForEdit(clientId: string, month: string): Promise<Result<{ report: ReportForEdit }>> {

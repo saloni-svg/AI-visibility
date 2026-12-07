@@ -90,3 +90,11 @@
 .re-saved { margin-right: auto; font-size: 13px; color: var(--good); font-weight: 600; }
 .ag-form-foot .ag-delete + .re-saved { margin-right: auto; margin-left: 0; }
 @media (max-width: 640px) { .re-rec-top, .re-item-row { flex-wrap: wrap; } .re-item-row > input, .re-rec-top select, .re-rec-top .re-area { flex: 1 1 100%; } }
+
+/* Lead analysis connections */
+.mr-lead-buttons { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.mr-lead-form { margin-top: 12px; padding: 14px; border: 1px solid var(--line, #e6e6ec); border-radius: 12px; background: var(--surface-2, #fafafa); display: grid; gap: 10px; max-width: 560px; }
+.mr-lead-form .note { margin: 0; }
+.mr-lead-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.mr-lead-form input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid var(--line, #d9d9e0); border-radius: 8px; background: #fff; }
+.mr-lead-form-actions { display: flex; gap: 8px; justify-content: flex-end; }

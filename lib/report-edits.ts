@@ -19,6 +19,7 @@ export const PAGES: Record<ReportKind, string[]> = {
   web: ["Performance Overview", "Visitor Sessions", "Page Views", "Traffic Sources", "Event Analysis", "Browser Performance", "Device Performance", "Top 10 Landing Pages"],
   ads: ["Account Performance Overview", "Network Performance", "Impression Share Performance", "Campaign Performance", "Ad Group Performance", "Ad Copy Performance", "Phone Calls", "Search Keywords", "Industry Averages"],
   meta: ["Account Performance Overview", "Campaign Performance"],
+  leads: ["Lead Overview", "Lead Sources & Stages"],
   ranks: ["Keyword Ranking Overview", "Keyword Rankings"],
   ai: ["AI Search Visibility", "Topics", "AI Visibility Recommendations"],
   recs: ["Observations & Recommendations"],

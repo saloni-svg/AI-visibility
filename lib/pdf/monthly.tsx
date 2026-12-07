@@ -1,6 +1,7 @@
 import { Document, G, Page, Path, Rect, Svg, Text, View } from "@react-pdf/renderer";
 import type { AdsReport, AiReport, GmbReport, GscReport, MetaReport, RanksReport, RecsReport, ReportKind, WebReport } from "../monthly-report";
 import { monthName } from "../monthly-report";
+import type { LeadsReport } from "../lead-sources";
 import { pageId, sectionHidden, type ReportEdits } from "../report-edits";
 import { clean, Donut, Legend, LineChart } from "./kit"; // kit also registers the Inter font
 
@@ -15,6 +16,7 @@ const THEME: Record<ReportKind, { accent: string; head: string; zebra: string; t
   gsc: { accent: "#22B07D", head: "#3D5AFE", zebra: "#E8ECFF", title: ["Search Console", "Report"], cover: "#22B07D" },
   gmb: { accent: "#4285F4", head: "#4285F4", zebra: "#E8F0FE", title: ["Google Business", "Profile Report"], cover: "#4285F4" },
   meta: { accent: "#0866FF", head: "#0866FF", zebra: "#E7F0FF", title: ["Meta Ads", "Report"], cover: "#0866FF" },
+  leads: { accent: "#E8590C", head: "#E8590C", zebra: "#FFF0E6", title: ["Lead Analysis", "Report"], cover: "#E8590C" },
   ranks: { accent: "#8E44AD", head: "#6C3FC4", zebra: "#F1EBFB", title: ["Keyword Rank", "Report"], cover: "#9B59FF" },
   recs: { accent: "#FF6B2C", head: "#15171C", zebra: "#F3F1EC", title: ["Observations &", "Recommendations"], cover: "#FF6B2C" },
   ai: { accent: "#FF6B2C", head: "#4C5BD4", zebra: "#ECEEFB", title: ["AI Insights", "Report"], cover: "#4C5BD4" },
@@ -476,6 +478,38 @@ function MetaDoc({ r, client, section, ed }: { r: MetaReport; client: string; se
   );
 }
 
+// ---------- Lead analysis (GoHighLevel / monday.com) ----------
+function LeadsDoc({ r, client, section, ed }: { r: LeadsReport; client: string; section?: string; ed?: Ed }) {
+  const c = r.totals.cur, p = r.totals.prev;
+  const conv = (t: typeof c) => ratio(t.won, t.leads) * 100;
+  const f = (label: string, a: number, b: number): Fig => ({ label, value: fmt(a), prev: fmt(b), change: change(a, b) });
+  const from = r.provider === "ghl" ? "GoHighLevel" : "monday.com";
+  return (
+    <>
+      <SectionPage ed={ed} client={client} section={section} title="Lead Overview" note={`Leads received this month from ${from} (${r.sourceName}), compared with ${monthName(r.prev)}. Won and lost count this month's leads that have reached that stage so far.`}>
+        <Figures items={[
+          f("Leads", c.leads, p.leads), f("Won", c.won, p.won),
+          { label: "Conversion rate", value: fmt(conv(c), 1), unit: "%", prev: `${fmt(conv(p), 1)}%`, change: change(conv(c), conv(p)) },
+          f("Still open", c.open, p.open), { ...f("Lost", c.lost, p.lost), lowerIsBetter: true },
+          ...(r.hasValue ? [
+            { label: "Open pipeline value", value: fmt(c.pipeline), prev: fmt(p.pipeline), change: change(c.pipeline, p.pipeline) },
+            { label: "Won value", value: fmt(c.wonValue), prev: fmt(p.wonValue), change: change(c.wonValue, p.wonValue) },
+          ] : []),
+        ]} />
+        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Leads per Day</Text>
+        <MonthLines label="Leads" color="#E8590C" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.leads }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.leads }))} />
+      </SectionPage>
+      <SectionPage ed={ed} client={client} section={section} title="Lead Sources & Stages">
+        <Grid kind="leads" cols={[{ label: "Source", w: 40 }, { label: monthName(r.month), w: 15 }, { label: monthName(r.prev), w: 15 }, { label: "% change", w: 15 }, { label: "Won", w: 15 }]}
+          rows={r.sources.map((x) => [x.name, fmt(x.leads), fmt(x.prev), <ChangeCell key="c" v={change(x.leads, x.prev)} />, fmt(x.won)])} empty="No leads this month." />
+        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>{"Where This Month's Leads Are Now"}</Text>
+        <Grid kind="leads" cols={[{ label: "Stage", w: 60 }, { label: "Leads", w: 20 }, { label: "Share", w: 20 }]}
+          rows={r.stages.map((x) => [x.name, fmt(x.count), share(x.count, r.stages.map((y) => y.count))])} empty="No leads this month." />
+      </SectionPage>
+    </>
+  );
+}
+
 // ---------- Keyword ranks ----------
 // "https://site.com/a/b/long-page-name/" -> "/…/long-page-name" (fits the column).
 const shortPath = (u: string | null) => {
@@ -569,10 +603,10 @@ function RecsDoc({ r, client, section, ed }: { r: RecsReport; client: string; se
 }
 
 const SECTION_TITLE: Record<ReportKind, string> = {
-  gmb: "Google Business Profile", gsc: "Google Search Console", web: "Website Traffic (GA4)", ads: "Google Ads", meta: "Meta Ads",
+  gmb: "Google Business Profile", gsc: "Google Search Console", web: "Website Traffic (GA4)", ads: "Google Ads", meta: "Meta Ads", leads: "Lead Analysis",
   ranks: "Keyword Rank Report", recs: "Observations & Recommendations", ai: "AI Insights",
 };
-const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "ai", "recs"];
+const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "leads", "ranks", "ai", "recs"];
 
 function Sections({ kind, data, client, edits }: { kind: ReportKind; data: any; client: string; edits: ReportEdits | null }) {
   const section = SECTION_TITLE[kind];
@@ -585,6 +619,7 @@ function Sections({ kind, data, client, edits }: { kind: ReportKind; data: any; 
     case "web": return <WebDoc r={data as WebReport} client={client} section={section} ed={ed} />;
     case "gmb": return <GmbDoc r={data as GmbReport} client={client} section={section} ed={ed} />;
     case "meta": return <MetaDoc r={data as MetaReport} client={client} section={section} ed={ed} />;
+    case "leads": return <LeadsDoc r={data as LeadsReport} client={client} section={section} ed={ed} />;
     case "ranks": return <RanksDoc r={data as RanksReport} client={client} section={section} ed={ed} />;
     case "ai": return <AiDoc r={data as AiReport} client={client} section={section} ed={ed} />;
     case "recs": return <RecsDoc r={data as RecsReport} client={client} section={section} ed={ed} />;

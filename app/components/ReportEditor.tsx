@@ -9,8 +9,8 @@ import Icon from "./Icon";
 // Edit a client's monthly report before sending it: hide pages or sections, add notes to pages,
 // rewrite the written parts and add extra pages. The generated data stays as it is.
 
-const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "ranks", "ai", "recs"];
-const NAME: Record<ReportKind, string> = { gmb: "Google Business Profile", gsc: "Google Search Console", web: "Website Traffic (GA4)", ads: "Google Ads", meta: "Meta Ads", ranks: "Keyword Rank Report", ai: "AI Insights", recs: "Observations & Recommendations" };
+const ORDER: ReportKind[] = ["gmb", "gsc", "web", "ads", "meta", "leads", "ranks", "ai", "recs"];
+const NAME: Record<ReportKind, string> = { gmb: "Google Business Profile", gsc: "Google Search Console", web: "Website Traffic (GA4)", ads: "Google Ads", meta: "Meta Ads", leads: "Lead Analysis", ranks: "Keyword Rank Report", ai: "AI Insights", recs: "Observations & Recommendations" };
 type Tab = "pages" | "text" | "extra";
 const STALE = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again.";
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {

@@ -5,6 +5,7 @@ import { canAddClients, listClients } from "@/lib/agency";
 import { accountLists, guessAccounts, lastFinishedMonth, listReports, loadSettings, type ReportSettings } from "@/lib/monthly-report";
 import { hasWindsor } from "@/lib/windsor";
 import { currentProfile } from "@/lib/users";
+import { leadConnections } from "@/lib/lead-sources";
 import MonthlyReports from "../../components/MonthlyReports";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
     listClients(), loadSettings(), listReports().catch(() => []),
     accountLists(hasWindsor()),
   ]);
+  const leadConns = await leadConnections().catch(() => []);
   const rows = clients.filter((c) => c.status !== "ended").map((c) => {
     const saved = settings.get(c.id);
     const guess = guessAccounts(c, lists);
@@ -27,8 +29,8 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
       settings: {
         client_id: c.id, auto: true,
         include_gmb: !!guess.gmb, include_gsc: !!guess.gsc, include_web: !!guess.ga4, include_ads: !!guess.ads, include_meta: !!guess.meta,
-        include_ranks: false, include_recs: false, include_ai: false,
-        gmb_account: guess.gmb, gsc_account: guess.gsc, ga4_account: guess.ga4, ads_account: guess.ads, meta_account: guess.meta,
+        include_ranks: false, include_recs: false, include_ai: false, include_leads: !!guess.leads,
+        gmb_account: guess.gmb, gsc_account: guess.gsc, ga4_account: guess.ga4, ads_account: guess.ads, meta_account: guess.meta, leads_account: guess.leads,
         ...(saved ? Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== undefined)) : {}),
       } as ReportSettings,
       saved: !!saved,
@@ -53,8 +55,9 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
         </section>
       ) : (
         <MonthlyReports rows={rows} canEdit={canAddClients(me)} defaultMonth={lastFinishedMonth()}
-          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta) }} accountsError={lists.error}
-          gbp={{ ...lists.gbp, just: sp.gbp === "connected", flash: sp.gbp_error ?? null }} />
+          accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta), leads: opt(lists.leads) }} accountsError={lists.error}
+          gbp={{ ...lists.gbp, just: sp.gbp === "connected", flash: sp.gbp_error ?? null }}
+          leads={{ connections: leadConns, error: lists.leadsError }} />
       )}
     </main>
   );

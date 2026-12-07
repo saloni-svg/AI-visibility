@@ -4,35 +4,36 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReportKind, ReportSettings, SavedReport } from "@/lib/monthly-report";
 import ReportEditor from "./ReportEditor";
-import { disconnectGoogleBusinessAgency, generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
+import { connectLeadSourceAction, disconnectGoogleBusinessAgency, disconnectLeadSourceAction, generateMonthlyReport, saveReportSettings } from "../(dashboard)/monthly-reports/actions";
 
 type Account = { id: string; name: string };
-type Lists = "ads" | "ga4" | "gsc" | "gmb" | "meta";
-type AccountKey = "gmb_account" | "gsc_account" | "ga4_account" | "ads_account" | "meta_account";
+type Lists = "ads" | "ga4" | "gsc" | "gmb" | "meta" | "leads";
+type AccountKey = "gmb_account" | "gsc_account" | "ga4_account" | "ads_account" | "meta_account" | "leads_account";
 type RowData = { client: { id: string; name: string; website: string | null }; settings: ReportSettings; saved: boolean; reports: SavedReport[] };
 // The report sections, in report order. Data sources need a Windsor.ai account; the others work
 // from the client's website (Keyword.com ranks, RyzeIQ AI visibility) or from the other sections.
 // Windsor.ai's name for each data source (its connect page: onboard.windsor.ai?datasource=…).
-const WINDSOR_SOURCE: Record<Lists, string> = { gmb: "google_my_business", gsc: "searchconsole", ga4: "googleanalytics4", ads: "google_ads", meta: "facebook" };
+const WINDSOR_SOURCE: Record<Exclude<Lists, "leads">, string> = { gmb: "google_my_business", gsc: "searchconsole", ga4: "googleanalytics4", ads: "google_ads", meta: "facebook" };
 const SOURCES: { kind: ReportKind; label: string; key?: AccountKey; list?: Lists; hint?: string }[] = [
   { kind: "gmb", label: "GMB (Google Business Profile)", key: "gmb_account", list: "gmb" },
   { kind: "gsc", label: "Google Search Console", key: "gsc_account", list: "gsc" },
   { kind: "web", label: "GA4", key: "ga4_account", list: "ga4" },
   { kind: "ads", label: "Google Ads", key: "ads_account", list: "ads" },
   { kind: "meta", label: "Meta Ads", key: "meta_account", list: "meta" },
+  { kind: "leads", label: "Lead analysis", key: "leads_account", list: "leads" },
   { kind: "ranks", label: "Keyword Rank Report", hint: "From Keyword.com tracking for the client's website." },
   { kind: "ai", label: "AI Insights", hint: "AI search visibility (ChatGPT, Gemini, Perplexity, AI Overview) from RyzeIQ checks." },
   { kind: "recs", label: "Observations & Recommendations", hint: "Written from the sections above for the same month." },
 ];
-const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", web: "GA4", ads: "Google Ads", meta: "Meta Ads", ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights" };
+const LABEL: Record<ReportKind, string> = { gmb: "GMB", gsc: "Search Console", web: "GA4", ads: "Google Ads", meta: "Meta Ads", leads: "Lead analysis", ranks: "Keyword Rank", recs: "Observations & Recommendations", ai: "AI Insights" };
 const ORDER: ReportKind[] = SOURCES.map((x) => x.kind);
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 type Gbp = { logins: { id: string; email: string | null }[]; error: string | null; just: boolean; flash: string | null };
 const GBP_CONNECT = "/google/connect?kind=gbp_agency";
 
-export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth, gbp }: {
-  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string; gbp: Gbp;
+export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth, gbp, leads }: {
+  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string; gbp: Gbp; leads: LeadsInfo;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
@@ -76,6 +77,7 @@ export default function MonthlyReports({ rows, accounts, accountsError, canEdit,
   return (
     <>
       {gbpBar}
+      {canEdit && <LeadSourcesBar info={leads} />}
       {accountsError && <p className="field-error">Couldn&apos;t load all Windsor.ai accounts: {accountsError}</p>}
       <div className="mr-list">
         {rows.map((r) => <ClientReport key={r.client.id} row={r} accounts={accounts} canEdit={canEdit} defaultMonth={defaultMonth} />)}
@@ -144,10 +146,14 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
               accounts[src.list].length ? (
                 <select value={s[src.key] ?? ""} disabled={!canEdit || !on(src.kind)} onChange={(e) => setS({ ...s, [src.key!]: e.target.value || null })} aria-label={`${src.label} account`}>
                   <option value="">Choose account…</option>
-                  {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" || a.id.startsWith("gbp:") ? "" : ` (${a.id})`}</option>)}
+                  {accounts[src.list].map((a) => <option key={a.id} value={a.id}>{a.name}{src.list === "gsc" || src.list === "leads" || a.id.startsWith("gbp:") ? "" : ` (${a.id})`}</option>)}
                 </select>
               ) : (
-                src.list === "gmb" ? (
+                src.list === "leads" ? (
+                  <span className="note mr-hint">
+                    {canEdit ? <>Connect GoHighLevel or monday.com under <a href="#lead-sources">Lead analysis</a> at the top of this page.</> : "Ask an owner or admin to connect GoHighLevel or monday.com."}
+                  </span>
+                ) : src.list === "gmb" ? (
                   <span className="note mr-hint">
                     No locations yet.{" "}
                     {canEdit ? <a href={GBP_CONNECT}>Connect Google Business Profile</a> : "Ask an owner or admin to connect Google Business Profile"}
@@ -155,7 +161,7 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
                   </span>
                 ) : <span className="note mr-hint">
                   No {src.label} accounts connected in Windsor.ai yet.{" "}
-                  <a href={`https://onboard.windsor.ai?datasource=${WINDSOR_SOURCE[src.list]}`} target="_blank" rel="noopener noreferrer">Connect in Windsor.ai ↗</a>
+                  <a href={`https://onboard.windsor.ai?datasource=${WINDSOR_SOURCE[src.list as Exclude<Lists, "leads">]}`} target="_blank" rel="noopener noreferrer">Connect in Windsor.ai ↗</a>
                   {" "}then reload this page.
                 </span>
               )
@@ -190,6 +196,87 @@ function ClientReport({ row, accounts, canEdit, defaultMonth }: { row: RowData; 
         </div>
       )}
       {editing && <ReportEditor clientId={row.client.id} clientName={row.client.name} month={editing} monthLabel={monthName(editing)} onClose={() => setEditing(null)} />}
+    </section>
+  );
+}
+
+// ---- Lead analysis: GoHighLevel sub-accounts and monday.com accounts, connected once for all clients ----
+type LeadsInfo = { connections: { id: string; provider: "ghl" | "monday"; name: string }[]; error: string | null };
+const PROVIDER = { ghl: "GoHighLevel", monday: "monday.com" } as const;
+
+function LeadSourcesBar({ info }: { info: LeadsInfo }) {
+  const router = useRouter();
+  const [form, setForm] = useState<"" | "ghl" | "monday">("");
+  const [f, setF] = useState({ token: "", locationId: "", name: "" });
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const on = info.connections.length > 0;
+
+  function open(p: "ghl" | "monday") { setForm(form === p ? "" : p); setF({ token: "", locationId: "", name: "" }); setMsg(null); }
+  async function connect() {
+    if (!form) return;
+    setBusy("connect"); setMsg(null);
+    const r = await connectLeadSourceAction({ provider: form, token: f.token, locationId: f.locationId, name: f.name })
+      .catch(() => ({ error: "This page is out of date. Reload it and try again." }));
+    setBusy("");
+    if ("error" in r) return setMsg({ ok: false, text: r.error });
+    setMsg({ ok: true, text: `Connected ${r.name}. Choose it in the client's Lead analysis section and click Save settings.` });
+    setForm(""); router.refresh();
+  }
+  async function remove(c: LeadsInfo["connections"][number]) {
+    if (!confirm(`Disconnect ${PROVIDER[c.provider]} · ${c.name}? Clients using it will need another lead source.`)) return;
+    setBusy(c.id);
+    await disconnectLeadSourceAction(c.id, c.name).catch(() => null);
+    setBusy(""); router.refresh();
+  }
+
+  return (
+    <section id="lead-sources" className={`card mr-gbp${on ? " is-on" : ""}`}>
+      <div className="mr-gbp-text">
+        <b>Lead analysis (GoHighLevel / monday.com)</b>
+        <p className="note">
+          {on ? "Choose each client's sub-account or board in their Lead analysis section. Add as many as you need."
+            : "Connect each client's GoHighLevel sub-account, or your monday.com account, to add a Lead analysis section to their reports."}
+        </p>
+        {on && (
+          <ul className="mr-gbp-logins">
+            {info.connections.map((c) => (
+              <li key={c.id}>
+                <span className="mr-gbp-dot" aria-hidden="true" />
+                <b>{PROVIDER[c.provider]} · {c.name}</b>
+                <button type="button" className="mr-gbp-remove" onClick={() => remove(c)} disabled={busy === c.id}>{busy === c.id ? "Disconnecting…" : "Disconnect"}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {form && (
+          <div className="mr-lead-form">
+            {form === "ghl" ? (
+              <>
+                <p className="note">In the client&apos;s GoHighLevel sub-account: <b>Settings → Private Integrations → Create new integration</b>. Tick the scopes <b>View Contacts</b>, <b>View Opportunities</b> and <b>View Locations</b>, then copy the key. The Location ID is in <b>Settings → Business Profile</b>.</p>
+                <label>Private Integration key<input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} placeholder="pit-…" /></label>
+                <label>Location ID<input value={f.locationId} onChange={(e) => setF({ ...f, locationId: e.target.value })} placeholder="e.g. ve9EPM428h8vShlRW1KT" /></label>
+                <label>Client name <span className="note">(optional, read from GoHighLevel)</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+              </>
+            ) : (
+              <>
+                <p className="note">In monday.com: click your profile picture → <b>Developers → My access tokens</b>, then copy the token. One connection covers every board you can see; each client then picks their leads board.</p>
+                <label>monday.com API token<input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></label>
+              </>
+            )}
+            <div className="mr-lead-form-actions">
+              <button type="button" className="btn-secondary btn-small" onClick={() => setForm("")} disabled={busy === "connect"}>Cancel</button>
+              <button type="button" className="btn-primary btn-small" onClick={connect} disabled={busy === "connect" || !f.token.trim()}>{busy === "connect" ? "Checking…" : "Connect"}</button>
+            </div>
+          </div>
+        )}
+        {msg && <p className={msg.ok ? "note mr-gbp-ok" : "field-error"}>{msg.text}</p>}
+        {info.error && <p className="field-error">{info.error}</p>}
+      </div>
+      <div className="mr-gbp-actions mr-lead-buttons">
+        <button type="button" className="btn-primary btn-small" onClick={() => open("ghl")}>+ Connect GoHighLevel</button>
+        <button type="button" className="btn-secondary btn-small" onClick={() => open("monday")}>+ Connect monday.com</button>
+      </div>
     </section>
   );
 }
