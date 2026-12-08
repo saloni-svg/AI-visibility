@@ -42,10 +42,10 @@ export type AgencyTask = {
   attachments?: TaskFile[]; // migration 0028
 };
 // A file attached to a task (kept in the private "task-files" storage bucket).
-export type TaskFile = { path: string; name: string; size: number; type: string };
+export type TaskFile = { path: string; name: string; size: number; type: string; by?: string; at?: string }; // by: who attached it
 export const TASK_FILE_MAX = 25 * 1024 * 1024; // 25 MB a file
-export const TASK_FILES_MAX = 10;
-export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes"> & { attachments: TaskFile[] };
+export const TASK_FILES_MAX = 20;
+export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes"> & { attachments: TaskFile[]; known?: string[] }; // known: the files the form started with
 export type TaskHistory = { id: string; status: TaskStatus; note: string | null; changed_by: string | null; created_at: string };
 
 // ---- Sales overview ----

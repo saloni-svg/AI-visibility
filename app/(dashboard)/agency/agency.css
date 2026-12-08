@@ -313,3 +313,4 @@ select.sl-stage { cursor: pointer; padding-right: 26px; height: 32px; }
 .tt-attach input { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
 .tt-view-task .ag-form-foot { flex-wrap: wrap; }
 @media (max-width: 560px) { .tt-facts { grid-template-columns: 1fr; } }
+.tt-file-meta { white-space: nowrap; font-size: 12px; }

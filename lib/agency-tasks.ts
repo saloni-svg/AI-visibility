@@ -55,6 +55,7 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
     due_date: typeof raw.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.due_date) ? raw.due_date : null,
     notes: text(raw.notes, 2000),
     attachments: cleanFiles(raw.attachments),
+    known: Array.isArray(raw.known) ? raw.known.filter((x): x is string => typeof x === "string").slice(0, 50) : undefined,
   };
 }
 
@@ -67,13 +68,21 @@ function cleanFiles(raw: unknown): TaskFile[] {
   const seen = new Set<string>();
   return raw.filter((f) => f && typeof f.path === "string" && /^tasks\/[0-9a-f-]{36}\/[^/]{1,200}$/i.test(f.path) && !seen.has(f.path) && seen.add(f.path))
     .slice(0, TASK_FILES_MAX)
-    .map((f) => ({ path: f.path, name: String(f.name ?? "file").slice(0, 200), size: Math.max(0, Number(f.size) || 0), type: String(f.type ?? "").slice(0, 120) }));
+    .map((f) => ({
+      path: f.path, name: String(f.name ?? "file").slice(0, 200), size: Math.max(0, Number(f.size) || 0), type: String(f.type ?? "").slice(0, 120),
+      ...(typeof f.by === "string" && /^[0-9a-f-]{36}$/i.test(f.by) ? { by: f.by } : {}), ...(typeof f.at === "string" ? { at: f.at.slice(0, 30) } : {}),
+    }));
 }
 
 // Where the browser uploads a file to (a one-time link straight to storage, so big files don't go
 // through the server). Only owners and admins attach files.
-export async function fileUploadUrl(me: Profile, name: string, size: number) {
-  if (!isManager(me)) throw new Error("Only owners and admins can attach files.");
+// Owners and admins attach files while adding or editing a task; everyone else attaches files to a
+// task they can see (taskId).
+export async function fileUploadUrl(me: Profile, name: string, size: number, taskId?: string | null) {
+  if (!isManager(me)) {
+    if (!taskId) throw new Error("Open the task to attach a file to it.");
+    await visibleTask(me, taskId);
+  }
   if (!(size > 0)) throw new Error("That file is empty.");
   if (size > TASK_FILE_MAX) throw new Error(`"${name}" is bigger than 25 MB.`);
   const safeName = name.normalize("NFKD").replace(/[^\w.\- ()]+/g, "_").replace(/\s+/g, " ").trim().slice(-120) || "file";
@@ -88,6 +97,33 @@ export async function fileUploadUrl(me: Profile, name: string, size: number) {
   }
   if (r.error || !r.data) throw new Error(r.error?.message ?? "Couldn't prepare the upload.");
   return { url: r.data.signedUrl, path };
+}
+
+// Anyone who can see a task adds files to it (after uploading them); everyone who can see the task
+// sees them. A file can be removed by the person who added it, or by an owner or admin.
+export async function addTaskFiles(me: Profile, taskId: string, files: TaskFile[]) {
+  const t = await visibleTask(me, taskId);
+  const now = new Date().toISOString();
+  const have = t.attachments ?? [];
+  const added = cleanFiles(files).filter((f) => !have.some((h) => h.path === f.path)).map((f) => ({ ...f, by: me.id, at: now }));
+  if (!added.length) return have;
+  if (have.length + added.length > TASK_FILES_MAX) throw new Error(`A task can have up to ${TASK_FILES_MAX} files.`);
+  const next = [...have, ...added];
+  const { error } = await db().from("agency_tasks").update({ attachments: next, updated_at: now }).eq("id", taskId);
+  if (error) throw new Error(/attachments/.test(error.message) ? FILES_SETUP : dbError(error.message));
+  return next;
+}
+
+export async function removeTaskFile(me: Profile, taskId: string, path: string) {
+  const t = await visibleTask(me, taskId);
+  const f = (t.attachments ?? []).find((x) => x.path === path);
+  if (!f) return t.attachments ?? [];
+  if (!isManager(me) && f.by !== me.id) throw new Error("Only the person who attached this file, or an owner or admin, can remove it.");
+  const next = (t.attachments ?? []).filter((x) => x.path !== path);
+  const { error } = await db().from("agency_tasks").update({ attachments: next, updated_at: new Date().toISOString() }).eq("id", taskId);
+  if (error) throw new Error(dbError(error.message));
+  await dropUnusedFiles([path]).catch(() => null);
+  return next;
 }
 
 // A short-lived download link, for anyone who can see the task.
@@ -179,6 +215,8 @@ export async function createTask(me: Profile, raw: TaskInput) {
   if (!isManager(me)) throw new Error("Only owners and admins can add tasks.");
   const input = await withDepartment(raw);
   const now = new Date().toISOString();
+  input.attachments = input.attachments.map((f) => ({ ...f, by: f.by ?? me.id, at: f.at ?? now }));
+  delete input.known;
   const task = await writeTask<AgencyTask>(input, (row) => db().from("agency_tasks")
     .insert({ ...row, status: "todo", status_at: now, status_by: me.id, created_by: me.id }).select("*").single());
   await addHistory(task.id, "todo", null, me.id);
@@ -189,6 +227,14 @@ export async function updateTask(me: Profile, id: string, raw: TaskInput) {
   const current = await visibleTask(me, id);
   const input = await withDepartment(raw);
   if (!canEditTask(me)) throw new Error("Only owners and admins can edit tasks.");
+  // Files: keep any added by someone else while the form was open; drop only the ones removed in it.
+  const known = new Set(input.known ?? (current.attachments ?? []).map((f) => f.path));
+  const formPaths = new Set(input.attachments.map((f) => f.path));
+  input.attachments = [
+    ...(current.attachments ?? []).filter((f) => !known.has(f.path) || formPaths.has(f.path)),
+    ...input.attachments.filter((f) => !(current.attachments ?? []).some((c) => c.path === f.path)).map((f) => ({ ...f, by: f.by ?? me.id, at: f.at ?? new Date().toISOString() })),
+  ].slice(0, TASK_FILES_MAX);
+  delete input.known;
   const task = await writeTask<AgencyTask>(input, (row) => db().from("agency_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id).select("*").single());
   const kept = new Set(input.attachments.map((f) => f.path));
   await dropUnusedFiles((current.attachments ?? []).map((f) => f.path).filter((p) => !kept.has(p))).catch(() => null);

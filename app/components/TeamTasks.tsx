@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { DEPARTMENTS, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
-import { changeTaskStatus, deleteTask, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
+import { attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
 type ClientLite = { id: string; name: string; team: string[] };
 
@@ -24,6 +24,17 @@ const fmtWhen = (iso: string) => {
 const STALE = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again.";
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: STALE }; }
+}
+// Uploads one file straight to storage (through a one-time link from the server).
+async function uploadFile(file: File, taskId: string | null): Promise<TaskFile> {
+  const r = await safe(() => taskFileUploadUrl(file.name, file.size, taskId));
+  if ("error" in r) throw new Error(r.error);
+  const body = new FormData();
+  body.append("cacheControl", "3600");
+  body.append("", file);
+  const res = await fetch(r.url, { method: "PUT", body, headers: { "x-upsert": "false" } });
+  if (!res.ok) throw new Error(`"${file.name}" didn't upload (${res.status}). Try again.`);
+  return { path: r.path, name: file.name, size: file.size, type: file.type };
 }
 const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 // Notes with web addresses made clickable.
@@ -202,7 +213,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       </section>
 
       {viewing && (
-        <TaskView task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} mounted={mounted}
+        <TaskView task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} meId={meId} mounted={mounted}
+          onFilesChanged={() => router.refresh()}
           onClose={() => setViewing(null)}
           onEdit={() => { setViewing(null); setNotice(null); setEditing({ task: viewing }); }}
           onDuplicate={() => { setViewing(null); setNotice(null); setEditing({ task: viewing, copy: true }); }}
@@ -241,6 +253,7 @@ function TaskForm({ task, from, clients, team, canRemove, onClose, onSaved }: { 
     title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null,
     department: from?.department ?? null, due_date: from?.due_date ?? null, notes: from?.notes ?? null,
     attachments: from?.attachments ?? [],
+    known: task ? (task.attachments ?? []).map((x) => x.path) : [],
   });
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
@@ -269,14 +282,7 @@ function TaskForm({ task, from, clients, team, canRemove, onClose, onSaved }: { 
     for (const file of files) {
       setUploading(file.name);
       try {
-        const r = await safe(() => taskFileUploadUrl(file.name, file.size));
-        if ("error" in r) throw new Error(r.error);
-        const body = new FormData();
-        body.append("cacheControl", "3600");
-        body.append("", file);
-        const res = await fetch(r.url, { method: "PUT", body, headers: { "x-upsert": "false" } });
-        if (!res.ok) throw new Error(`"${file.name}" didn't upload (${res.status}). Try again.`);
-        const added: TaskFile = { path: r.path, name: file.name, size: file.size, type: file.type };
+        const added = await uploadFile(file, task?.id ?? null);
         setF((x) => ({ ...x, attachments: [...x.attachments, added] }));
       } catch (e) {
         setError((e as Error).message);
@@ -442,10 +448,37 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
 
 // The whole task, for everyone who can see it. Only owners and admins get Edit and Duplicate;
 // everyone can download its files and change its status.
-function TaskView({ task, clientName, byId, isManager, mounted, onClose, onEdit, onDuplicate, onStatus }: {
-  task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; isManager: boolean; mounted: boolean;
-  onClose: () => void; onEdit: () => void; onDuplicate: () => void; onStatus: () => void;
+function TaskView({ task, clientName, byId, isManager, meId, mounted, onFilesChanged, onClose, onEdit, onDuplicate, onStatus }: {
+  task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; isManager: boolean; meId: string; mounted: boolean;
+  onFilesChanged: () => void; onClose: () => void; onEdit: () => void; onDuplicate: () => void; onStatus: () => void;
 }) {
+  const [files, setFiles] = useState<TaskFile[]>(task.attachments ?? []);
+  const [uploading, setUploading] = useState("");
+  async function attach(list: FileList | null) {
+    const picked = [...(list ?? [])];
+    if (!picked.length) return;
+    setError("");
+    if (files.length + picked.length > TASK_FILES_MAX) return setError(`A task can have up to ${TASK_FILES_MAX} files.`);
+    const big = picked.find((x) => x.size > TASK_FILE_MAX);
+    if (big) return setError(`"${big.name}" is bigger than 25 MB.`);
+    const done: TaskFile[] = [];
+    for (const file of picked) {
+      setUploading(file.name);
+      try { done.push(await uploadFile(file, task.id)); } catch (e) { setError((e as Error).message); break; }
+    }
+    if (done.length) {
+      const r = await safe(() => attachTaskFiles(task.id, done));
+      if ("error" in r) setError(r.error); else { setFiles(r.files); onFilesChanged(); }
+    }
+    setUploading("");
+  }
+  async function detach(f: TaskFile) {
+    if (!confirm(`Remove the file "${f.name}" from this task?`)) return;
+    setError(""); setOpening(f.path);
+    const r = await safe(() => detachTaskFile(task.id, f.path, f.name));
+    setOpening("");
+    if ("error" in r) setError(r.error); else { setFiles(r.files); onFilesChanged(); }
+  }
   const [history, setHistory] = useState<TaskHistory[] | null>(null);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState("");
@@ -492,16 +525,21 @@ function TaskView({ task, clientName, byId, isManager, mounted, onClose, onEdit,
           </div>
           <div className="tt-view-block">
             <b>Files</b>
-            {task.attachments?.length ? (
+            {files.length ? (
               <ul className="tt-files">
-                {task.attachments.map((f) => (
+                {files.map((f) => (
                   <li key={f.path}>
                     <button type="button" className="tt-file-open" onClick={() => open(f)} disabled={opening === f.path}>📎 {f.name}</button>
-                    <span className="muted">{opening === f.path ? "Opening…" : fileSize(f.size)}</span>
+                    <span className="muted tt-file-meta">{opening === f.path ? "One moment…" : `${fileSize(f.size)}${f.by ? ` · ${f.by === meId ? "you" : byId.get(f.by)?.name ?? "someone"}` : ""}${f.at && mounted ? ` · ${fmtWhen(f.at)}` : ""}`}</span>
+                    {(isManager || f.by === meId) && <button type="button" className="tt-file-x" onClick={() => detach(f)} disabled={opening === f.path} aria-label={`Remove ${f.name}`} title="Remove file">✕</button>}
                   </li>
                 ))}
               </ul>
-            ) : <p className="note">No files.</p>}
+            ) : <p className="note">No files yet.</p>}
+            <label className={`tt-attach${uploading ? " is-busy" : ""}`}>
+              <input type="file" multiple disabled={!!uploading} onChange={(e) => { attach(e.target.files); e.target.value = ""; }} />
+              {uploading ? `Uploading ${uploading}…` : "+ Attach files"}
+            </label>
             {error && <p className="field-error" role="alert">{error}</p>}
           </div>
           <div className="tt-history">
