@@ -68,10 +68,10 @@ export async function taskFileUploadUrl(name: string, size: number, taskId?: str
   }
 }
 
-export async function taskFileLink(taskId: string, path: string): Promise<Result<{ url: string }>> {
+export async function taskFileLink(taskId: string, path: string, download = true): Promise<Result<{ url: string }>> {
   try {
     const profile = await me(null);
-    return { ok: true, url: await fileDownloadUrl(profile, taskId, path) };
+    return { ok: true, url: await fileDownloadUrl(profile, taskId, path, download) };
   } catch (e) {
     return fail(e);
   }

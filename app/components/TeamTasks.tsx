@@ -36,6 +36,8 @@ async function uploadFile(file: File, taskId: string | null): Promise<TaskFile> 
   if (!res.ok) throw new Error(`"${file.name}" didn't upload (${res.status}). Try again.`);
   return { path: r.path, name: file.name, size: file.size, type: file.type };
 }
+// Files a browser can show by itself; the rest (zip, Word, Excel…) download.
+const canPreview = (f: TaskFile) => /^(image\/|video\/|audio\/|text\/plain|text\/csv|application\/pdf)/i.test(f.type) || /\.(pdf|png|jpe?g|gif|webp|svg|mp4|webm|mov|mp3|wav|txt|csv)$/i.test(f.name);
 const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 // Notes with web addresses made clickable.
 function Linked({ text }: { text: string }) {
@@ -488,11 +490,16 @@ function TaskView({ task, clientName, byId, isManager, meId, mounted, onFilesCha
   useEffect(() => {
     safe(() => loadTaskHistory(task.id)).then((r) => setHistory("error" in r ? [] : r.history));
   }, [task.id]);
-  async function open(f: TaskFile) {
+  // Open: in a new tab (the tab is opened straight away so the browser doesn't block it, then
+  // pointed at the file). Download: saves it.
+  async function open(f: TaskFile, download = false) {
     setError(""); setOpening(f.path);
-    const r = await safe(() => taskFileLink(task.id, f.path));
+    const tab = download ? null : window.open("", "_blank");
+    const r = await safe(() => taskFileLink(task.id, f.path, download || !canPreview(f)));
     setOpening("");
-    if ("error" in r) setError(r.error); else window.location.href = r.url;
+    if ("error" in r) { tab?.close(); setError(r.error); return; }
+    if (tab && canPreview(f)) tab.location.href = r.url;
+    else { tab?.close(); window.location.href = r.url; }
   }
   const rows: [string, React.ReactNode][] = [
     ["Client", clientName ?? <span className="muted">No client (internal)</span>],
@@ -529,8 +536,9 @@ function TaskView({ task, clientName, byId, isManager, meId, mounted, onFilesCha
               <ul className="tt-files">
                 {files.map((f) => (
                   <li key={f.path}>
-                    <button type="button" className="tt-file-open" onClick={() => open(f)} disabled={opening === f.path}>📎 {f.name}</button>
+                    <button type="button" className="tt-file-open" onClick={() => open(f)} disabled={opening === f.path} title={canPreview(f) ? "Open in a new tab" : "Download"}>📎 {f.name}</button>
                     <span className="muted tt-file-meta">{opening === f.path ? "One moment…" : `${fileSize(f.size)}${f.by ? ` · ${f.by === meId ? "you" : byId.get(f.by)?.name ?? "someone"}` : ""}${f.at && mounted ? ` · ${fmtWhen(f.at)}` : ""}`}</span>
+                    {canPreview(f) && <button type="button" className="tt-file-dl" onClick={() => open(f, true)} disabled={opening === f.path}>Download</button>}
                     {(isManager || f.by === meId) && <button type="button" className="tt-file-x" onClick={() => detach(f)} disabled={opening === f.path} aria-label={`Remove ${f.name}`} title="Remove file">✕</button>}
                   </li>
                 ))}

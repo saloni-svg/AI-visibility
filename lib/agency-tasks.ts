@@ -127,11 +127,12 @@ export async function removeTaskFile(me: Profile, taskId: string, path: string) 
 }
 
 // A short-lived download link, for anyone who can see the task.
-export async function fileDownloadUrl(me: Profile, taskId: string, path: string) {
+// download: true saves the file; false opens it in the browser (PDFs, images, videos, text…).
+export async function fileDownloadUrl(me: Profile, taskId: string, path: string, download = true) {
   const t = await visibleTask(me, taskId);
   const f = (t.attachments ?? []).find((x) => x.path === path);
   if (!f) throw new Error("File not found.");
-  const { data, error } = await db().storage.from(BUCKET).createSignedUrl(path, 300, { download: f.name });
+  const { data, error } = await db().storage.from(BUCKET).createSignedUrl(path, 600, download ? { download: f.name } : undefined);
   if (error || !data) throw new Error(error?.message ?? "Couldn't open the file.");
   return data.signedUrl;
 }
