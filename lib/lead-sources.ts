@@ -184,6 +184,9 @@ async function ghlLeads(c: Conn, from: string, to: string, problems: string[]): 
 // status column (stage), a source column, a numbers column for the value and a date column.
 const WON = /\b(won|closed won|close|converted|sold|sale|signed|booked|client|customer|deal|paid|success|hired)/i;
 const LOST = /\b(lost|closed lost|dead|junk|spam|not interested|disqualified|unqualified|cancel|rejected|no show|invalid|hire other|hired other|hired someone|went with|other vendor|competitor)/i;
+// Not decided yet ("Pending Close", "Awaiting signature", "Follow up"): still open, whatever else it says.
+const NOT_YET = /\b(pending|awaiting|waiting|likely|potential|to close|about to|follow|negotiat|proposal|quote sent|in progress|scheduled)/i;
+const classify = (t: string): "open" | "won" | "lost" => (!t || NOT_YET.test(t) ? "open" : LOST.test(t) ? "lost" : WON.test(t) ? "won" : "open");
 // boardIsStage: when several boards are counted together (a workspace or folder), each board is a
 // stage of the funnel ("1- New Leads", "2026- Closes", "3-Unqualified"…) and its name says won or lost.
 async function mondayLeads(c: Conn, board: string, from: string, to: string, boardIsStage = false): Promise<{ leads: Lead[]; name: string }> {
@@ -208,7 +211,7 @@ async function mondayLeads(c: Conn, board: string, from: string, to: string, boa
   }
   const text = (it: any, col?: { id: string } | null) => (col ? String(it.column_values?.find((v: any) => v.id === col.id)?.text ?? "").trim() : "");
   const boardName = String(b.name ?? "");
-  const boardSays = LOST.test(boardName) ? "lost" : WON.test(boardName) ? "won" : null;
+  const boardSays = classify(boardName) === "open" ? null : classify(boardName);
   const leads: Lead[] = items.map((it) => {
     const status = text(it, statusCol) || String(it.group?.title ?? "") || "No status";
     const stage = boardIsStage ? boardName : status;
@@ -217,7 +220,7 @@ async function mondayLeads(c: Conn, board: string, from: string, to: string, boa
       date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : String(it.created_at ?? "").slice(0, 10),
       source: text(it, sourceCol) || "Not set",
       stage,
-      status: boardIsStage && boardSays ? boardSays : LOST.test(status) ? "lost" : WON.test(status) ? "won" : "open",
+      status: boardIsStage && boardSays ? boardSays : classify(status),
       value: num(text(it, valueCol)),
     } as Lead;
   }).filter((l) => l.date >= from && l.date <= to);
