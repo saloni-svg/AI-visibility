@@ -9,7 +9,7 @@ export default function LeadIntelHeader({ client, tab, connected }: { client: Li
     <>
       <header className="page-header li-head">
         <div>
-          <p className="crumbs"><Link href="/agency/leads">← Lead intelligence</Link> <span aria-hidden="true">·</span> Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Lead intelligence <span aria-hidden="true">›</span> {client.name}</p>
+          <p className="crumbs"><Link href="/agency/leads">← All clients</Link></p>
           <div className="li-title">
             <span className="li-avatar" aria-hidden="true">{initials(client.name)}</span>
             <div>
