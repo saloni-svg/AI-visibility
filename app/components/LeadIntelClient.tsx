@@ -334,7 +334,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         {kind === "calls" ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Call type</th><th>Campaign</th><th>Handled by</th></tr></thead>
+              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Call type</th><th>Campaign</th></tr></thead>
               <tbody>
                 {table.slice(0, show).map((l) => {
                   const c = callInfo(l);
@@ -347,16 +347,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                       <td>{c.source || "–"}</td>
                       <td>{c.type}</td>
                       <td className="li-camp">{[l.campaign, l.details?.["Ad group"]].filter(Boolean).join(" · ") || "–"}</td>
-                      <td>
-                        <select className="li-input li-owner" aria-label="Who handles this call" value={l.owner ?? ""} onChange={(e) => patch(l, { owner: e.target.value || null })}>
-                          <option value="">Unassigned</option>
-                          {team.map((t) => <option key={t.id} value={t.id}>{t.id === meId ? `${t.name} (me)` : t.name}</option>)}
-                        </select>
-                      </td>
                     </tr>
                   );
                 })}
-                {!table.length && <tr><td colSpan={8} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number) and from CallRail.</td></tr>}
+                {!table.length && <tr><td colSpan={7} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number) and from CallRail.</td></tr>}
               </tbody>
             </table>
             {table.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({table.length - show} left)</button></div>}
@@ -364,7 +358,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         ) : table.length ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th>Lead</th><th>Source</th><th>Campaign / keyword</th><th>Status</th><th>Handled by</th><th>First reply</th><th>Received</th></tr></thead>
+              <thead><tr><th>Lead</th><th>Source</th><th>Campaign / keyword</th><th>Status</th><th>Received</th></tr></thead>
               <tbody>
                 {table.slice(0, show).map((l) => (
                   <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
@@ -378,14 +372,6 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                             {Object.entries(LI_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                           </select>}
                     </td>
-                    <td>
-                      <select className="li-input li-owner" aria-label={`Who handles ${who(l)}`} value={l.owner ?? ""} onChange={(e) => patch(l, { owner: e.target.value || null })}>
-                        <option value="">Unassigned</option>
-                        {team.map((t) => <option key={t.id} value={t.id}>{t.id === meId ? `${t.name} (me)` : t.name}</option>)}
-                      </select>
-                    </td>
-                    <td>{l.first_reply_at ? <span className={Date.parse(l.first_reply_at) - Date.parse(l.received_at) <= 5 * 60_000 ? "li-good" : Date.parse(l.first_reply_at) - Date.parse(l.received_at) <= 3_600_000 ? "" : "li-warn"}>{duration(Date.parse(l.first_reply_at) - Date.parse(l.received_at))}</span>
-                      : <button type="button" className="btn-secondary btn-small" onClick={() => patch(l, { contacted: true })}>Mark contacted</button>}</td>
                     <td className="muted li-nowrap">{when(l.received_at)}</td>
                   </tr>
                 ))}
