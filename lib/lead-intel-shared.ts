@@ -18,9 +18,11 @@ export const PAID: Channel[] = ["google_ads", "meta"];
 export const LI_STATUS = { new: "New", contacted: "Contacted", qualified: "Qualified", won: "Won", lost: "Lost" } as const;
 export type LiStatus = keyof typeof LI_STATUS;
 
-export const VIA = { snippet: "Website snippet", ghl: "GoHighLevel", monday: "monday.com", google_ads: "Google Ads", google_ads_form: "Google Ads lead form", callrail: "CallRail", webhook: "Lead address", manual: "Added by hand" } as const;
+export const VIA = { snippet: "Website snippet", ghl: "GoHighLevel", monday: "monday.com", google_ads: "Google Ads", google_ads_form: "Google Ads lead form", google_ads_call: "Google Ads call", callrail: "CallRail", webhook: "Lead address", manual: "Added by hand" } as const;
 export type Via = keyof typeof VIA;
 export const fromCrm = (l: Pick<LiLead, "via">) => l.via === "ghl" || l.via === "monday";
+// Phone calls (Google Ads call details, CallRail, call tracking) vs. online leads (forms, CRM, ads lead forms).
+export const isCall = (l: Pick<LiLead, "via" | "channel" | "source_label">) => l.via === "google_ads_call" || l.via === "callrail" || l.channel === "phone" || /^phone call/i.test(l.source_label ?? "");
 
 export type LiLead = {
   id: string; li_client: string; channel: Channel; via: Via; external_id: string | null;

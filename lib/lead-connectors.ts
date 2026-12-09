@@ -30,6 +30,9 @@ async function syncAds(c: ConnectorRow, first: boolean) {
   const { id, login } = splitAds(c.ads_account!);
   // Google keeps lead-form leads for 30 days.
   const since = new Date(Date.now() - (first ? 30 : 3) * 86_400_000).toISOString().slice(0, 19).replace("T", " ");
+  // Calls go back 90 days the first time (also for accounts connected before calls were read).
+  const { count } = await db().from("li_leads").select("id", { count: "exact", head: true }).eq("li_client", c.id).eq("via", "google_ads_call");
+  await syncAdsCalls(c, id, login, first || !count);
   const rows = await adsSearch(id, `SELECT lead_form_submission_data.id, lead_form_submission_data.campaign, lead_form_submission_data.lead_form_submission_fields, lead_form_submission_data.custom_lead_form_submission_fields, lead_form_submission_data.submission_date_time, lead_form_submission_data.gclid FROM lead_form_submission_data WHERE lead_form_submission_data.submission_date_time >= '${since}'`, login);
   if (!rows.length) return;
   const camps = new Map<string, string>();
@@ -50,6 +53,47 @@ async function syncAds(c: ConnectorRow, first: boolean) {
       name: f.name || [f.first, f.last].filter(Boolean).join(" ") || null, email: f.email || null, phone: f.phone || null,
       campaign: camps.get(d.campaign) ?? null, details,
       received_at: new Date(Number.isNaN(at) ? Date.now() : at).toISOString(), updated_at: new Date().toISOString(),
+    };
+  });
+  const { error } = await db().from("li_leads").upsert(leads, { onConflict: "li_client,via,external_id", ignoreDuplicates: true });
+  if (error) throw new Error(error.message);
+}
+
+// Google Ads call details (calls from call ads / call assets and the website's Google forwarding
+// number). Google gives the time, length, missed or answered, where the number was shown and the
+// caller's country / area code, never the full number. Times are in the account's time zone.
+const CALL_TYPE: Record<string, string> = { MANUALLY_DIALED: "Manually dialed", HIGH_END_MOBILE_SEARCH: "Mobile click-to-call" };
+const CALL_FROM: Record<string, string> = { AD: "Ad", LANDING_PAGE: "Website" };
+function zonedToIso(local: string, tz: string): string {
+  const guess = Date.parse(`${local.replace(" ", "T")}Z`);
+  if (Number.isNaN(guess)) return new Date().toISOString();
+  // How far the time zone is from UTC at that moment.
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+  const asLocal = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return new Date(guess - (asLocal - guess)).toISOString();
+}
+async function syncAdsCalls(c: ConnectorRow, id: string, login: string | null, first: boolean) {
+  const tz = (await adsSearch(id, "SELECT customer.time_zone FROM customer LIMIT 1", login))[0]?.customer?.timeZone ?? "UTC";
+  const since = new Date(Date.now() - (first ? 90 : 3) * 86_400_000).toISOString().slice(0, 10);
+  const rows = await adsSearch(id, `SELECT call_view.resource_name, call_view.start_call_date_time, call_view.call_duration_seconds, call_view.caller_country_code, call_view.caller_area_code, call_view.call_status, call_view.call_tracking_display_location, call_view.type, campaign.name, ad_group.name FROM call_view WHERE call_view.start_call_date_time >= '${since} 00:00:00'`, login);
+  if (!rows.length) return;
+  const now = new Date().toISOString();
+  const leads = rows.map((r) => {
+    const v = r.callView ?? {};
+    const dur = Number(v.callDurationSeconds ?? 0);
+    const missed = v.callStatus === "MISSED";
+    const area = [v.callerCountryCode && `+${v.callerCountryCode}`, v.callerAreaCode].filter(Boolean).join(" ");
+    return {
+      li_client: c.id, via: "google_ads_call", external_id: String(v.resourceName), channel: "google_ads" as Channel,
+      source_label: `Google Ads call · ${CALL_FROM[v.callTrackingDisplayLocation] ?? "Ad"}`,
+      name: null, email: null, phone: area ? `${area} •••` : null,
+      campaign: r.campaign?.name ?? null, keyword: null, message: missed ? "Missed call" : null,
+      details: Object.fromEntries(Object.entries({
+        "Call status": missed ? "Missed" : "Received", "Duration": `${dur} s`, "Call source": CALL_FROM[v.callTrackingDisplayLocation] ?? String(v.callTrackingDisplayLocation ?? ""),
+        "Call type": CALL_TYPE[v.type] ?? String(v.type ?? "").replace(/_/g, " ").toLowerCase(), "Caller country code": v.callerCountryCode ?? null, "Caller area code": v.callerAreaCode ?? null,
+        "Ad group": r.adGroup?.name ?? null,
+      }).filter(([, x]) => x)) as Record<string, string>,
+      received_at: zonedToIso(String(v.startCallDateTime ?? ""), tz), updated_at: now,
     };
   });
   const { error } = await db().from("li_leads").upsert(leads, { onConflict: "li_client,via,external_id", ignoreDuplicates: true });
