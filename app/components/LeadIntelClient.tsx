@@ -136,7 +136,16 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
     const notYet = all.filter((l) => waiting(l) && !fromCrm(l) && now - Date.parse(l.received_at) < 7 * DAY);
     if (notYet.length) out.push({ tone: "bad", title: `${notYet.length} lead${notYet.length > 1 ? "s" : ""} not contacted yet`, detail: notYet.slice(0, 3).map((l) => `${who(l)} (${ago(l.received_at, now)})`).join(" · "), action: { label: "Show", run: () => { setKind("online"); setFilter({ q: "", channel: "", status: "waiting" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
     const SRC = { ads: "Google Ads", gbp: "Google Business Profile", callrail: "CallRail" } as const;
-    for (const [k, v] of Object.entries(live.source_sync ?? {})) if (v?.error) out.push({ tone: "bad", title: `${SRC[k as keyof typeof SRC] ?? k} couldn't be read`, detail: v.error, action: { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } } });
+    for (const [k, v] of Object.entries(live.source_sync ?? {})) {
+      if (!v?.error) continue;
+      const project = v.error.match(/project \(?(\d{6,})\)?/)?.[1];
+      const google = /One-time Google setting|has not been used in project/.test(v.error);
+      out.push({
+        tone: "bad", title: google ? `${SRC[k as keyof typeof SRC] ?? k}: one Google setting to turn on` : `${SRC[k as keyof typeof SRC] ?? k} couldn't be read`,
+        detail: google ? "Google's Business Profile Performance API is off for RyzeIQ's Google Cloud project. Turn it on once (Enable), wait 5 minutes, and the calls, website clicks and directions come in." : v.error,
+        action: google && project ? { label: "Enable", run: () => { window.open(`https://console.cloud.google.com/apis/library/businessprofileperformance.googleapis.com?project=${project}`, "_blank"); } } : { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } },
+      });
+    }
     if (live.sync_error) out.push({ tone: "bad", title: "GoHighLevel / monday.com couldn't be read", detail: live.sync_error, action: { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } } });
     if (live.snippet_seen_at && now - Date.parse(live.snippet_seen_at) > 3 * DAY) out.push({ tone: "warn", title: "Website snippet quiet", detail: `Last seen on ${live.snippet_host ?? "the site"} ${ago(live.snippet_seen_at, now)}. Check it's still on the website.` });
     // A channel that usually brings leads but has gone quiet.
@@ -322,7 +331,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!table.length}>Export CSV</button>
           </div>
         </div>
-        {table.length && kind === "calls" ? (
+        {kind === "calls" ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
               <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Call type</th><th>Campaign</th><th>Handled by</th></tr></thead>
@@ -347,6 +356,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                     </tr>
                   );
                 })}
+                {!table.length && <tr><td colSpan={8} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number) and from CallRail.</td></tr>}
               </tbody>
             </table>
             {table.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({table.length - show} left)</button></div>}
@@ -383,7 +393,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             </table>
             {table.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({table.length - show} left)</button></div>}
           </div>
-        ) : <p className="note li-pad">{kind === "calls" ? "No calls in this period. Calls come from Google Ads call details (connect Google Ads on Lead sources) and CallRail." : "No leads match."}</p>}
+        ) : <p className="note li-pad">No leads match.</p>}
       </section>
 
       {open && <LeadView lead={leads.get(open.id) ?? open} owner={names} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); poll(); }} onRemoved={(id) => { setLeads((m) => { const n = new Map(m); n.delete(id); return n; }); setOpen(null); }} />}

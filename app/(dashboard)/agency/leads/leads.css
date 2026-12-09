@@ -180,3 +180,4 @@ input.li-input { width: 220px; }
 .li-kinds button.is-on { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 3px rgba(21, 23, 28, .12); }
 .li-kinds button span { font-size: 12px; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--text-secondary); }
 .li-kinds button.is-on span { background: var(--accent); color: #fff; }
+.li-empty-row { padding: 18px 20px !important; text-align: left; white-space: normal; }

@@ -203,6 +203,13 @@ async function syncCallrail(c: ConnectorRow, first: boolean) {
   }
 }
 
+// Google's "API has not been used in project … or it is disabled" in plain words.
+function friendly(m: string): string {
+  const api = m.match(/(Business Profile Performance API|Google Ads API|[\w ]+ API) has not been used in project (\d+)/);
+  if (api) return `One-time Google setting: turn on the “${api[1]}” for RyzeIQ's Google Cloud project (${api[2]}), then wait 5 minutes. Owner: open console.cloud.google.com → APIs & Services → Library → search “${api[1]}” → Enable.`;
+  return m;
+}
+
 // ---- Running them ----
 export async function syncConnectors(c: ConnectorRow, force: SourceKey | null = null) {
   const state: SourceSync = { ...(c.source_sync ?? {}) };
@@ -218,7 +225,7 @@ export async function syncConnectors(c: ConnectorRow, force: SourceKey | null = 
   await db().from("li_clients").update({ source_sync: state }).eq("id", c.id);
   await Promise.all(jobs.map(async ([k, first, run]) => {
     try { await run(c, first); state[k] = { at: now, error: null, done: true }; }
-    catch (e) { state[k] = { at: now, error: (e as Error).message.slice(0, 400), done: !first }; }
+    catch (e) { state[k] = { at: now, error: friendly((e as Error).message).slice(0, 400), done: !first }; }
   }));
   await db().from("li_clients").update({ source_sync: state }).eq("id", c.id);
 }
