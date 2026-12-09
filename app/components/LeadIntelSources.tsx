@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ago, type LiClient } from "@/lib/lead-intel-shared";
-import { removeLeadClient, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
+import { connectCrmAccount, removeLeadClient, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
@@ -27,6 +26,9 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
   useEffect(() => setNow(Date.now()), []);
   const [showSecret, setShowSecret] = useState(false);
   const [crm, setCrm] = useState(client.crm_account ?? "");
+  const [opts, setOpts] = useState(options);
+  const [form, setForm] = useState<"" | "ghl" | "monday">("");
+  const [f, setF] = useState({ token: "", locationId: "", name: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const address = `${origin}/api/leads/in/${client.key}`;
@@ -42,7 +44,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
     if (!("error" in r)) router.refresh();
   }
 
-  const crmName = options.find((o) => o.id === client.crm_account)?.name;
+  const crmName = opts.find((o) => o.id === client.crm_account)?.name;
   const isGhl = client.crm_account?.startsWith("ghl:"), isMonday = client.crm_account?.startsWith("monday:");
   const crmStatus = (kind: "ghl" | "monday"): [string, Tone] => {
     const on = kind === "ghl" ? isGhl : isMonday;
@@ -61,7 +63,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
     {
       name: "GoHighLevel", mark: "GHL", tint: "#efe6fb", ink: "#6b3fb0", how: "Workflow webhook · instant, and read every 3 min",
       status: crmStatus("ghl"),
-      steps: ["Choose the client's sub-account under “GoHighLevel or monday.com” above (connect new sub-accounts in Monthly reports › Lead sources).", <>For instant leads: GoHighLevel → Automation → Workflows → trigger <b>Contact Created</b> → action <b>Webhook</b> (POST) → paste the lead address.</>, "Stage changes and won / lost in GoHighLevel update here within a few minutes."],
+      steps: ["Click “+ Connect GoHighLevel” above and paste the sub-account's key and Location ID (or pick it in the list if it's already connected).", <>For instant leads: GoHighLevel → Automation → Workflows → trigger <b>Contact Created</b> → action <b>Webhook</b> (POST) → paste the lead address.</>, "Stage changes and won / lost in GoHighLevel update here within a few minutes."],
       gets: "Every new contact, its source, and its pipeline stage.",
     },
     {
@@ -79,7 +81,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
     {
       name: "monday.com", mark: "MON", tint: "#fff3d6", ink: "#8a5a00", how: "Read every 3 min",
       status: crmStatus("monday"),
-      steps: ["Choose the client's board, folder or whole workspace under “GoHighLevel or monday.com” above.", "A workspace or folder counts its boards together; each board is a stage (Closes = won, Unqualified / Hire Other = lost).", "The item's date-added column is used as the lead's date."],
+      steps: ["Click “+ Connect monday.com” above and paste the token (once), then pick the client's board, folder or whole workspace in the list and Save.", "A workspace or folder counts its boards together; each board is a stage (Closes = won, Unqualified / Hire Other = lost).", "The item's date-added column is used as the lead's date."],
       gets: "Every item, its date, source column and stage.",
     },
     {
@@ -126,19 +128,59 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       <section className="card li-crm">
         <div>
           <h2>GoHighLevel or monday.com</h2>
-          <p className="note">Leads and their stages are read from here every 3 minutes while the Overview is open. Connect new accounts in <Link href="/monthly-reports#lead-sources">Monthly reports › Lead sources</Link>.</p>
+          <p className="note">Leads and their stages are read from here every 3 minutes while the Overview is open. Not in the list? Connect it below (it&apos;s also used by Monthly reports).</p>
         </div>
         {canManage ? (
           <div className="li-crm-row">
             <select className="li-input" value={crm} onChange={(e) => setCrm(e.target.value)} aria-label="GoHighLevel sub-account or monday.com board">
               <option value="">Not connected</option>
-              {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              {client.crm_account && !options.some((o) => o.id === client.crm_account) && <option value={client.crm_account}>Current choice (not found any more)</option>}
+              {opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              {client.crm_account && !opts.some((o) => o.id === client.crm_account) && <option value={client.crm_account}>Current choice (not found any more)</option>}
             </select>
             <button type="button" className="btn-primary" disabled={busy === "crm" || crm === (client.crm_account ?? "")} onClick={() => act("crm", () => saveLeadClient(client.id, { crm_account: crm || null }), crm ? "Saved. Leads are read now." : "Disconnected.").then(() => { if (crm) safe(() => syncLeadsNow(client.id)).then(() => router.refresh()); })}>Save</button>
             {client.crm_account && <button type="button" className="btn-secondary" disabled={busy === "sync"} onClick={() => act("sync", () => syncLeadsNow(client.id), "Read just now.")}>{busy === "sync" ? "Reading…" : "Read now"}</button>}
           </div>
         ) : <p className="note">{crmName ?? (client.crm_account ? "Connected" : "Not connected")}</p>}
+        {canManage && (
+          <div className="li-connect">
+            <button type="button" className={`btn-secondary btn-small${form === "ghl" ? " is-on" : ""}`} onClick={() => { setForm(form === "ghl" ? "" : "ghl"); setF({ token: "", locationId: "", name: "" }); }}>+ Connect GoHighLevel</button>
+            <button type="button" className={`btn-secondary btn-small${form === "monday" ? " is-on" : ""}`} onClick={() => { setForm(form === "monday" ? "" : "monday"); setF({ token: "", locationId: "", name: "" }); }}>+ Connect monday.com</button>
+          </div>
+        )}
+        {canManage && form && (
+          <form className="li-connect-form" onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy("connect"); setMsg(null);
+            const r = await safe(() => connectCrmAccount(client.id, { provider: form, token: f.token, locationId: f.locationId, name: f.name }));
+            setBusy(null);
+            if ("error" in r) { setMsg({ ok: false, text: r.error }); return; }
+            setOpts(r.options);
+            if (r.selected) {
+              setCrm(r.selected);
+              setMsg({ ok: true, text: `Connected ${r.name} and chose it for ${client.name}. Reading leads now…` });
+              await safe(() => syncLeadsNow(client.id));
+            } else setMsg({ ok: true, text: `Connected ${r.name}. Now choose ${client.name}'s board or workspace in the list above and click Save.` });
+            setForm(""); setF({ token: "", locationId: "", name: "" });
+            router.refresh();
+          }}>
+            {form === "ghl" ? (
+              <>
+                <p className="note">In the client&apos;s GoHighLevel sub-account: <b>Settings → Private Integrations → Create new integration</b>. Tick the scopes <b>View Contacts</b>, <b>View Opportunities</b> and <b>View Locations</b>, then copy the key. The Location ID is in <b>Settings → Business Profile</b>.</p>
+                <label className="ag-field">Private Integration key<input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} placeholder="pit-…" /></label>
+                <label className="ag-field">Location ID<input value={f.locationId} onChange={(e) => setF({ ...f, locationId: e.target.value })} placeholder="e.g. ve9EPM428h8vShlRW1KT" /></label>
+              </>
+            ) : (
+              <>
+                <p className="note">In monday.com: click your profile picture → <b>Developers → My access tokens</b>, then copy the token. One connection covers every board you can see; then pick {client.name}&apos;s board or workspace in the list.</p>
+                <label className="ag-field">monday.com API token<input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></label>
+              </>
+            )}
+            <div className="li-connect">
+              <button type="submit" className="btn-primary" disabled={busy === "connect" || !f.token.trim()}>{busy === "connect" ? "Checking the key…" : "Connect"}</button>
+              <button type="button" className="btn-secondary" onClick={() => setForm("")}>Cancel</button>
+            </div>
+          </form>
+        )}
         {client.crm_account && <p className={client.sync_error ? "field-error" : "note"}>{client.sync_error ? `Last read had a problem: ${client.sync_error}` : client.synced_at ? `Last read ${when(client.synced_at)}.` : "Not read yet."}</p>}
         {optionErrors.map((e) => <p key={e} className="field-error">{e}</p>)}
       </section>

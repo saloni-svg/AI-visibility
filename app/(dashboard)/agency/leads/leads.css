@@ -134,6 +134,10 @@ input.li-input { width: 220px; }
 .li-crm .note, .li-crm .field-error { margin: 0; }
 .li-crm-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .li-crm-row select { flex: 1; min-width: 260px; max-width: 620px; }
+.li-connect { display: flex; flex-wrap: wrap; gap: 8px; }
+.li-connect .is-on { border-color: var(--accent); color: var(--accent); }
+.li-connect-form { display: grid; gap: 10px; max-width: 620px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.li-connect-form .note { margin: 0; }
 .li-sources-head { padding: 6px 0 10px; }
 .li-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
 .li-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }

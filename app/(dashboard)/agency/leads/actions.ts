@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
 import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads, removeLiClient, removeLiLead, syncNow, updateLiClient, updateLiLead } from "@/lib/lead-intel";
 import type { LiStatus } from "@/lib/lead-intel-shared";
+import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -76,5 +77,24 @@ export async function leadSpend(id: string, from: string, to: string) {
     const c = await getLiClient(await me(), id);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Bad dates.");
     return { ok: true as const, ...(await adSpend(c.client_id, from, to)) };
+  } catch (e) { return fail(e); }
+}
+
+// Connect a GoHighLevel sub-account or monday.com account from the client's Lead sources tab. A
+// GoHighLevel sub-account is chosen for the client straight away; for monday.com, the list of
+// boards comes back so the board or workspace can be picked.
+export async function connectCrmAccount(id: string, input: { provider: "ghl" | "monday"; token: string; locationId?: string; name?: string }): Promise<Result<{ options: { id: string; name: string }[]; selected: string | null; name: string }>> {
+  try {
+    const profile = await me("connectLeadSource", { provider: input.provider, location: input.locationId ?? null });
+    if (profile.role !== "owner" && profile.role !== "admin") throw new Error("Only owners and admins can connect accounts.");
+    const conn = await connectLeadSourceWithId(profile.id, input);
+    const { list } = await leadOptions();
+    let selected: string | null = null;
+    if (input.provider === "ghl") {
+      selected = `ghl:${conn.id}`;
+      await updateLiClient(profile, id, { crm_account: selected });
+    }
+    revalidatePath("/monthly-reports");
+    return { ok: true, options: list, selected, name: conn.name };
   } catch (e) { return fail(e); }
 }

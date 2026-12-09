@@ -57,6 +57,11 @@ async function monday(c: Pick<Conn, "token">, query: string, variables?: Record<
 
 // Checks the key works, then saves the connection.
 export async function connectLeadSource(by: string, input: { provider: LeadProvider; token: string; locationId?: string; name?: string }) {
+  return (await connectLeadSourceWithId(by, input)).name;
+}
+
+// Same, also giving the new connection's id (Lead intelligence selects it straight away).
+export async function connectLeadSourceWithId(by: string, input: { provider: LeadProvider; token: string; locationId?: string; name?: string }): Promise<{ id: string; name: string }> {
   const token = input.token.trim();
   if (token.length < 10) throw new Error("Paste the key first.");
   let name = (input.name ?? "").trim().slice(0, 120);
@@ -71,9 +76,9 @@ export async function connectLeadSource(by: string, input: { provider: LeadProvi
     const me = await monday({ token }, "query { me { name account { name } } }");
     if (!name) name = me?.me?.account?.name ?? me?.me?.name ?? "monday.com";
   }
-  const { error } = await db().from("lead_sources").insert({ provider: input.provider, name, token, location_id: location, created_by: by });
+  const { data, error } = await db().from("lead_sources").insert({ provider: input.provider, name, token, location_id: location, created_by: by }).select("id").single();
   if (error) throw new Error(/lead_sources/.test(error.message) ? SETUP : error.message);
-  return name;
+  return { id: data.id as string, name };
 }
 
 export async function disconnectLeadSource(id: string) {
