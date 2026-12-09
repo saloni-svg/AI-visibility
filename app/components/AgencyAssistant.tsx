@@ -5,12 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { askAgencyAssistant } from "../(dashboard)/agency/assistant-actions";
 
-// The Agency assistant: a chat bubble on the Agency pages (Agency dashboard, Task management, Sales
-// overview, Monthly reports) that answers questions from the agency's data. The conversation is kept
-// while you move between those pages, and cleared with "New chat".
+// The Agency assistant: a chat bubble on the Agency dashboard that answers questions about clients,
+// tasks, sales and monthly reports. The conversation is kept for this browser tab, and cleared with
+// "New chat".
 
 type Turn = { role: "user" | "assistant"; content: string; error?: boolean };
-const PAGES = ["/agency", "/monthly-reports"];
 const SUGGESTIONS = [
   "Which clients are at risk and why?",
   "Which tasks are late, and who has them?",
@@ -21,7 +20,7 @@ const STORE = "ryzeiq-assistant";
 
 export default function AgencyAssistant() {
   const path = usePathname() ?? "";
-  const show = PAGES.some((p) => path === p || path.startsWith(`${p}/`)) && !path.startsWith("/monthly-reports/pdf");
+  const show = path === "/agency"; // the Agency dashboard only
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");

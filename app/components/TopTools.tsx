@@ -25,7 +25,8 @@ export default function TopTools() {
           {group && item ? <><span>{group.title}</span><span aria-hidden="true">›</span><b>{item.label}</b></> : <b>Start a new analysis</b>}
         </p>
       )}
-      <Link href="/" className={`appbar-new${path === "/" && !urlDomain ? " is-active" : ""}`}>+ New analysis</Link>
+      {/* Not on the Agency pages (Agency dashboard, Task management, Sales overview, Monthly reports). */}
+      {!(path.startsWith("/agency") || path.startsWith("/monthly-reports")) && <Link href="/" className={`appbar-new${path === "/" && !urlDomain ? " is-active" : ""}`}>+ New analysis</Link>}
     </>
   );
 }

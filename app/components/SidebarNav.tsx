@@ -59,7 +59,8 @@ export default function SidebarNav() {
 
   return (
     <nav aria-label="Main" className="side-nav">
-      <Link href="/" className={`side-new${path === "/" && !domain ? " is-active" : ""}`}>+ New analysis</Link>
+      {/* Not on the Agency pages (Agency dashboard, Task management, Sales overview, Monthly reports). */}
+      {!(path.startsWith("/agency") || path.startsWith("/monthly-reports")) && <Link href="/" className={`side-new${path === "/" && !domain ? " is-active" : ""}`}>+ New analysis</Link>}
       {GROUPS.map((g) => (
         <div key={g.title} className="side-group">
           <p className="side-heading">{g.title}</p>

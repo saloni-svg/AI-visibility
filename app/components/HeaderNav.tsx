@@ -41,7 +41,8 @@ export default function HeaderNav({ brand, account }: { brand: React.ReactNode; 
         </nav>
         <div className="appbar-tools">
           {showDomain && <DomainForm key={urlDomain ?? ""} initial={urlDomain ?? ""} />}
-          <Link href="/" className={`appbar-new${path === "/" && !urlDomain ? " is-active" : ""}`}>+ New analysis</Link>
+          {/* Not on the Agency pages (Agency dashboard, Task management, Sales overview, Monthly reports). */}
+          {!(path.startsWith("/agency") || path.startsWith("/monthly-reports")) && <Link href="/" className={`appbar-new${path === "/" && !urlDomain ? " is-active" : ""}`}>+ New analysis</Link>}
           {account}
         </div>
       </div>
