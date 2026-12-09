@@ -2,6 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
+import { connectCallrail, disconnectCallrail, readSourceNow, setConnection } from "@/lib/lead-intel";
+import { adsAccountOptions, gbpOptions, type SourceKey } from "@/lib/lead-connectors";
+import { appUrl, emailReady, escapeHtml, sendEmail } from "@/lib/email";
 import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads, removeLiClient, removeLiLead, syncNow, updateLiClient, updateLiLead } from "@/lib/lead-intel";
 import type { LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
@@ -76,7 +79,7 @@ export async function leadSpend(id: string, from: string, to: string) {
   try {
     const c = await getLiClient(await me(), id);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Bad dates.");
-    return { ok: true as const, ...(await adSpend(c.client_id, from, to)) };
+    return { ok: true as const, ...(await adSpend(c, from, to)) };
   } catch (e) { return fail(e); }
 }
 
@@ -96,5 +99,73 @@ export async function connectCrmAccount(id: string, input: { provider: "ghl" | "
     }
     revalidatePath("/monthly-reports");
     return { ok: true, options: list, selected, name: conn.name };
+  } catch (e) { return fail(e); }
+}
+
+// ---- Connected accounts ----
+const managerOnly = (p: { role: string }) => { if (p.role !== "owner" && p.role !== "admin") throw new Error("Only owners and admins can connect accounts."); };
+
+export async function adsAccountList(): Promise<Result<{ list: { id: string; name: string }[] }>> {
+  try { managerOnly(await me()); return { ok: true, list: (await adsAccountOptions()).map(({ id, name }) => ({ id, name })) }; } catch (e) { return fail(e); }
+}
+
+export async function gbpLocationList(): Promise<Result<{ list: { id: string; name: string }[]; errors: string[] }>> {
+  try { managerOnly(await me()); const r = await gbpOptions(); return { ok: true, list: r.list.map(({ id, name }) => ({ id, name })), errors: r.errors }; } catch (e) { return fail(e); }
+}
+
+export async function saveConnection(id: string, patch: { ads_account?: string | null; gbp_location?: string | null; name?: string | null }): Promise<Result<{ warn: string | null }>> {
+  try {
+    const profile = await me("connectLeadAccount", { id, ...patch });
+    await setConnection(profile, id, patch);
+    const source = patch.ads_account ? "ads" : patch.gbp_location ? "gbp" : null;
+    const warn = source ? await readSourceNow(profile, id, source).then(() => null, (e: Error) => e.message) : null;
+    revalidatePath(`/agency/leads/${id}/sources`);
+    return { ok: true, warn };
+  } catch (e) { return fail(e); }
+}
+
+export async function connectCallrailAction(id: string, key: string, company?: string): Promise<Result<{ companies?: { id: string; name: string }[]; connected?: string; webhook?: boolean }>> {
+  try {
+    const profile = await me("connectCallrail", { id, company: company ?? null });
+    const r = await connectCallrail(profile, id, key, company);
+    if (r.connected) await readSourceNow(profile, id, "callrail").catch(() => {});
+    revalidatePath(`/agency/leads/${id}/sources`);
+    return { ok: true, ...r };
+  } catch (e) { return fail(e); }
+}
+
+export async function disconnectCallrailAction(id: string): Promise<Result> {
+  try { await disconnectCallrail(await me("disconnectCallrail", { id }), id); revalidatePath(`/agency/leads/${id}/sources`); return { ok: true }; } catch (e) { return fail(e); }
+}
+
+export async function readSource(id: string, source: SourceKey): Promise<Result> {
+  try { await readSourceNow(await me(), id, source); return { ok: true }; } catch (e) { return fail(e); }
+}
+
+// Emails the website snippet and how to add it, e.g. to the client's web developer.
+export async function emailSnippet(id: string, to: string): Promise<Result> {
+  try {
+    const profile = await me("emailSnippet", { id, to });
+    const email = to.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+    if (!emailReady()) throw new Error("Email sending isn't set up in RyzeIQ. Use “Open in my email” instead.");
+    const c = await getLiClient(profile, id);
+    const snippet = `<script src="${appUrl()}/t.js" data-c="${c.key}" async></script>`;
+    const from = profile.full_name?.trim() || profile.email;
+    const steps = [
+      `Please add this one line to every page of ${c.website ?? "the website"}, just before </head>:`,
+      snippet,
+      "WordPress: install the free “WPCode” plugin → Code Snippets → Header & Footer → paste it in Header → Save.",
+      "Wix / Squarespace / Webflow / Shopify: Settings → Custom code (or Code injection) → Header → paste → Save / Publish.",
+      "It doesn't change how the site looks. It sends the site's form enquiries to our lead dashboard, with where the visitor came from. Password and card fields are never sent.",
+    ];
+    const r = await sendEmail({
+      to: email, replyTo: profile.email,
+      subject: `Website code to add for ${c.name}`,
+      text: `Hi,\n\n${steps.join("\n\n")}\n\nThank you,\n${from}`,
+      html: `<p>Hi,</p><p>${escapeHtml(steps[0])}</p><pre style="background:#f3f1ec;padding:12px;border-radius:8px;white-space:pre-wrap">${escapeHtml(snippet)}</pre>${steps.slice(2).map((x) => `<p>${escapeHtml(x)}</p>`).join("")}<p>Thank you,<br>${escapeHtml(from)}</p>`,
+    });
+    if (!r.sent) throw new Error(r.error ?? "The email couldn't be sent.");
+    return { ok: true };
   } catch (e) { return fail(e); }
 }

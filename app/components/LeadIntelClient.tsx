@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ago, change, CHANNELS, duration, fromCrm, inRange, LI_STATUS, PAID, periodRange, PERIODS, VIA,
-  type Channel, type LiClient, type LiLead, type LiStatus, type Period,
+  type Channel, type LiClient, type LiDaily, type LiLead, type LiStatus, type Period,
 } from "@/lib/lead-intel-shared";
 import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates } from "../(dashboard)/agency/leads/actions";
 import Icon from "./Icon";
@@ -14,7 +14,7 @@ async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
 }
 
 type Person = { id: string; name: string };
-type Live = Pick<LiClient, "synced_at" | "sync_error" | "snippet_seen_at" | "snippet_host">;
+type Live = Pick<LiClient, "synced_at" | "sync_error" | "snippet_seen_at" | "snippet_host" | "source_sync">;
 const POLL = 10_000;
 const DAY = 86_400_000;
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 2 : 0 });
@@ -24,7 +24,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "nume
 const who = (l: LiLead) => l.name || l.email || l.phone || "Unknown";
 const waiting = (l: LiLead) => !l.first_reply_at && l.status === "new";
 
-export default function LeadIntelClient({ client, initial, team, meId, canManage }: { client: LiClient; initial: LiLead[]; team: Person[]; meId: string; canManage: boolean }) {
+export default function LeadIntelClient({ client, initial, daily, team, meId, canManage }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean }) {
   const [leads, setLeads] = useState<Map<string, LiLead>>(() => new Map(initial.map((l) => [l.id, l])));
   const [live, setLive] = useState<Live>(client);
   const [checked, setChecked] = useState<number | null>(null);
@@ -92,6 +92,12 @@ export default function LeadIntelClient({ client, initial, team, meId, canManage
     return { won, prevWon, today, avg, fast, replies: times.length, totalSpend, wonValue: won.reduce((s, l) => s + (l.value ?? 0), 0) };
   }, [inPeriod, prev, all, now, spend]);
 
+  // Google Business Profile: daily counts (not people), shown beside the leads.
+  const gbp = useMemo(() => {
+    const rows = daily.filter((d) => inRange(`${d.day}T12:00:00`, range.from, range.to));
+    return rows.length ? { calls: rows.reduce((s, d) => s + d.calls, 0), web: rows.reduce((s, d) => s + d.website_clicks, 0), dir: rows.reduce((s, d) => s + d.directions, 0), last: rows[rows.length - 1].day } : null;
+  }, [daily, range]);
+
   const channels = useMemo(() => {
     const m = new Map<Channel, { leads: number; won: number }>();
     for (const l of inPeriod) { const r = m.get(l.channel) ?? { leads: 0, won: 0 }; r.leads++; if (l.status === "won") r.won++; m.set(l.channel, r); }
@@ -117,6 +123,8 @@ export default function LeadIntelClient({ client, initial, team, meId, canManage
     const out: { tone: string; title: string; detail: string; action?: { label: string; run: () => void } }[] = [];
     const notYet = all.filter((l) => waiting(l) && !fromCrm(l) && now - Date.parse(l.received_at) < 7 * DAY);
     if (notYet.length) out.push({ tone: "bad", title: `${notYet.length} lead${notYet.length > 1 ? "s" : ""} not contacted yet`, detail: notYet.slice(0, 3).map((l) => `${who(l)} (${ago(l.received_at, now)})`).join(" · "), action: { label: "Show", run: () => { setFilter({ q: "", channel: "", status: "waiting" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
+    const SRC = { ads: "Google Ads", gbp: "Google Business Profile", callrail: "CallRail" } as const;
+    for (const [k, v] of Object.entries(live.source_sync ?? {})) if (v?.error) out.push({ tone: "bad", title: `${SRC[k as keyof typeof SRC] ?? k} couldn't be read`, detail: v.error, action: { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } } });
     if (live.sync_error) out.push({ tone: "bad", title: "GoHighLevel / monday.com couldn't be read", detail: live.sync_error, action: { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } } });
     if (live.snippet_seen_at && now - Date.parse(live.snippet_seen_at) > 3 * DAY) out.push({ tone: "warn", title: "Website snippet quiet", detail: `Last seen on ${live.snippet_host ?? "the site"} ${ago(live.snippet_seen_at, now)}. Check it's still on the website.` });
     // A channel that usually brings leads but has gone quiet.
@@ -241,9 +249,9 @@ export default function LeadIntelClient({ client, initial, team, meId, canManage
       <section className="card li-score">
         <div className="li-sec-head">
           <div><h2>Channel scorecard</h2><p className="note">Not just how many leads, but which channel brings paying customers ({PERIODS[period].toLowerCase()}).</p></div>
-          <span className="note">Spend from Google Ads &amp; Meta (Monthly reports accounts)</span>
+          <span className="note">Spend from Google Ads (connected on Lead sources) and Meta (Monthly reports)</span>
         </div>
-        {channels.length ? (
+        {channels.length || gbp ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
               <thead><tr><th>Channel</th><th className="li-right">Leads</th><th className="li-right">Won</th><th className="li-right">Win rate</th><th className="li-right">Spend</th><th className="li-right">Cost / lead</th><th className="li-right">Cost / customer</th><th>Verdict</th></tr></thead>
@@ -260,6 +268,14 @@ export default function LeadIntelClient({ client, initial, team, meId, canManage
                     <td><span className={`li-verdict li-v-${r.verdict.tone}`}>{r.verdict.t}</span></td>
                   </tr>
                 ))}
+                {gbp && (
+                  <tr>
+                    <td><span className="li-chan"><span className="li-sq" style={{ background: CHANNELS.gbp.color }} aria-hidden="true" />Google Business Profile</span><div className="note">Counts from Google, up to {new Date(`${gbp.last}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</div></td>
+                    <td className="li-right" colSpan={3}>{gbp.calls} call{gbp.calls === 1 ? "" : "s"} · {gbp.web} website click{gbp.web === 1 ? "" : "s"} · {gbp.dir} direction{gbp.dir === 1 ? "" : "s"}</td>
+                    <td className="li-right muted">–</td><td className="li-right">–</td><td className="li-right">–</td>
+                    <td><span className="li-verdict li-v-free">No ad cost</span></td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

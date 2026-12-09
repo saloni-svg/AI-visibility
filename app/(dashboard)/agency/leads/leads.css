@@ -138,6 +138,12 @@ input.li-input { width: 220px; }
 .li-connect .is-on { border-color: var(--accent); color: var(--accent); }
 .li-connect-form { display: grid; gap: 10px; max-width: 620px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .li-connect-form .note { margin: 0; }
+.li-pick { flex: 1; min-width: 220px; max-width: 100%; }
+.li-card .li-connect { margin-top: 8px; }
+.li-card .li-connect-form { margin-top: 8px; }
+.li-email { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.li-email input { font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px; border: 1px solid #3a3e47; background: #23262e; color: #fff; min-width: 220px; flex: 1; }
+.li-email .li-darklink { font-size: 12.5px; }
 .li-sources-head { padding: 6px 0 10px; }
 .li-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
 .li-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }

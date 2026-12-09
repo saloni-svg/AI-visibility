@@ -223,3 +223,63 @@ async function fromGoogleAds(missing: string[], locationCode: number | null) {
   }
   return found;
 }
+
+// ---- Client accounts (Lead intelligence): read any Google Ads account the connected login can reach ----
+// Uses the same sign-in as Keyword Planner. Accounts under the agency's manager (MCC) account are
+// read through it (login-customer-id).
+async function adsFor(customer: string, path: string, body: unknown, login?: string | null): Promise<any> {
+  const res = await fetch(`https://googleads.googleapis.com/${VERSION()}/customers/${digits(customer)}${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${await accessToken()}`,
+      "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN!,
+      ...(login ? { "login-customer-id": digits(login) } : {}),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (res.ok) return data;
+  const detail = data?.error?.details?.[0]?.errors?.[0];
+  throw new Error(`Google Ads: ${detail?.message ?? data?.error?.message ?? `HTTP ${res.status}`}`);
+}
+
+// Every search result page of a query.
+export async function adsSearch(customer: string, query: string, login?: string | null): Promise<any[]> {
+  const out: any[] = [];
+  let pageToken: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const r = await adsFor(customer, "/googleAds:search", { query, ...(pageToken ? { pageToken } : {}) }, login);
+    out.push(...(r?.results ?? []));
+    if (!(pageToken = r?.nextPageToken)) break;
+  }
+  return out;
+}
+
+export type AdsClientAccount = { id: string; name: string; login: string | null; currency: string };
+// The ad accounts the login can see: each account it reaches directly, and every account under a
+// manager (MCC) account. Value ids look like "1234567890@9876543210" (account @ manager).
+export async function adsClientAccounts(): Promise<AdsClientAccount[]> {
+  if (!keywordPlannerConfigured()) throw new Error("Google Ads isn't set up (GOOGLE_ADS_DEVELOPER_TOKEN / GOOGLE_ADS_CUSTOMER_ID).");
+  if (!(await storedLogin())) throw new Error("Connect Google Ads first: Keyword research › Connect Google Ads.");
+  const res = await fetch(`https://googleads.googleapis.com/${VERSION()}/customers:listAccessibleCustomers`, {
+    headers: { Authorization: `Bearer ${await accessToken()}`, "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN! },
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Google Ads: ${data?.error?.message ?? `HTTP ${res.status}`}`);
+  const roots = ((data?.resourceNames ?? []) as string[]).map((r) => r.split("/")[1]);
+  const out = new Map<string, AdsClientAccount>();
+  await Promise.all(roots.map(async (root) => {
+    try {
+      const rows = await adsSearch(root, "SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager, customer_client.status, customer_client.currency_code FROM customer_client WHERE customer_client.status = 'ENABLED'", root);
+      for (const r of rows) {
+        const c = r.customerClient; if (!c || c.manager) continue;
+        const id = String(c.id);
+        if (!out.has(id) || id === root) out.set(id, { id, name: c.descriptiveName || id, login: id === root ? null : root, currency: c.currencyCode ?? "" });
+      }
+    } catch { /* an account the login can list but not read */ }
+  }));
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}

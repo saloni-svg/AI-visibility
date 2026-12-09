@@ -3,8 +3,10 @@ import { db } from "./supabase";
 import type { Profile } from "./users";
 import type { AgencyClient } from "./agency-shared";
 import { crmLeadRecords } from "./lead-sources";
+import { adsSpend, callrailCompanies, callrailWebhook, callToLead, syncConnectors, type CallRail, type ConnectorRow, type SourceKey } from "./lead-connectors";
+import { appUrl } from "./email";
 import { windsor } from "./windsor";
-import { CHANNELS, LI_STATUS, channelOf, type Channel, type LiClient, type LiClientRow, type LiLead, type LiStatus, type Via } from "./lead-intel-shared";
+import { CHANNELS, LI_STATUS, channelOf, type Channel, type LiClient, type LiClientRow, type LiDaily, type LiLead, type LiStatus, type Via } from "./lead-intel-shared";
 
 // Agency › Lead intelligence. Each tracked client gets a lead address (/api/leads/in/<key>) that
 // website forms (through the snippet, /t.js), GoHighLevel workflows, Google Ads lead forms, call
@@ -18,10 +20,10 @@ const missing = (m: string) => /li_clients|li_leads|does not exist|schema cache/
 const isManager = (me: Pick<Profile, "role">) => me.role === "owner" || me.role === "admin";
 export const canManageLi = isManager;
 
-type Row = Omit<LiClient, "name" | "website" | "team"> & { agency_clients: Pick<AgencyClient, "name" | "website" | "team"> | null; secret?: string };
+type Row = Omit<LiClient, "name" | "website" | "team" | "callrail"> & { agency_clients: Pick<AgencyClient, "name" | "website" | "team"> | null; secret?: string; callrail?: CallRail | null };
 const toClient = (r: Row): LiClient => {
-  const { agency_clients: a, secret: _s, ...rest } = r;
-  return { ...rest, name: a?.name ?? "Removed client", website: a?.website ?? null, team: a?.team ?? [] };
+  const { agency_clients: a, secret: _s, callrail: cr, ...rest } = r;
+  return { ...rest, callrail: cr ? { company_name: cr.company_name, webhook: cr.webhook } : null, name: a?.name ?? "Removed client", website: a?.website ?? null, team: a?.team ?? [] };
 };
 const canSee = (me: Profile, c: Pick<LiClient, "team">) => isManager(me) || c.team.includes(me.id);
 
@@ -38,7 +40,7 @@ async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data
 }
 
 export async function listLiClients(me: Profile): Promise<{ clients: LiClientRow[]; ready: boolean }> {
-  const { data, error } = await db().from("li_clients").select("id, client_id, services, key, crm_account, synced_at, sync_error, snippet_seen_at, snippet_host, created_at, agency_clients(name, website, team)");
+  const { data, error } = await db().from("li_clients").select("*, agency_clients(name, website, team)");
   if (error) return { clients: [], ready: false };
   const clients = ((data ?? []) as unknown as Row[]).map(toClient).filter((c) => canSee(me, c));
   if (!clients.length) return { clients: [], ready: true };
@@ -107,11 +109,12 @@ export async function clientLeads(me: Profile, id: string): Promise<LiLead[]> {
 // Reads GoHighLevel / monday.com first when they haven't been read for a few minutes.
 export async function pollLeads(me: Profile, id: string, since: string) {
   const c = await getLiClient(me, id);
-  await syncCrm(c).catch(() => {});
+  await Promise.all([syncCrm(c).catch(() => {}), connectorRow(id).then((r) => r && syncConnectors(r)).catch(() => {})]);
   const { data, error } = await db().from("li_leads").select(LEAD_COLS).eq("li_client", id).gt("updated_at", since).order("updated_at").limit(2000);
   if (error) throw new Error(error.message);
-  const { data: fresh } = await db().from("li_clients").select("synced_at, sync_error, snippet_seen_at, snippet_host").eq("id", id).single();
-  return { leads: ((data ?? []) as LiLead[]).map(fixLead), client: fresh as Pick<LiClient, "synced_at" | "sync_error" | "snippet_seen_at" | "snippet_host"> };
+  const { data: fresh } = await db().from("li_clients").select("*").eq("id", id).single();
+  const f = (fresh ?? {}) as LiClient;
+  return { leads: ((data ?? []) as LiLead[]).map(fixLead), client: { synced_at: f.synced_at, sync_error: f.sync_error, snippet_seen_at: f.snippet_seen_at, snippet_host: f.snippet_host, source_sync: f.source_sync ?? null } };
 }
 
 // ---- GoHighLevel / monday.com ----
@@ -318,6 +321,11 @@ export async function ingestLead(key: string, body: Incoming): Promise<{ status:
       email: cols.get("EMAIL") || null, phone: cols.get("PHONE_NUMBER") || null,
       campaign: text(body.campaign_id, 120) ? `Campaign ${body.campaign_id}` : null, details: extra,
     };
+  } else if (body.customer_phone_number && (body.tracking_phone_number || body.resource_id || body.answered !== undefined)) {
+    // CallRail's "call completed" webhook (set up by Connect CallRail): same record as the 3-minute read.
+    const { via, external_id, ...rest } = callToLead({ ...body, id: body.id ?? body.resource_id });
+    row = { via, external_id: external_id || null, ...rest };
+    delete row.received_at;
   } else {
     // GoHighLevel workflows, call tracking, Zapier / Make, form plugins: read common field names.
     const m = lower(body);
@@ -362,22 +370,93 @@ export async function ingestLead(key: string, body: Incoming): Promise<{ status:
 
 // ---- Ad spend, for cost per lead / customer (the Google Ads and Meta accounts chosen in Monthly reports) ----
 const spendCache = new Map<string, { at: number; v: Partial<Record<Channel, number>> }>();
-export async function adSpend(clientId: string, from: string, to: string): Promise<{ spend: Partial<Record<Channel, number>>; note: string | null }> {
+export async function adSpend(c: Pick<LiClient, "client_id" | "ads_account">, from: string, to: string): Promise<{ spend: Partial<Record<Channel, number>>; note: string | null }> {
+  const clientId = c.client_id;
   const { data: rs } = await db().from("report_settings").select("ads_account, meta_account").eq("client_id", clientId).maybeSingle();
-  const ads = (rs as { ads_account?: string | null } | null)?.ads_account, meta = (rs as { meta_account?: string | null } | null)?.meta_account;
-  if (!ads && !meta) return { spend: {}, note: "Choose the client's Google Ads and Meta accounts in Monthly reports to see costs." };
-  if (!process.env.WINDSOR_API_KEY) return { spend: {}, note: null };
-  const k = `${clientId}|${from}|${to}|${ads}|${meta}`;
+  const direct = c.ads_account ?? null; // connected on Lead sources: read from Google Ads itself
+  const ads = direct ? null : (rs as { ads_account?: string | null } | null)?.ads_account, meta = (rs as { meta_account?: string | null } | null)?.meta_account;
+  if (!direct && !ads && !meta) return { spend: {}, note: "Connect Google Ads on Lead sources (and Meta in Monthly reports) to see costs." };
+  const k = `${clientId}|${from}|${to}|${direct}|${ads}|${meta}`;
   const hit = spendCache.get(k);
   if (hit && Date.now() - hit.at < 30 * 60_000) return { spend: hit.v, note: null };
   const sum = (rows: Record<string, unknown>[]) => rows.reduce((s, r) => s + (Number(r.spend) || 0), 0);
+  const windsorOn = !!process.env.WINDSOR_API_KEY;
   const [g, f] = await Promise.all([
-    ads ? windsor("google_ads", { from, to, accounts: [ads], fields: ["date", "spend"], maxRows: 5000 }).then(sum).catch(() => null) : null,
-    meta ? windsor("facebook", { from, to, accounts: [meta], fields: ["date", "spend"], maxRows: 5000 }).then(sum).catch(() => null) : null,
+    direct ? adsSpend(direct, from, to).then((x) => x.spend).catch(() => null)
+    : ads && windsorOn ? windsor("google_ads", { from, to, accounts: [ads], fields: ["date", "spend"], maxRows: 5000 }).then(sum).catch(() => null) : null,
+    meta && windsorOn ? windsor("facebook", { from, to, accounts: [meta], fields: ["date", "spend"], maxRows: 5000 }).then(sum).catch(() => null) : null,
   ]);
   const v: Partial<Record<Channel, number>> = {};
   if (g != null) v.google_ads = Math.round(g * 100) / 100;
   if (f != null) v.meta = Math.round(f * 100) / 100;
   spendCache.set(k, { at: Date.now(), v });
   return { spend: v, note: null };
+}
+
+// ---- Connected accounts (migration 0030) ----
+const CONN_SETUP = "Run supabase/migrations/0030_lead_intel_connections.sql in the Supabase SQL editor to connect accounts here.";
+const connErr = (m: string) => (/ads_account|ads_name|gbp_name|gbp_location|callrail|source_sync|li_daily|schema cache/.test(m) ? CONN_SETUP : m);
+
+async function connectorRow(id: string): Promise<ConnectorRow | null> {
+  const { data, error } = await db().from("li_clients").select("id, key, ads_account, gbp_location, callrail, source_sync").eq("id", id).single();
+  return error ? null : (data as ConnectorRow);
+}
+
+export async function clientDaily(me: Profile, id: string): Promise<LiDaily[]> {
+  await getLiClient(me, id);
+  const { data, error } = await db().from("li_daily").select("day, calls, website_clicks, directions").eq("li_client", id).order("day");
+  return error ? [] : (data as LiDaily[]);
+}
+
+export async function setConnection(me: Profile, id: string, patch: { ads_account?: string | null; gbp_location?: string | null; name?: string | null }) {
+  if (!isManager(me)) throw new Error("Only owners and admins can connect accounts.");
+  const p: Record<string, unknown> = {};
+  if (patch.ads_account !== undefined) {
+    if (patch.ads_account && !/^\d{6,12}(@\d{6,12})?$/.test(patch.ads_account)) throw new Error("Choose the Google Ads account again.");
+    p.ads_account = patch.ads_account; p.ads_name = patch.ads_account ? text(patch.name, 200) : null;
+  }
+  if (patch.gbp_location !== undefined) {
+    if (patch.gbp_location && !/^gbp:accounts\/[\w-]+\/locations\/[\w-]+$/.test(patch.gbp_location)) throw new Error("Choose the Business Profile listing again.");
+    p.gbp_location = patch.gbp_location; p.gbp_name = patch.gbp_location ? text(patch.name, 200) : null;
+  }
+  const { data: cur } = await db().from("li_clients").select("source_sync").eq("id", id).single();
+  const sync = { ...((cur?.source_sync as Record<string, unknown>) ?? {}) };
+  if ("ads_account" in p) delete sync.ads;
+  if ("gbp_location" in p) delete sync.gbp;
+  const { error } = await db().from("li_clients").update({ ...p, source_sync: sync }).eq("id", id);
+  if (error) throw new Error(connErr(error.message));
+}
+
+// CallRail: with the key alone, gives the companies to choose from (or connects the only one);
+// with a company, saves it and asks CallRail to send each call here instantly.
+export async function connectCallrail(me: Profile, id: string, key: string, company?: string): Promise<{ companies?: { id: string; name: string }[]; connected?: string; webhook?: boolean }> {
+  if (!isManager(me)) throw new Error("Only owners and admins can connect accounts.");
+  const c = await getLiClient(me, id);
+  const list = await callrailCompanies(key);
+  const pick = company ? list.find((x) => x.id === company) : list.length === 1 ? list[0] : null;
+  if (!pick) return { companies: list };
+  const [account, companyId] = pick.id.split(":");
+  const cr = { key: key.trim(), account, company: companyId, company_name: pick.name };
+  const webhook = await callrailWebhook(cr, `${appUrl()}/api/leads/in/${c.key}`);
+  const { data: cur } = await db().from("li_clients").select("source_sync").eq("id", id).single();
+  const sync = { ...((cur?.source_sync as Record<string, unknown>) ?? {}) }; delete sync.callrail;
+  const { error } = await db().from("li_clients").update({ callrail: { ...cr, webhook }, source_sync: sync }).eq("id", id);
+  if (error) throw new Error(connErr(error.message));
+  return { connected: pick.name, webhook };
+}
+
+export async function disconnectCallrail(me: Profile, id: string) {
+  if (!isManager(me)) throw new Error("Only owners and admins can change this.");
+  const { error } = await db().from("li_clients").update({ callrail: null }).eq("id", id);
+  if (error) throw new Error(connErr(error.message));
+}
+
+export async function readSourceNow(me: Profile, id: string, source: SourceKey) {
+  await getLiClient(me, id);
+  const r = await connectorRow(id);
+  if (!r) throw new Error(CONN_SETUP);
+  await syncConnectors(r, source);
+  const { data } = await db().from("li_clients").select("source_sync").eq("id", id).single();
+  const err = (data?.source_sync as Record<string, { error: string | null }> | null)?.[source]?.error;
+  if (err) throw new Error(err);
 }

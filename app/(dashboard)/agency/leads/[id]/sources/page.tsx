@@ -35,7 +35,7 @@ export default async function LeadSourcesPage({ params }: { params: Promise<{ id
       if (!s.last || l.received_at > s.last) s.last = l.received_at;
     }
   }
-  const connected = [client.snippet_seen_at, client.crm_account, stats.via.google_ads_form, stats.via.webhook, stats.channel.phone].filter(Boolean).length;
+  const connected = [client.snippet_seen_at, client.crm_account, client.ads_account || stats.via.google_ads_form, client.gbp_location, client.callrail || stats.channel.phone, stats.via.webhook].filter(Boolean).length;
   return (
     <main className="dash ag-page li-page">
       <LeadIntelHeader client={client} tab="sources" connected={connected} />

@@ -18,7 +18,7 @@ export const PAID: Channel[] = ["google_ads", "meta"];
 export const LI_STATUS = { new: "New", contacted: "Contacted", qualified: "Qualified", won: "Won", lost: "Lost" } as const;
 export type LiStatus = keyof typeof LI_STATUS;
 
-export const VIA = { snippet: "Website snippet", ghl: "GoHighLevel", monday: "monday.com", google_ads_form: "Google Ads lead form", webhook: "Lead address", manual: "Added by hand" } as const;
+export const VIA = { snippet: "Website snippet", ghl: "GoHighLevel", monday: "monday.com", google_ads: "Google Ads", google_ads_form: "Google Ads lead form", callrail: "CallRail", webhook: "Lead address", manual: "Added by hand" } as const;
 export type Via = keyof typeof VIA;
 export const fromCrm = (l: Pick<LiLead, "via">) => l.via === "ghl" || l.via === "monday";
 
@@ -35,7 +35,12 @@ export type LiClient = {
   id: string; client_id: string; name: string; website: string | null; services: string[]; team: string[];
   key: string; crm_account: string | null; synced_at: string | null; sync_error: string | null;
   snippet_seen_at: string | null; snippet_host: string | null; created_at: string;
+  // Migration 0030 (null before it's run):
+  ads_account?: string | null; ads_name?: string | null; gbp_location?: string | null; gbp_name?: string | null;
+  callrail?: { company_name: string; webhook: boolean } | null; // the API key never leaves the server
+  source_sync?: Partial<Record<"ads" | "gbp" | "callrail", { at: string; error: string | null }>> | null;
 };
+export type LiDaily = { day: string; calls: number; website_clicks: number; directions: number };
 export type LiClientRow = LiClient & { last_lead: string | null; times: string[] }; // times: received_at of each lead
 
 // Which channel a source name means ("Facebook Lead Ad", "google / cpc", "GMB", "Organic search"…).

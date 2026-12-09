@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ago, type LiClient } from "@/lib/lead-intel-shared";
-import { connectCrmAccount, removeLeadClient, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
+import { adsAccountList, connectCallrailAction, connectCrmAccount, disconnectCallrailAction, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
@@ -53,7 +53,14 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
     return [`● ${crmName ?? "Connected"}${client.synced_at ? ` · read ${when(client.synced_at)}` : " · first read when the Overview opens"}`, "on"];
   };
 
-  const cards: { name: string; mark: string; tint: string; ink: string; how: string; status: [string, Tone]; steps: React.ReactNode[]; gets: string }[] = [
+  // A connected account's line: its name, when it was last read, or what went wrong.
+  const syncStatus = (k: "ads" | "gbp" | "callrail", label: string, st?: Stat): [string, Tone] => {
+    const s = client.source_sync?.[k];
+    if (s?.error) return [`◐ ${label.slice(2)} · ${s.error}`, "warn"];
+    return [`${label}${st?.month != null ? ` · ${st.month} this month` : ""}${s ? ` · read ${when(s.at)}` : " · read when the Overview opens"}`, "on"];
+  };
+
+  const cards: { name: string; mark: string; tint: string; ink: string; how: string; status: [string, Tone]; connect?: React.ReactNode; steps: React.ReactNode[]; gets: string }[] = [
     {
       name: "Website forms", mark: "WEB", tint: "#e6f4ec", ink: "#1f6b3d", how: "Snippet · instant",
       status: client.snippet_seen_at ? [`● Installed on ${client.snippet_host ?? "the site"} · seen ${when(client.snippet_seen_at)}${stats.via.snippet ? ` · ${stats.via.snippet.month} leads this month` : ""}`, now && now - Date.parse(client.snippet_seen_at) > 3 * 86_400_000 ? "warn" : "on"] : ["○ Snippet not seen yet", "off"],
@@ -67,10 +74,11 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       gets: "Every new contact, its source, and its pipeline stage.",
     },
     {
-      name: "Google Ads lead forms", mark: "G", tint: "#fff0e8", ink: "#c2410c", how: "Webhook · instant",
-      status: stats.via.google_ads_form ? [seen(stats.via.google_ads_form)!, "on"] : ["○ Not set up", "off"],
-      steps: ["Google Ads → Assets → Lead form → open the form → Lead delivery → Webhook integration.", <>Webhook URL: the lead address. Key: the secret key{canManage ? " (above)" : " (ask an owner or admin)"}.</>, "Click “Send test data”: it shows up in the Overview's live feed."],
-      gets: "Contact details and the form's questions. Ad clicks that fill a website form are tagged by the snippet.",
+      name: "Google Ads", mark: "G", tint: "#fff0e8", ink: "#c2410c", how: "Connected account · read every 3 min",
+      status: client.ads_account ? syncStatus("ads", `● ${client.ads_name ?? client.ads_account.split("@")[0]}`, stats.via.google_ads) : stats.via.google_ads_form ? [seen(stats.via.google_ads_form)!, "on"] : ["○ Not connected", "off"],
+      connect: canManage && <AccountPicker clientId={client.id} kind="ads" current={client.ads_account ?? null} currentName={client.ads_name ?? null} onMsg={setMsg} />,
+      steps: ["Click “Choose account” and pick the client's Google Ads account (any account your agency Google Ads login can see).", "Every lead-form lead comes in by itself, with the campaign and the form's answers. The ad spend is read too, for cost per lead / customer.", <>Rather have them instantly? In the lead form: Lead delivery → Webhook → URL: the lead address, Key: the secret key{canManage ? " (above)" : ""}.</>],
+      gets: "Lead-form leads with the campaign and answers, and the account's ad spend. Ad clicks that fill a website form are tagged by the snippet.",
     },
     {
       name: "Meta lead forms", mark: "f", tint: "#e8eefc", ink: "#2a4bb0", how: "Through GoHighLevel or Zapier · instant",
@@ -85,16 +93,18 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       gets: "Every item, its date, source column and stage.",
     },
     {
-      name: "Phone calls", mark: "TEL", tint: "#fdecea", ink: "#a3332a", how: "Call tracking · instant",
-      status: stats.channel.phone ? [seen(stats.channel.phone)!, "on"] : ["○ Not set up · optional, has a monthly cost", "off"],
-      steps: ["Pick a call-tracking provider: CallRail (easiest) or Twilio (cheapest).", "Buy tracking numbers that forward to the client's phone; in the provider's webhook settings paste the lead address (“call completed”).", "Use a different number on Google Business Profile, ads and the website to see which channel made the phone ring."],
-      gets: "Caller number, call length, recording link and the number's source.",
+      name: "Phone calls (CallRail)", mark: "TEL", tint: "#fdecea", ink: "#a3332a", how: "Connected account · instant",
+      status: client.callrail ? syncStatus("callrail", `● ${client.callrail.company_name}${client.callrail.webhook ? " · instant" : ""}`, stats.via.callrail) : stats.channel.phone ? [seen(stats.channel.phone)!, "on"] : ["○ Not connected · optional, CallRail has a monthly cost", "off"],
+      connect: canManage && <CallrailConnect clientId={client.id} connected={client.callrail?.company_name ?? null} onMsg={setMsg} />,
+      steps: ["In CallRail: Settings → Integrations → API Keys → Create API V3 Key. Copy it and click “Connect CallRail”.", "Pick the client's company. RyzeIQ sets up the webhook in CallRail itself, so each call shows up when it ends.", "Use a different tracking number on Google Business Profile, ads and the website to see which channel made the phone ring."],
+      gets: "Caller number, call length, answered or missed, recording link and the number's source.",
     },
     {
-      name: "Google Business Profile", mark: "GBP", tint: "#e6f2fb", ink: "#0b6aa8", how: "Website clicks · instant",
-      status: stats.channel.gbp ? [seen(stats.channel.gbp)!, "on"] : ["○ No leads tagged yet", "off"],
-      steps: [<>In the Business Profile, set the website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code> so form leads from it are labelled.</>, "Google only shares call counts (daily, 2–3 days late): they're in Monthly reports › GMB.", "For each call with the caller's number, put a call-tracking number on the profile (Phone calls)."],
-      gets: "Leads from people who found the client on Google Maps.",
+      name: "Google Business Profile", mark: "GBP", tint: "#e6f2fb", ink: "#0b6aa8", how: "Connected listing · daily",
+      status: client.gbp_location ? syncStatus("gbp", `● ${client.gbp_name ?? "Listing connected"}`) : ["○ Not connected", "off"],
+      connect: canManage && <AccountPicker clientId={client.id} kind="gbp" current={client.gbp_location ?? null} currentName={client.gbp_name ?? null} onMsg={setMsg} />,
+      steps: ["Click “Choose listing” and pick the client's listing (from the Google accounts connected in Monthly reports › GMB).", "Calls, website clicks and direction requests show in the Overview's Channel scorecard. Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
+      gets: "Daily calls, website clicks and direction requests from Google Search and Maps.",
     },
     {
       name: "Zapier, Make & other tools", mark: "API", tint: "#f3f1ec", ink: "#3a3e47", how: "Webhook · instant",
@@ -122,6 +132,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
           <p>One line on the client&apos;s site catches every form and labels where the visitor came from: Google Ads (campaign + keyword), organic Google, Facebook, Instagram, direct.</p>
           <div className="li-code"><code className="li-code-green">{snippet}</code><Copy text={snippet} /></div>
           <p className="li-small">{client.snippet_seen_at ? <span className="li-ok-dark">● Installed · seen on {client.snippet_host ?? "the site"} {when(client.snippet_seen_at)}</span> : "○ Not seen yet: it reports in when someone opens the site."} · WordPress: paste it with the free “WPCode” plugin (Header).</p>
+          <EmailSnippet clientId={client.id} clientName={client.name} snippet={snippet} onMsg={setMsg} />
         </div>
       </section>
 
@@ -197,6 +208,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
               <div>
                 <h3>{c.name} <span className="note">{c.how}</span></h3>
                 <p className={`li-card-status li-${c.status[1]}`}>{c.status[0]}</p>
+                {c.connect}
               </div>
             </div>
             <ol>{c.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
@@ -217,5 +229,121 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
         </section>
       )}
     </>
+  );
+}
+
+type Msg = (m: { ok: boolean; text: string } | null) => void;
+
+// Google Ads account or Business Profile listing: load the list, choose, save.
+function AccountPicker({ clientId, kind, current, currentName, onMsg }: { clientId: string; kind: "ads" | "gbp"; current: string | null; currentName: string | null; onMsg: Msg }) {
+  const router = useRouter();
+  const [list, setList] = useState<{ id: string; name: string }[] | null>(null);
+  const [pick, setPick] = useState(current ?? "");
+  const [busy, setBusy] = useState(false);
+  const what = kind === "ads" ? "account" : "listing";
+  async function load() {
+    setBusy(true); onMsg(null);
+    const r = await safe(() => (kind === "ads" ? adsAccountList() : gbpLocationList()));
+    setBusy(false);
+    if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
+    setList(r.list);
+    const errs = "errors" in r ? (r.errors as string[]) : [];
+    if (errs.length) onMsg({ ok: false, text: errs.join(" ") });
+    if (!r.list.length) onMsg({ ok: false, text: kind === "ads" ? "Your Google Ads login can't see any client accounts." : "No Business Profile listings found. Connect the Google account that manages them in Monthly reports › GMB." });
+  }
+  async function save(value: string | null) {
+    setBusy(true); onMsg(null);
+    const name = value ? list?.find((x) => x.id === value)?.name ?? null : null;
+    const r = await safe(() => saveConnection(clientId, kind === "ads" ? { ads_account: value, name } : { gbp_location: value, name }));
+    setBusy(false);
+    if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
+    onMsg(value ? (r.warn ? { ok: false, text: `Saved, but reading it failed: ${r.warn}` } : { ok: true, text: `Connected ${name ?? ""}. ${kind === "ads" ? "Lead-form leads and ad spend" : "Calls, website clicks and directions"} now show in the Overview.` }) : { ok: true, text: "Disconnected." });
+    setList(null);
+    router.refresh();
+  }
+  if (!list) return (
+    <div className="li-connect">
+      <button type="button" className="btn-secondary btn-small" disabled={busy} onClick={load}>{busy ? "Loading…" : current ? `Change ${what}` : `Choose ${what}`}</button>
+      {current && <button type="button" className="btn-secondary btn-small" disabled={busy} onClick={async () => { setBusy(true); const r = await safe(() => readSource(clientId, kind)); setBusy(false); onMsg("error" in r ? { ok: false, text: r.error } : { ok: true, text: "Read just now." }); router.refresh(); }}>Read now</button>}
+      {current && <button type="button" className="btn-secondary btn-small tt-remove" disabled={busy} onClick={() => { if (confirm(`Disconnect ${currentName ?? `this ${what}`}?`)) save(null); }}>Disconnect</button>}
+    </div>
+  );
+  return (
+    <div className="li-connect">
+      <select className="li-input li-pick" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={`Google ${kind === "ads" ? "Ads account" : "Business Profile listing"}`}>
+        <option value="">Choose…</option>
+        {list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
+      <button type="button" className="btn-primary btn-small" disabled={busy || !pick || pick === current} onClick={() => save(pick)}>{busy ? "Connecting…" : "Save"}</button>
+      <button type="button" className="btn-secondary btn-small" onClick={() => setList(null)}>Cancel</button>
+    </div>
+  );
+}
+
+function CallrailConnect({ clientId, connected, onMsg }: { clientId: string; connected: string | null; onMsg: Msg }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [companies, setCompanies] = useState<{ id: string; name: string }[] | null>(null);
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true); onMsg(null);
+    const r = await safe(() => connectCallrailAction(clientId, key, pick || undefined));
+    setBusy(false);
+    if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
+    if (r.companies) { setCompanies(r.companies); onMsg({ ok: true, text: "Key accepted. Choose the client's company." }); return; }
+    onMsg({ ok: true, text: `Connected ${r.connected}.${r.webhook ? " Calls show up as soon as they end." : " Calls are read every 3 minutes (CallRail didn't allow the instant webhook)."}` });
+    setOpen(false); setKey(""); setCompanies(null); setPick("");
+    router.refresh();
+  }
+  if (!open) return (
+    <div className="li-connect">
+      <button type="button" className="btn-secondary btn-small" onClick={() => setOpen(true)}>{connected ? "Change CallRail" : "Connect CallRail"}</button>
+      {connected && <button type="button" className="btn-secondary btn-small" disabled={busy} onClick={async () => { setBusy(true); const r = await safe(() => readSource(clientId, "callrail")); setBusy(false); onMsg("error" in r ? { ok: false, text: r.error } : { ok: true, text: "Read just now." }); router.refresh(); }}>Read now</button>}
+      {connected && <button type="button" className="btn-secondary btn-small tt-remove" disabled={busy} onClick={async () => { if (!confirm("Disconnect CallRail?")) return; const r = await safe(() => disconnectCallrailAction(clientId)); onMsg("error" in r ? { ok: false, text: r.error } : { ok: true, text: "Disconnected." }); router.refresh(); }}>Disconnect</button>}
+    </div>
+  );
+  return (
+    <div className="li-connect-form">
+      <label className="ag-field">CallRail API key<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} disabled={!!companies} /></label>
+      {companies && (
+        <label className="ag-field">Company
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose…</option>
+            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="li-connect">
+        <button type="button" className="btn-primary" disabled={busy || key.trim().length < 20 || (!!companies && !pick)} onClick={go}>{busy ? "Checking…" : "Connect"}</button>
+        <button type="button" className="btn-secondary" onClick={() => { setOpen(false); setCompanies(null); setPick(""); }}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function EmailSnippet({ clientId, clientName, snippet, onMsg }: { clientId: string; clientName: string; snippet: string; onMsg: Msg }) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const body = `Hi,\n\nPlease add this one line to every page of ${clientName}'s website, just before </head>:\n\n${snippet}\n\nWordPress: install the free "WPCode" plugin → Code Snippets → Header & Footer → paste it in Header → Save.\nWix / Squarespace / Webflow / Shopify: Settings → Custom code (or Code injection) → Header → paste → Save / Publish.\n\nIt doesn't change how the site looks. It sends the site's form enquiries to our lead dashboard.\n\nThank you`;
+  const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(`Website code to add for ${clientName}`)}&body=${encodeURIComponent(body)}`;
+  if (!open) return <p className="li-small"><button type="button" className="li-darklink" onClick={() => setOpen(true)}>✉ Email it to the web developer</button></p>;
+  return (
+    <form className="li-email" onSubmit={async (e) => {
+      e.preventDefault();
+      setBusy(true); onMsg(null);
+      const r = await safe(() => emailSnippet(clientId, to));
+      setBusy(false);
+      if ("error" in r) onMsg({ ok: false, text: r.error });
+      else { onMsg({ ok: true, text: `Sent to ${to}, with the steps for WordPress, Wix, Squarespace, Webflow and Shopify.` }); setOpen(false); setTo(""); }
+    }}>
+      <label className="sr-only" htmlFor="li-dev-email">Web developer&apos;s email</label>
+      <input id="li-dev-email" type="email" placeholder="developer@example.com" value={to} onChange={(e) => setTo(e.target.value)} />
+      <button type="submit" className="li-copy" disabled={busy || !to.includes("@")}>{busy ? "Sending…" : "Send"}</button>
+      <a className="li-darklink" href={mailto}>Open in my email</a>
+      <button type="button" className="li-darklink" onClick={() => setOpen(false)}>Cancel</button>
+    </form>
   );
 }
