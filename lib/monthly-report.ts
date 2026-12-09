@@ -624,7 +624,7 @@ const RECS_SCHEMA = {
 };
 
 // Only the numbers that matter, so the prompt stays small.
-function digest(kind: string, d: any) {
+export function reportDigest(kind: string, d: any) {
   const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
   switch (kind) {
     case "ads": return { totals: d.totals, currency: d.currency, campaigns: d.campaigns?.slice(0, 8), topKeywords: d.keywords?.slice(0, 15), impressionShare: d.impressionShare };
@@ -650,7 +650,7 @@ You get this month's data per channel (with last month for comparison where pres
 - recommendations: 4-7 concrete actions for next month, most valuable first, each with why (from the data), the action, a priority and its area.
 - nextMonth: 3-5 short focus points.
 Plain, client-friendly British English. No markdown.`;
-  const input = JSON.stringify({ client, month: monthName(month), previousMonth: monthName(prevMonth(month)), data: Object.fromEntries(rows.map((r) => [r.kind, digest(r.kind, r.data)])) });
+  const input = JSON.stringify({ client, month: monthName(month), previousMonth: monthName(prevMonth(month)), data: Object.fromEntries(rows.map((r) => [r.kind, reportDigest(r.kind, r.data)])) });
   const { data } = await claudeJson<Omit<RecsReport, "month">>({ system, input, schema: RECS_SCHEMA, effort: "medium", maxTokens: 6000 });
   return { month, ...data };
 }

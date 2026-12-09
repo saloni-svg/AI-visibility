@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { currentProfile } from "@/lib/users";
 import AppHeader from "../components/AppHeader";
+import AgencyAssistant from "../components/AgencyAssistant";
 
 // Hosted (e.g. Vercel): let page requests and server actions run up to 5 minutes. Agent steps,
 // Keyword Planner lookups and AI checks can take a few minutes.
@@ -15,6 +16,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="app-top">
       <AppHeader email={user.email ?? "your account"} name={profile?.full_name} role={profile?.role}>{children}</AppHeader>
+      {profile && <AgencyAssistant />}
     </div>
   );
 }
