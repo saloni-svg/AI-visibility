@@ -200,3 +200,7 @@ input.li-input { width: 220px; }
   .li-page { grid-template-columns: minmax(0, 1fr); }
   .li-page > .li-bar { grid-column: 1; border-bottom: 0; flex-wrap: wrap; }
 }
+
+/* Less empty space under the top bar on Lead intelligence pages. */
+html body .dash.li-top { padding-top: 10px; }
+.li-top .page-header h1 { margin-top: 0; }

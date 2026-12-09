@@ -15,10 +15,9 @@ export default async function LeadIntelligencePage() {
   const taken = new Set(clients.map((c) => c.client_id));
 
   return (
-    <main className="dash ag-page">
+    <main className="dash ag-page li-top">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Lead intelligence</p>
           <h1>Lead intelligence</h1>
           <p className="note">Every lead your clients get, from every channel, as it comes in. Add a client, connect their lead sources, then click their name.</p>
         </div>

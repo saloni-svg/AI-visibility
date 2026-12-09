@@ -25,7 +25,7 @@ export default async function LeadClientPage({ params }: { params: Promise<{ id:
     );
   }
   return (
-    <main className="dash ag-page li-page">
+    <main className="dash ag-page li-page li-top">
       <LeadIntelHeader client={data.client} tab="overview" />
       <LeadIntelClient client={data.client} initial={data.leads} daily={data.daily} team={data.team.map((t) => ({ id: t.id, name: t.name }))} meId={me.id} canManage={canManageLi(me)} />
     </main>
