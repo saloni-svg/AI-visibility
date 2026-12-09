@@ -106,7 +106,7 @@ input.li-input { width: 220px; }
 .li-s-lost { background: var(--bad-soft); color: var(--bad); }
 .li-owner { max-width: 160px; }
 .li-more { padding: 12px 20px; }
-.li-pad { padding: 0 20px 16px; }
+.li-pad { padding: 0 20px 18px; margin: 0; }
 .li-quote { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .li-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; margin: 0 0 12px; }
 .li-facts div { min-width: 0; }
@@ -138,7 +138,9 @@ input.li-input { width: 220px; }
 .li-connect .is-on { border-color: var(--accent); color: var(--accent); }
 .li-connect-form { display: grid; gap: 10px; max-width: 620px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .li-connect-form .note { margin: 0; }
-.li-pick { flex: 1; min-width: 220px; max-width: 100%; }
+.li-pick { flex: 1 1 200px; min-width: 0; width: auto; max-width: 100%; text-overflow: ellipsis; }
+.li-card-top > div { flex: 1; min-width: 0; }
+.li-card .li-connect .btn-small { margin-top: 0; height: auto; }
 .li-card .li-connect { margin-top: 8px; }
 .li-card .li-connect-form { margin-top: 8px; }
 .li-email { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

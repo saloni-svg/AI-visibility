@@ -279,7 +279,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
               </tbody>
             </table>
           </div>
-        ) : <p className="note">No leads in this period.</p>}
+        ) : <p className="note li-pad">No leads in this period yet. They show here by channel as they come in.</p>}
       </section>
 
       <section className="card li-all" id="li-all">
