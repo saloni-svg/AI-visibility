@@ -25,7 +25,7 @@ const QUERIES: Record<string, string> = {
 // Changes (activity log) with a nicer name than the function name.
 const ACTIVITIES: Record<string, string> = {
   addClient: "Added agency client", updateClient: "Edited agency client", setClientHealth: "Changed client project status", removeClient: "Removed agency client",
-  addTask: "Added task", updateTask: "Edited task", setTaskStatus: "Changed task status", removeTask: "Removed task", attachTaskFile: "Attached file to task", removeTaskFile: "Removed file from task", addLead: "Added sales lead", updateLead: "Edited sales lead", setLeadStage: "Moved sales lead", removeLead: "Removed sales lead", editMonthlyReport: "Edited monthly report", resetMonthlyReport: "Reset monthly report edits", connectLeadSource: "Connected lead source", disconnectLeadSource: "Disconnected lead source", setUserDepartment: "Changed user department",
+  addTask: "Added task", updateTask: "Edited task", setTaskStatus: "Changed task status", removeTask: "Removed task", attachTaskFile: "Attached file to task", removeTaskFile: "Removed file from task", addLead: "Added sales lead", updateLead: "Edited sales lead", setLeadStage: "Moved sales lead", removeLead: "Removed sales lead", editMonthlyReport: "Edited monthly report", resetMonthlyReport: "Reset monthly report edits", connectLeadSource: "Connected lead source", addLeadClient: "Added client to Lead intelligence", updateLeadClient: "Changed Lead intelligence client", removeLeadClient: "Removed client from Lead intelligence", syncLeadSource: "Synced lead source", updateClientLead: "Updated client lead", removeClientLead: "Removed client lead", addClientLead: "Added client lead", sendTestLead: "Sent test lead", disconnectLeadSource: "Disconnected lead source", setUserDepartment: "Changed user department",
   updateCompetitors: "Changed competitors", updateCountries: "Changed countries", toggleTopicMonitoring: "Turned topic monitoring on/off",
   updateDraft: "Updated content draft", updatePageFix: "Updated page fix", addTrackedKeywords: "Added tracked keywords",
   removeTrackedKeyword: "Removed tracked keyword", createAuditProject: "Created audit project", saveTrackingLocation: "Saved tracking location",
@@ -42,13 +42,13 @@ const ACTIVITIES: Record<string, string> = {
 // Pages, for "Opened …" entries in the activity log.
 export const PAGE_NAMES: Record<string, string> = {
   "/": "Visibility overview", "/competitors": "Competitor research", "/changes": "Change explainer", "/prompts": "Prompt research",
-  "/keywords": "Keyword overview", "/agency": "Agency dashboard", "/monthly-reports": "Monthly reports", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
+  "/keywords": "Keyword overview", "/agency": "Agency dashboard", "/agency/leads": "Lead intelligence", "/monthly-reports": "Monthly reports", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
   "/audit": "Site audit", "/reviews": "Review management", "/tracking": "Prompt tracking", "/analyze": "Analysis", "/profile": "Profile",
 };
 
 // Polling and read-only calls: not logged (they'd bury everything else).
 const SKIP = new Set(["stepAnalysis", "stepContentAgent", "siteIndexStep", "positionCheckStep", "siteAuditStep", "reviewsStep",
-  "trackingRunStep", "stepSeoPlan", "pageFixForGroup", "trackingCheckDetail", "googleBusinessLocations", "listWindsorAccounts"]);
+  "trackingRunStep", "stepSeoPlan", "leadUpdates", "leadSpend", "pageFixForGroup", "trackingCheckDetail", "googleBusinessLocations", "listWindsorAccounts"]);
 
 const words = (name: string) => name.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()).trim();
 export const kindOf = (action: string): LogKind => (QUERIES[action] ? "query" : "activity");

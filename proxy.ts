@@ -23,6 +23,7 @@ function claudeConnector(request: NextRequest): NextResponse | null {
   if (path === "/.well-known/oauth-protected-resource" || path.startsWith("/.well-known/oauth-protected-resource/")) return to("/api/oauth/resource");
   if (path === "/.well-known/oauth-authorization-server" || path.startsWith("/.well-known/oauth-authorization-server/") || path === "/.well-known/openid-configuration") return to("/api/oauth/metadata");
   if (path === "/api/mcp" || path.startsWith("/api/oauth/") || path.startsWith("/api/cron/")) return NextResponse.next(); // checked by their own tokens / CRON_SECRET
+  if (path.startsWith("/api/leads/in/") || path === "/t.js") return NextResponse.next(); // Lead intelligence: lead addresses and the website snippet (public)
   return null;
 }
 

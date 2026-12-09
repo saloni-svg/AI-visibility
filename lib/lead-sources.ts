@@ -120,7 +120,7 @@ async function mondayFolderNames(c: Pick<Conn, "token">, workspaces: string[]): 
 }
 
 // ---- The month's leads ----
-type Lead = { date: string; source: string; stage: string; status: "open" | "won" | "lost"; value: number };
+type Lead = { date: string; source: string; stage: string; status: "open" | "won" | "lost"; value: number; id?: string; name?: string; email?: string; phone?: string; at?: string };
 export type LeadTotals = { leads: number; won: number; lost: number; open: number; pipeline: number; wonValue: number };
 export type LeadsReport = {
   provider: LeadProvider; sourceName: string; month: string; prev: string;
@@ -216,8 +216,11 @@ async function mondayLeads(c: Conn, board: string, from: string, to: string, boa
     const status = text(it, statusCol) || String(it.group?.title ?? "") || "No status";
     const stage = boardIsStage ? boardName : status;
     const d = text(it, dateCol).slice(0, 10);
+    const at = String(it.created_at ?? "");
     return {
-      date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : String(it.created_at ?? "").slice(0, 10),
+      id: String(it.id), name: String(it.name ?? ""), at: /^\d{4}-\d{2}-\d{2}$/.test(d) && d !== at.slice(0, 10) ? `${d}T12:00:00Z` : at,
+      email: text(it, cols.find((x) => x.type === "email")), phone: text(it, cols.find((x) => x.type === "phone")),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : at.slice(0, 10),
       source: text(it, sourceCol) || "Not set",
       stage,
       status: boardIsStage && boardSays ? boardSays : classify(status),
@@ -238,6 +241,25 @@ const perDay = (dates: string[]) => {
   return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([date, leads]) => ({ date, leads }));
 };
 
+// A monday.com board, or every board of a workspace or folder counted together.
+async function mondayAll(c: Conn, board: string | undefined, from: string, to: string, problems: string[]): Promise<{ leads: Lead[]; sourceName: string }> {
+  if (!board) throw new Error("Choose the client's monday.com board.");
+  const group = board.match(/^(ws|folder)-(\d+)$/);
+  if (!group) {
+    const r = await mondayLeads(c, board, from, to);
+    return { leads: r.leads, sourceName: `${r.name} (${c.name})` };
+  }
+  const boards = (await mondayBoards(c)).filter((b) => (group[1] === "ws" ? String(b.workspace?.id) === group[2] : String(b.board_folder_id) === group[2]));
+  if (!boards.length) throw new Error("No boards found in that monday.com workspace or folder any more. Choose it again.");
+  const leads: Lead[] = [];
+  for (const b of boards) {
+    try { leads.push(...(await mondayLeads(c, b.id, from, to, true)).leads); }
+    catch (e) { problems.push(`${b.name}: ${(e as Error).message}`); }
+  }
+  const label = group[1] === "ws" ? boards[0].workspace?.name ?? "Workspace" : (await mondayFolderNames(c, [...new Set(boards.map((b) => String(b.workspace?.id ?? "")).filter(Boolean))]).catch(() => new Map())).get(group[2]) ?? "Folder";
+  return { leads, sourceName: `${label}: ${boards.map((b) => b.name).join(", ")}` };
+}
+
 export async function buildLeadsReport(account: string, month: string, prevMonth: string): Promise<LeadsReport> {
   const [provider, connId, board] = account.split(":");
   const c = (await connections()).find((x) => x.id === connId && x.provider === provider);
@@ -249,23 +271,8 @@ export async function buildLeadsReport(account: string, month: string, prevMonth
     const r = await ghlLeads(c, prev.from, cur.to, problems);
     all = r.leads; contacts = r.contacts;
   } else {
-    if (!board) throw new Error("Choose the client's monday.com board.");
-    const group = board.match(/^(ws|folder)-(\d+)$/);
-    if (group) {
-      // Every board of a workspace or folder, counted together.
-      const boards = (await mondayBoards(c)).filter((b) => (group[1] === "ws" ? String(b.workspace?.id) === group[2] : String(b.board_folder_id) === group[2]));
-      if (!boards.length) throw new Error("No boards found in that monday.com workspace or folder any more. Choose it again.");
-      all = [];
-      for (const b of boards) {
-        try { all.push(...(await mondayLeads(c, b.id, prev.from, cur.to, true)).leads); }
-        catch (e) { problems.push(`${b.name}: ${(e as Error).message}`); }
-      }
-      const label = group[1] === "ws" ? boards[0].workspace?.name ?? "Workspace" : (await mondayFolderNames(c, [...new Set(boards.map((b) => String(b.workspace?.id ?? "")).filter(Boolean))]).catch(() => new Map())).get(group[2]) ?? "Folder";
-      sourceName = `${label}: ${boards.map((b) => b.name).join(", ")}`;
-    } else {
-      const r = await mondayLeads(c, board, prev.from, cur.to);
-      all = r.leads; sourceName = `${r.name} (${c.name})`;
-    }
+    const r = await mondayAll(c, board, prev.from, cur.to, problems);
+    all = r.leads; sourceName = r.sourceName;
   }
   const inCur = (d: string) => d >= cur.from && d <= cur.to, inPrev = (d: string) => d >= prev.from && d <= prev.to;
   const lc = all.filter((l) => inCur(l.date)), lp = all.filter((l) => inPrev(l.date));
@@ -288,4 +295,59 @@ export async function buildLeadsReport(account: string, month: string, prevMonth
     hasValue: all.some((l) => l.value > 0),
     problems,
   };
+}
+
+// ---- Lead intelligence: one record per lead ----
+export type CrmLead = { id: string; name: string; email: string; phone: string; source: string; stage: string; status: "open" | "won" | "lost"; value: number; at: string };
+
+// Every lead added since `from` (YYYY-MM-DD) in the GoHighLevel sub-account or monday.com board /
+// workspace / folder, with its current stage.
+export async function crmLeadRecords(account: string, from: string): Promise<{ leads: CrmLead[]; problems: string[] }> {
+  const [provider, connId, board] = account.split(":");
+  const c = (await connections()).find((x) => x.id === connId && x.provider === provider);
+  if (!c) throw new Error("This GoHighLevel / monday.com connection was removed. Choose it again.");
+  const to = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const problems: string[] = [];
+  if (provider === "monday") {
+    const r = await mondayAll(c, board, from, to, problems);
+    return { leads: r.leads.filter((l) => l.id).map((l) => ({ id: l.id!, name: l.name ?? "", email: l.email ?? "", phone: l.phone ?? "", source: l.source, stage: l.stage, status: l.status, value: l.value, at: l.at || `${l.date}T12:00:00Z` })), problems };
+  }
+  const loc = c.location_id!;
+  const contacts: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await ghl(c, "/contacts/search", { method: "POST", body: {
+      locationId: loc, page, pageLimit: 500,
+      filters: [{ field: "dateAdded", operator: "range", value: { gte: `${from}T00:00:00.000Z`, lte: `${to}T23:59:59.999Z` } }],
+      sort: [{ field: "dateAdded", direction: "desc" }],
+    } });
+    const list = r?.contacts ?? [];
+    contacts.push(...list);
+    if (list.length < 500) break;
+  }
+  // Each contact's opportunity gives its stage, won / lost and value.
+  const opp = new Map<string, { stage: string; status: "open" | "won" | "lost"; value: number }>();
+  try {
+    const pipes = await ghl(c, `/opportunities/pipelines?locationId=${loc}`);
+    const stageName = new Map<string, string>();
+    for (const p of pipes?.pipelines ?? []) for (const s of p.stages ?? []) stageName.set(s.id, s.name);
+    for (let page = 1; page <= 50; page++) {
+      const r = await ghl(c, `/opportunities/search?location_id=${loc}&date=${usDate(from)}&endDate=${usDate(to)}&limit=100&page=${page}`);
+      const list = r?.opportunities ?? [];
+      for (const o of list) {
+        const id = o.contactId ?? o.contact?.id;
+        if (id) opp.set(id, { stage: stageName.get(o.pipelineStageId) ?? "", status: o.status === "won" ? "won" : o.status === "lost" || o.status === "abandoned" ? "lost" : "open", value: num(o.monetaryValue) });
+      }
+      if (list.length < 100) break;
+    }
+  } catch (e) { problems.push(`Stages couldn't be read (${(e as Error).message}).`); }
+  const leads = contacts.map((x): CrmLead => {
+    const o = opp.get(x.id);
+    const name = String(x.contactName || [x.firstName, x.lastName].filter(Boolean).join(" ") || x.companyName || "").trim();
+    return {
+      id: String(x.id), name, email: String(x.email ?? ""), phone: String(x.phone ?? ""),
+      source: String(x.source || x.attributionSource?.sessionSource || x.attributionSource?.medium || "").trim(),
+      stage: o?.stage ?? "", status: o?.status ?? "open", value: o?.value ?? 0, at: String(x.dateAdded ?? new Date().toISOString()),
+    };
+  });
+  return { leads, problems };
 }

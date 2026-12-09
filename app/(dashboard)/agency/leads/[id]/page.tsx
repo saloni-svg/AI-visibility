@@ -1,0 +1,33 @@
+import "../../agency.css";
+import "../leads.css";
+import { redirect } from "next/navigation";
+import { teamMembers } from "@/lib/agency";
+import { canManageLi, clientLeads, getLiClient } from "@/lib/lead-intel";
+import { currentProfile } from "@/lib/users";
+import LeadIntelClient from "../../../../components/LeadIntelClient";
+import LeadIntelHeader from "../../../../components/LeadIntelHeader";
+
+export const dynamic = "force-dynamic";
+
+export default async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const me = await currentProfile();
+  if (!me) redirect("/login");
+  let data;
+  try {
+    const [client, leads, team] = await Promise.all([getLiClient(me, id), clientLeads(me, id), teamMembers()]);
+    data = { client, leads, team };
+  } catch (e) {
+    return (
+      <main className="dash ag-page">
+        <section className="card empty-state empty-error"><h2>Can&apos;t open this client</h2><p className="note">{(e as Error).message}</p></section>
+      </main>
+    );
+  }
+  return (
+    <main className="dash ag-page li-page">
+      <LeadIntelHeader client={data.client} tab="overview" />
+      <LeadIntelClient client={data.client} initial={data.leads} team={data.team.map((t) => ({ id: t.id, name: t.name }))} meId={me.id} canManage={canManageLi(me)} />
+    </main>
+  );
+}

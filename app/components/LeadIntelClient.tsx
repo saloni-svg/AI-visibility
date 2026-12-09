@@ -1,0 +1,439 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ago, change, CHANNELS, duration, fromCrm, inRange, LI_STATUS, PAID, periodRange, PERIODS, VIA,
+  type Channel, type LiClient, type LiLead, type LiStatus, type Period,
+} from "@/lib/lead-intel-shared";
+import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates } from "../(dashboard)/agency/leads/actions";
+import Icon from "./Icon";
+
+async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
+  try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
+}
+
+type Person = { id: string; name: string };
+type Live = Pick<LiClient, "synced_at" | "sync_error" | "snippet_seen_at" | "snippet_host">;
+const POLL = 10_000;
+const DAY = 86_400_000;
+const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 2 : 0 });
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const who = (l: LiLead) => l.name || l.email || l.phone || "Unknown";
+const waiting = (l: LiLead) => !l.first_reply_at && l.status === "new";
+
+export default function LeadIntelClient({ client, initial, team, meId, canManage }: { client: LiClient; initial: LiLead[]; team: Person[]; meId: string; canManage: boolean }) {
+  const [leads, setLeads] = useState<Map<string, LiLead>>(() => new Map(initial.map((l) => [l.id, l])));
+  const [live, setLive] = useState<Live>(client);
+  const [checked, setChecked] = useState<number | null>(null);
+  const [now, setNow] = useState<number | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [period, setPeriod] = useState<Period>("month");
+  const [spend, setSpend] = useState<{ v: Partial<Record<Channel, number>>; note: string | null } | null>(null);
+  const [filter, setFilter] = useState<{ q: string; channel: string; status: string }>({ q: "", channel: "", status: "" });
+  const [show, setShow] = useState(50);
+  const [open, setOpen] = useState<LiLead | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const since = useRef(initial.reduce((m, l) => (l.updated_at > m ? l.updated_at : m), "1970-01-01T00:00:00Z"));
+  const known = useRef(new Set(initial.map((l) => l.id)));
+  const names = useMemo(() => new Map(team.map((t) => [t.id, t.name])), [team]);
+
+  // Live: ask for anything new or changed every 10 seconds (and when the tab comes back).
+  const poll = useCallback(async () => {
+    const r = await safe(() => leadUpdates(client.id, since.current));
+    if ("error" in r) return;
+    setChecked(Date.now());
+    setLive(r.client);
+    if (!r.leads.length) return;
+    const added = r.leads.filter((l) => !known.current.has(l.id)).map((l) => l.id);
+    added.forEach((id) => known.current.add(id));
+    for (const l of r.leads) if (l.updated_at > since.current) since.current = l.updated_at;
+    setLeads((cur) => { const next = new Map(cur); for (const l of r.leads) next.set(l.id, l); return next; });
+    if (added.length) {
+      setFresh((f) => new Set([...f, ...added]));
+      setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((id) => n.delete(id)); return n; }), 8000);
+    }
+  }, [client.id]);
+  useEffect(() => {
+    setNow(Date.now()); poll();
+    const t = setInterval(() => { if (!document.hidden) poll(); }, POLL);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const vis = () => { if (!document.hidden) poll(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(t); clearInterval(tick); document.removeEventListener("visibilitychange", vis); };
+  }, [poll]);
+
+  const range = useMemo(() => periodRange(period), [period]);
+  useEffect(() => {
+    if (period === "all") { setSpend({ v: {}, note: "Choose a period to see ad costs." }); return; }
+    setSpend(null);
+    const to = Number.isFinite(range.to) ? range.to - DAY : Date.now();
+    let off = false;
+    safe(() => leadSpend(client.id, isoDay(range.from), isoDay(to))).then((r) => { if (!off) setSpend("error" in r ? { v: {}, note: null } : { v: r.spend, note: r.note }); });
+    return () => { off = true; };
+  }, [client.id, period, range]);
+
+  const all = useMemo(() => [...leads.values()].sort((a, b) => b.received_at.localeCompare(a.received_at)), [leads]);
+  const inPeriod = useMemo(() => all.filter((l) => inRange(l.received_at, range.from, range.to)), [all, range]);
+  const prev = useMemo(() => (range.label ? all.filter((l) => inRange(l.received_at, range.prevFrom, range.prevTo)) : []), [all, range]);
+
+  const stats = useMemo(() => {
+    const won = inPeriod.filter((l) => l.status === "won");
+    const prevWon = prev.filter((l) => l.status === "won").length;
+    const today = now ? all.filter((l) => isoDay(Date.parse(l.received_at)) === isoDay(now)) : [];
+    const replied = inPeriod.filter((l) => l.first_reply_at);
+    const times = replied.map((l) => Date.parse(l.first_reply_at!) - Date.parse(l.received_at)).filter((x) => x >= 0);
+    const avg = times.length ? times.reduce((s, x) => s + x, 0) / times.length : null;
+    const fast = times.filter((x) => x <= 5 * 60_000).length;
+    const totalSpend = Object.values(spend?.v ?? {}).reduce((s, x) => s + (x ?? 0), 0);
+    return { won, prevWon, today, avg, fast, replies: times.length, totalSpend, wonValue: won.reduce((s, l) => s + (l.value ?? 0), 0) };
+  }, [inPeriod, prev, all, now, spend]);
+
+  const channels = useMemo(() => {
+    const m = new Map<Channel, { leads: number; won: number }>();
+    for (const l of inPeriod) { const r = m.get(l.channel) ?? { leads: 0, won: 0 }; r.leads++; if (l.status === "won") r.won++; m.set(l.channel, r); }
+    for (const c of PAID) if (spend?.v[c] && !m.has(c)) m.set(c, { leads: 0, won: 0 });
+    const rows = [...m].map(([c, r]) => {
+      const sp = PAID.includes(c) ? spend?.v[c] ?? null : 0;
+      return { c, ...r, spend: sp, cpl: sp && r.leads ? sp / r.leads : null, cpc: sp && r.won ? sp / r.won : null };
+    }).sort((a, b) => b.leads - a.leads);
+    const best = rows.filter((r) => r.cpc != null).sort((a, b) => a.cpc! - b.cpc!)[0]?.c;
+    return rows.map((r) => ({
+      ...r,
+      verdict: r.c === best && rows.filter((x) => x.cpc != null).length > 1 ? { t: "Best value – scale up", tone: "good" }
+        : r.spend && !r.won && r.leads >= 5 ? { t: "Many leads, no wins yet", tone: "warn" }
+        : r.spend && !r.leads ? { t: "Spending, no leads", tone: "bad" }
+        : r.spend === 0 && r.leads ? { t: "No ad cost", tone: "free" }
+        : r.won ? { t: "Bringing customers", tone: "info" } : { t: "–", tone: "none" },
+    }));
+  }, [inPeriod, spend]);
+
+  // What needs doing now.
+  const alerts = useMemo(() => {
+    if (!now) return [];
+    const out: { tone: string; title: string; detail: string; action?: { label: string; run: () => void } }[] = [];
+    const notYet = all.filter((l) => waiting(l) && !fromCrm(l) && now - Date.parse(l.received_at) < 7 * DAY);
+    if (notYet.length) out.push({ tone: "bad", title: `${notYet.length} lead${notYet.length > 1 ? "s" : ""} not contacted yet`, detail: notYet.slice(0, 3).map((l) => `${who(l)} (${ago(l.received_at, now)})`).join(" · "), action: { label: "Show", run: () => { setFilter({ q: "", channel: "", status: "waiting" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
+    if (live.sync_error) out.push({ tone: "bad", title: "GoHighLevel / monday.com couldn't be read", detail: live.sync_error, action: { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } } });
+    if (live.snippet_seen_at && now - Date.parse(live.snippet_seen_at) > 3 * DAY) out.push({ tone: "warn", title: "Website snippet quiet", detail: `Last seen on ${live.snippet_host ?? "the site"} ${ago(live.snippet_seen_at, now)}. Check it's still on the website.` });
+    // A channel that usually brings leads but has gone quiet.
+    const recent = all.filter((l) => now - Date.parse(l.received_at) < 60 * DAY && l.via !== "manual");
+    const by = new Map<Channel, number[]>();
+    for (const l of recent) { const t = by.get(l.channel) ?? []; t.push(Date.parse(l.received_at)); by.set(l.channel, t); }
+    for (const [c, t] of by) {
+      if (t.length < 5) continue;
+      const gap = 60 / t.length, quiet = (now - Math.max(...t)) / DAY;
+      if (quiet > Math.max(3, gap * 3)) out.push({ tone: "warn", title: `${CHANNELS[c].label} quiet for ${Math.floor(quiet)} days`, detail: `Usually about ${t.length >= 60 ? `${Math.round(t.length / 60)} a day` : `${Math.max(1, Math.round(t.length / 8.6))} a week`}. Check the ads, form or connection.` });
+    }
+    const stuck = all.filter((l) => (l.status === "contacted" || l.status === "qualified") && now - Date.parse(l.status_at) > 7 * DAY && now - Date.parse(l.received_at) < 90 * DAY);
+    if (stuck.length) out.push({ tone: "info", title: `${stuck.length} lead${stuck.length > 1 ? "s" : ""} waiting over 7 days`, detail: "Contacted or qualified, with no update since. Follow up.", action: { label: "Show", run: () => { setFilter({ q: "", channel: "", status: "stuck" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
+    return out;
+  }, [all, live, now, client.id]);
+
+  const table = useMemo(() => {
+    const q = filter.q.trim().toLowerCase();
+    return all.filter((l) => {
+      if (filter.channel && l.channel !== filter.channel) return false;
+      if (filter.status === "waiting") { if (!waiting(l) || fromCrm(l)) return false; }
+      else if (filter.status === "stuck") { if (!((l.status === "contacted" || l.status === "qualified") && now && now - Date.parse(l.status_at) > 7 * DAY)) return false; }
+      else if (filter.status && l.status !== filter.status) return false;
+      if (q && ![l.name, l.email, l.phone, l.message, l.campaign, l.keyword, l.source_label].some((x) => x?.toLowerCase().includes(q))) return false;
+      return true;
+    }).filter((l) => filter.status === "waiting" || filter.status === "stuck" || filter.q || inRange(l.received_at, range.from, range.to));
+  }, [all, filter, range, now]);
+
+  async function patch(l: LiLead, p: { status?: LiStatus; owner?: string | null; contacted?: boolean }) {
+    const r = await safe(() => changeLiLead(l.id, p));
+    if ("error" in r) { setNotice(r.error); return; }
+    setNotice(null);
+    poll();
+  }
+
+  function exportCsv() {
+    const head = ["Received", "Name", "Email", "Phone", "Channel", "Source", "Campaign", "Keyword", "Page", "Status", "Stage", "Handled by", "First reply", "Value", "Message"];
+    const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = table.map((l) => [l.received_at, l.name, l.email, l.phone, CHANNELS[l.channel].label, l.source_label, l.campaign, l.keyword, l.page, LI_STATUS[l.status], l.stage, l.owner ? names.get(l.owner) : "", l.first_reply_at, l.value, l.message].map(cell).join(","));
+    const blob = new Blob([[head.map(cell).join(","), ...lines].join("\n")], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${client.name} leads.csv`; a.click(); URL.revokeObjectURL(a.href);
+  }
+
+  const leadsChange = change(inPeriod.length, prev.length, range.label);
+  const wonRate = inPeriod.length ? stats.won.length / inPeriod.length : 0;
+  const prevRate = prev.length ? stats.prevWon / prev.length : 0;
+  const rateDiff = range.label && prev.length ? Math.round((wonRate - prevRate) * 100) : null;
+  const liveAge = checked && now ? Math.max(0, Math.round((now - checked) / 1000)) : null;
+
+  return (
+    <>
+      <div className="li-bar">
+        <span className={`li-badge${liveAge != null && liveAge < 60 ? "" : " is-off"}`}><span className="li-dot" aria-hidden="true" />{liveAge == null ? "Connecting…" : `Live · updated ${liveAge < 2 ? "just now" : `${liveAge} sec ago`}`}</span>
+        <label className="li-inline">Period
+          <select className="li-input" value={period} onChange={(e) => { setPeriod(e.target.value as Period); setShow(50); }}>
+            {Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add lead</button>
+      </div>
+      {notice && <p className="field-error" role="alert">{notice}</p>}
+
+      {!all.length && (
+        <section className="card li-empty">
+          <p><b>No leads yet.</b> Connect where {client.name}&apos;s leads come from: the website snippet, GoHighLevel or monday.com, Google Ads lead forms, call tracking.</p>
+          <Link href={`/agency/leads/${client.id}/sources`} className="btn-primary">Set up lead sources →</Link>
+        </section>
+      )}
+
+      <div className="li-kpis">
+        <Kpi label={`Leads · ${PERIODS[period].toLowerCase()}`} value={String(inPeriod.length)} sub={leadsChange.text} tone={leadsChange.tone} />
+        <Kpi label="Today" value={String(stats.today.length)} sub={(() => { const n = stats.today.filter((l) => waiting(l) && !fromCrm(l)).length; return n ? `${n} still not contacted` : stats.today.length ? "All contacted" : "None yet today"; })()} tone={stats.today.some((l) => waiting(l) && !fromCrm(l)) ? "warn" : "flat"} />
+        <Kpi label="Won" value={String(stats.won.length)} sub={stats.wonValue ? `${money(stats.wonValue)} won value` : range.label ? `${stats.prevWon} ${range.label}` : ""} tone="good" />
+        <Kpi label="Conversion rate" value={inPeriod.length ? pct(stats.won.length, inPeriod.length) : "–"} sub={rateDiff == null ? "Leads that became customers" : rateDiff === 0 ? `Same as ${range.label}` : `${rateDiff > 0 ? "▲" : "▼"} ${Math.abs(rateDiff)} pts vs ${range.label}`} tone={rateDiff == null || rateDiff === 0 ? "flat" : rateDiff > 0 ? "good" : "bad"} />
+        <Kpi label={stats.won.length ? "Cost per customer" : "Cost per lead"} value={!spend ? "…" : !stats.totalSpend ? "–" : money(stats.totalSpend / (stats.won.length || inPeriod.length || 1))} sub={!spend ? "Reading ad spend…" : stats.totalSpend ? `Ad spend ${money(stats.totalSpend)} ÷ ${stats.won.length ? `${stats.won.length} won` : `${inPeriod.length} leads`}` : spend.note ?? "No ad spend found for this period"} tone="flat" />
+      </div>
+
+      <div className="li-row">
+        <section className="li-speed">
+          <h2>Speed to lead</h2>
+          <p className="li-speed-sub">Leads answered within 5 minutes are far more likely to buy.</p>
+          <div className="li-speed-nums">
+            <div><span>Avg. first reply</span><b>{stats.avg == null ? "–" : duration(stats.avg)}</b><small>{stats.replies ? `from ${stats.replies} replied lead${stats.replies > 1 ? "s" : ""}` : "Mark leads contacted to measure it"}</small></div>
+            <div><span>Replied in 5 min</span><b>{stats.replies ? pct(stats.fast, stats.replies) : "–"}</b><small>{stats.replies ? `${stats.fast} of ${stats.replies}` : "–"}</small></div>
+          </div>
+          <h3>Needs attention now</h3>
+          {alerts.length ? (
+            <ul className="li-alerts">
+              {alerts.map((a, i) => (
+                <li key={i} className={`li-alert li-alert-${a.tone}`}>
+                  <div><b>{a.title}</b><span>{a.detail}</span></div>
+                  {a.action && <button type="button" onClick={a.action.run}>{a.action.label}</button>}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="li-allgood">All clear: every lead has been contacted and every source is sending.</p>}
+        </section>
+
+        <section className="card li-feed">
+          <div className="li-sec-head"><h2>Live feed</h2><span className="note">New leads appear here within seconds</span></div>
+          {all.length ? (
+            <ul>
+              {all.slice(0, 7).map((l) => (
+                <li key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
+                  <span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />
+                  <div className="li-feed-main">
+                    <div className="li-feed-top">
+                      <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{who(l)}</button>
+                      <span className="li-chip">{CHANNELS[l.channel].label}</span>
+                      <span className="note">{[l.source_label && l.source_label !== CHANNELS[l.channel].label ? l.source_label : null, l.campaign, l.keyword && `“${l.keyword}”`, VIA[l.via]].filter(Boolean).join(" · ")}</span>
+                    </div>
+                    {(l.message || l.page) && <p className="li-feed-msg">{l.message ? `“${l.message.slice(0, 140)}${l.message.length > 140 ? "…" : ""}”` : l.page}</p>}
+                  </div>
+                  <span className="note li-when">{now ? ago(l.received_at, now) : ""}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="note">Waiting for the first lead…</p>}
+        </section>
+      </div>
+
+      <section className="card li-score">
+        <div className="li-sec-head">
+          <div><h2>Channel scorecard</h2><p className="note">Not just how many leads, but which channel brings paying customers ({PERIODS[period].toLowerCase()}).</p></div>
+          <span className="note">Spend from Google Ads &amp; Meta (Monthly reports accounts)</span>
+        </div>
+        {channels.length ? (
+          <div className="ag-table-wrap">
+            <table className="ag-table li-table">
+              <thead><tr><th>Channel</th><th className="li-right">Leads</th><th className="li-right">Won</th><th className="li-right">Win rate</th><th className="li-right">Spend</th><th className="li-right">Cost / lead</th><th className="li-right">Cost / customer</th><th>Verdict</th></tr></thead>
+              <tbody>
+                {channels.map((r) => (
+                  <tr key={r.c}>
+                    <td><button type="button" className="li-linkbtn li-chan" onClick={() => { setFilter({ q: "", channel: r.c, status: "" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); }}><span className="li-sq" style={{ background: CHANNELS[r.c].color }} aria-hidden="true" />{CHANNELS[r.c].label}</button></td>
+                    <td className="li-right">{r.leads}</td>
+                    <td className="li-right">{r.won}</td>
+                    <td className="li-right">{pct(r.won, r.leads)}</td>
+                    <td className="li-right muted">{r.spend == null ? (spend ? "–" : "…") : r.spend ? money(r.spend) : "–"}</td>
+                    <td className="li-right">{r.cpl != null ? money(r.cpl) : "–"}</td>
+                    <td className="li-right"><b>{r.cpc != null ? money(r.cpc) : r.spend && !r.won ? "No wins yet" : "–"}</b></td>
+                    <td><span className={`li-verdict li-v-${r.verdict.tone}`}>{r.verdict.t}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="note">No leads in this period.</p>}
+      </section>
+
+      <section className="card li-all" id="li-all">
+        <div className="li-sec-head">
+          <h2>{filter.status === "waiting" ? "Not contacted yet" : filter.status === "stuck" ? "Waiting over 7 days" : "All leads"} <span className="muted">({table.length})</span></h2>
+          <div className="li-tools">
+            <label className="sr-only" htmlFor="li-q">Search leads</label>
+            <input id="li-q" className="li-input" placeholder="Search name, phone, email…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+            <select className="li-input" aria-label="Channel" value={filter.channel} onChange={(e) => setFilter({ ...filter, channel: e.target.value })}>
+              <option value="">All channels</option>
+              {Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+            <select className="li-input" aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+              <option value="">All statuses</option>
+              {Object.entries(LI_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <option value="waiting">Not contacted yet</option>
+              <option value="stuck">Waiting over 7 days</option>
+            </select>
+            <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!table.length}>Export CSV</button>
+          </div>
+        </div>
+        {table.length ? (
+          <div className="ag-table-wrap">
+            <table className="ag-table li-table">
+              <thead><tr><th>Lead</th><th>Source</th><th>Campaign / keyword</th><th>Status</th><th>Handled by</th><th>First reply</th><th>Received</th></tr></thead>
+              <tbody>
+                {table.slice(0, show).map((l) => (
+                  <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
+                    <td><button type="button" className="li-linkbtn" onClick={() => setOpen(l)}><b>{who(l)}</b></button><div className="note">{[l.email, l.phone].filter(Boolean).join(" · ")}</div></td>
+                    <td><span className="li-src"><span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />{CHANNELS[l.channel].label}</span><div className="note">{VIA[l.via]}</div></td>
+                    <td className="li-camp">{[l.campaign, l.keyword && `“${l.keyword}”`].filter(Boolean).join(" · ") || <span className="muted">{l.page ? shortPage(l.page) : "–"}</span>}</td>
+                    <td>
+                      {fromCrm(l)
+                        ? <><span className={`li-status li-s-${l.status}`}>{LI_STATUS[l.status]}</span>{l.stage && <div className="note">{l.stage}</div>}</>
+                        : <select className={`li-status-pick li-s-${l.status}`} aria-label={`Status of ${who(l)}`} value={l.status} onChange={(e) => patch(l, { status: e.target.value as LiStatus })}>
+                            {Object.entries(LI_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>}
+                    </td>
+                    <td>
+                      <select className="li-input li-owner" aria-label={`Who handles ${who(l)}`} value={l.owner ?? ""} onChange={(e) => patch(l, { owner: e.target.value || null })}>
+                        <option value="">Unassigned</option>
+                        {team.map((t) => <option key={t.id} value={t.id}>{t.id === meId ? `${t.name} (me)` : t.name}</option>)}
+                      </select>
+                    </td>
+                    <td>{l.first_reply_at ? <span className={Date.parse(l.first_reply_at) - Date.parse(l.received_at) <= 5 * 60_000 ? "li-good" : Date.parse(l.first_reply_at) - Date.parse(l.received_at) <= 3_600_000 ? "" : "li-warn"}>{duration(Date.parse(l.first_reply_at) - Date.parse(l.received_at))}</span>
+                      : <button type="button" className="btn-secondary btn-small" onClick={() => patch(l, { contacted: true })}>Mark contacted</button>}</td>
+                    <td className="muted li-nowrap">{when(l.received_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {table.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({table.length - show} left)</button></div>}
+          </div>
+        ) : <p className="note li-pad">No leads match.</p>}
+      </section>
+
+      {open && <LeadView lead={leads.get(open.id) ?? open} owner={names} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); poll(); }} onRemoved={(id) => { setLeads((m) => { const n = new Map(m); n.delete(id); return n; }); setOpen(null); }} />}
+      {adding && <AddLead clientId={client.id} team={team} onClose={() => setAdding(false)} onDone={() => { setAdding(false); poll(); }} />}
+    </>
+  );
+}
+
+const shortPage = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? x.hostname : x.pathname; } catch { return u; } };
+
+function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone: string }) {
+  return (
+    <div className="card li-kpi">
+      <span className="li-kpi-label">{label}</span>
+      <span className="li-kpi-value">{value}</span>
+      {sub && <span className={`li-kpi-sub li-${tone}`}>{sub}</span>}
+    </div>
+  );
+}
+
+function LeadView({ lead: l, owner, canManage, onClose, onChanged, onRemoved }: { lead: LiLead; owner: Map<string, string>; canManage: boolean; onClose: () => void; onChanged: () => void; onRemoved: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const facts: [string, string | null][] = [
+    ["Email", l.email], ["Phone", l.phone], ["Channel", CHANNELS[l.channel].label], ["Source", l.source_label], ["Came in through", VIA[l.via]],
+    ["Campaign", l.campaign], ["Keyword", l.keyword], ["Page", l.page], ["Status", LI_STATUS[l.status]], ["Stage", l.stage],
+    ["Handled by", l.owner ? owner.get(l.owner) ?? "–" : "Unassigned"], ["Value", l.value != null ? money(l.value) : null],
+    ["Received", when(l.received_at)], ["First reply", l.first_reply_at ? `${when(l.first_reply_at)} (${duration(Date.parse(l.first_reply_at) - Date.parse(l.received_at))})` : "Not yet"],
+  ];
+  async function run(fn: () => Promise<{ ok: true } | { error: string }>, done: () => void) {
+    setBusy(true); setError(null);
+    const r = await safe(fn);
+    setBusy(false);
+    if ("error" in r) setError(r.error); else done();
+  }
+  return (
+    <div className="ag-modal" role="dialog" aria-modal="true" aria-labelledby="li-lead-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="ag-form">
+        <div className="ag-form-head">
+          <h2 id="li-lead-title">{who(l)}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          {l.message && <blockquote className="li-quote">{l.message}</blockquote>}
+          <dl className="li-facts">
+            {facts.filter(([, v]) => v).map(([k, v]) => (
+              <div key={k}><dt>{k}</dt><dd>{k === "Page" && v ? <a href={v} target="_blank" rel="noreferrer">{v}</a> : k === "Email" ? <a href={`mailto:${v}`}>{v}</a> : k === "Phone" ? <a href={`tel:${v}`}>{v}</a> : v}</dd></div>
+            ))}
+          </dl>
+          {Object.keys(l.details ?? {}).length > 0 && (
+            <>
+              <h3 className="li-h3">Everything they sent</h3>
+              <dl className="li-facts">{Object.entries(l.details).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl>
+            </>
+          )}
+          {fromCrm(l) && <p className="note">This lead&apos;s stage comes from {VIA[l.via]}: change it there and it updates here within a few minutes.</p>}
+          {error && <p className="field-error" role="alert">{error}</p>}
+        </div>
+        <div className="ag-form-foot">
+          {canManage && <button type="button" className="btn-secondary tt-remove" disabled={busy} onClick={() => { if (confirm(`Remove ${who(l)}? This can't be undone.`)) run(() => deleteLiLead(l.id), () => onRemoved(l.id)); }}>Remove lead</button>}
+          {!l.first_reply_at && <button type="button" className="btn-secondary" disabled={busy} onClick={() => run(() => changeLiLead(l.id, { contacted: true }), onChanged)}>Mark contacted</button>}
+          <button type="button" className="btn-primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddLead({ clientId, team, onClose, onDone }: { clientId: string; team: Person[]; onClose: () => void; onDone: () => void }) {
+  const local = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const [f, setF] = useState({ name: "", email: "", phone: "", channel: "manual", message: "", received_at: local(), owner: "", value: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    const r = await safe(() => addLiLead(clientId, { ...f, received_at: new Date(f.received_at).toISOString(), owner: f.owner || null, value: f.value === "" ? null : Number(f.value) }));
+    setBusy(false);
+    if ("error" in r) setError(r.error); else onDone();
+  }
+  return (
+    <div className="ag-modal" role="dialog" aria-modal="true" aria-labelledby="li-addlead-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="ag-form" onSubmit={submit} noValidate>
+        <div className="ag-form-head">
+          <h2 id="li-addlead-title">Add a lead</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </div>
+        <div className="ag-form-body">
+          <p className="note">For walk-ins, calls taken directly or referrals. Leads from connected sources come in by themselves.</p>
+          <div className="ag-grid">
+            <label className="ag-field">Name<input value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus maxLength={160} /></label>
+            <label className="ag-field">Where did it come from?
+              <select value={f.channel} onChange={(e) => set("channel", e.target.value)}>
+                {Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </label>
+            <label className="ag-field">Email<input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></label>
+            <label className="ag-field">Phone<input value={f.phone} onChange={(e) => set("phone", e.target.value)} /></label>
+            <label className="ag-field">Received<input type="datetime-local" value={f.received_at} onChange={(e) => set("received_at", e.target.value)} /></label>
+            <label className="ag-field">Handled by
+              <select value={f.owner} onChange={(e) => set("owner", e.target.value)}>
+                <option value="">Nobody yet</option>
+                {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
+            <label className="ag-field">Value <span className="muted">(optional)</span><input type="number" min={0} step="any" inputMode="decimal" value={f.value} onChange={(e) => set("value", e.target.value)} /></label>
+          </div>
+          <label className="ag-field">What they asked for <span className="muted">(optional)</span><textarea rows={3} value={f.message} onChange={(e) => set("message", e.target.value)} maxLength={4000} /></label>
+          {error && <p className="field-error" role="alert">{error}</p>}
+        </div>
+        <div className="ag-form-foot">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Adding…" : "Add lead"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
