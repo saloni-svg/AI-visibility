@@ -43,7 +43,8 @@ const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB`
 function Linked({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => (i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>;
 }
-const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.due_date < todayIso();
+// Waiting for an approval is with someone else, so it isn't late.
+const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.status !== "internal_approval" && t.status !== "client_approval" && t.due_date < todayIso();
 
 // Dates and times are shown in the viewer's time zone, so they're written after the page loads.
 function useMounted() {
@@ -228,7 +229,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       )}
       {statusFor && (
         <StatusForm task={statusFor} clientName={(statusFor.client_id && clientName.get(statusFor.client_id)) || null} byId={byId}
-          onClose={() => setStatusFor(null)} onSaved={() => { setStatusFor(null); router.refresh(); }} />
+          onClose={() => setStatusFor(null)} onSaved={(msg) => { setStatusFor(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
     </>
   );
@@ -372,7 +373,7 @@ function TaskForm({ task, from, clients, team, canRemove, onClose, onSaved }: { 
   );
 }
 
-function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; onClose: () => void; onSaved: () => void }) {
+function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
   const [picked, setPicked] = useState<TaskStatus>(task.status);
   const [note, setNote] = useState(task.status === "need_changes" ? task.change_note ?? "" : "");
   const [history, setHistory] = useState<TaskHistory[] | null>(null);
@@ -390,7 +391,10 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
     if (picked === "need_changes" && !note.trim()) { setError("Write what changes are needed."); return; }
     start(async () => {
       const r = await safe(() => changeTaskStatus(task.id, picked, picked === "need_changes" ? note : null));
-      if ("error" in r) setError(r.error); else onSaved();
+      if ("error" in r) { setError(r.error); return; }
+      const e = r.email;
+      onSaved(!e ? undefined : e.sent ? { ok: true, text: `Status changed. ${e.name} (who assigned the task) was emailed at ${e.to}.` }
+        : { ok: false, text: `Status changed, but the email to ${e.to} wasn't sent: ${e.error ?? "unknown error"}` });
     });
   }
 

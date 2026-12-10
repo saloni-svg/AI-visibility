@@ -28,12 +28,12 @@ export async function saveTask(id: string | null, raw: Partial<TaskInput>): Prom
   }
 }
 
-export async function changeTaskStatus(id: string, status: TaskStatus, note: string | null): Promise<Result> {
+export async function changeTaskStatus(id: string, status: TaskStatus, note: string | null): Promise<Result<{ email: (EmailOutcome & { name?: string }) | null }>> {
   try {
     const profile = await me("setTaskStatus", { id, status });
-    await setTaskStatus(profile, id, status, note);
+    const email = await setTaskStatus(profile, id, status, note);
     revalidatePath("/agency/tasks");
-    return { ok: true };
+    return { ok: true, email };
   } catch (e) {
     return fail(e);
   }

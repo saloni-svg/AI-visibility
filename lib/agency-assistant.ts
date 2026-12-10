@@ -23,7 +23,7 @@ Rules:
   would need to be recorded (or which report to generate) so it could.
 - Count carefully and give exact numbers and names. When you list things, list all that match (up to about 15, then say how many more).
 - "Today" is given in the data; work out overdue, this week, last month etc. from it. Months are calendar months.
-- Tasks are late when the due date has passed and the status isn't Done.
+- Tasks are late when the due date has passed and the status isn't Done, Waiting for internal approval or Waiting for client approval.
 - Sales: conversion rate = won / (won + lost) unless asked otherwise; pipeline = value of open leads; expected revenue = open value
   × stage chance (given). Money is in the given currency.
 - Monthly reports: numbers are per client and month, compared with the month before when both exist. Only months that were

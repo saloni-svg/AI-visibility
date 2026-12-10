@@ -247,12 +247,43 @@ export async function setTaskStatus(me: Profile, id: string, status: TaskStatus,
   if (!(status in TASK_STATUS)) throw new Error("Unknown status.");
   const changes = status === "need_changes" ? text(note, 2000) : null;
   if (status === "need_changes" && !changes) throw new Error("Write what changes are needed.");
-  await visibleTask(me, id);
+  const before = await visibleTask(me, id);
   const now = new Date().toISOString();
   const { error } = await db().from("agency_tasks")
     .update({ status, status_at: now, status_by: me.id, change_note: changes, updated_at: now }).eq("id", id);
   if (error) throw new Error(dbError(error.message));
   await addHistory(id, status, changes, me.id);
+  // Waiting for internal approval: tell whoever assigned the task.
+  return status === "internal_approval" && before.status !== "internal_approval" ? emailAssigner(me, { ...before, status }) : null;
+}
+
+// "<person> is waiting for your internal approval on <task>": to the person who assigned it.
+async function emailAssigner(me: Profile, task: AgencyTask): Promise<(EmailOutcome & { name?: string }) | null> {
+  if (!task.created_by || task.created_by === me.id) return null;
+  const { data: person } = await db().from("profiles").select("email, full_name").eq("id", task.created_by).maybeSingle();
+  if (!person?.email) return null;
+  const name = person.full_name?.trim() || person.email;
+  if (!emailReady()) return { to: person.email, name, sent: false, error: "Email isn't set up yet." };
+  const client = task.client_id ? (await db().from("agency_clients").select("name").eq("id", task.client_id).maybeSingle()).data?.name ?? null : null;
+  const by = me.full_name?.trim() || me.email;
+  const first = person.full_name?.trim().split(/\s+/)[0] || "there";
+  const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";
+  const link = `${appUrl()}/agency/tasks`;
+  const rows: [string, string][] = [
+    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? DEPARTMENTS[task.department] : "–"],
+    ["Due date", due], ["Waiting on", "Your internal approval"], ["Sent by", by],
+  ];
+  if (task.attachments?.length) rows.push(["Files", `${task.attachments.map((f) => f.name).join(", ")} (open the task in RyzeIQ to see them)`]);
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#15171c;max-width:560px">
+<p style="font-size:15px">Hi ${escapeHtml(first)},</p>
+<p style="font-size:15px"><b>${escapeHtml(by)}</b> moved a task you assigned to <b>Waiting for internal approval</b>. Please review it.</p>
+<table style="border-collapse:collapse;width:100%;font-size:14px;margin:12px 0">${rows.map(([k, v]) =>
+    `<tr><td style="padding:8px 12px;border:1px solid #e3e5e9;background:#f6f7f9;width:120px;color:#5b6170">${k}</td><td style="padding:8px 12px;border:1px solid #e3e5e9;white-space:pre-line">${escapeHtml(v)}</td></tr>`).join("")}</table>
+<p><a href="${link}" style="display:inline-block;background:#15171c;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:14px">Open Task management</a></p>
+</div>`;
+  const text = `Hi ${first},\n\n${by} moved a task you assigned to "Waiting for internal approval". Please review it.\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nOpen Task management: ${link}\n`;
+  const r = await sendEmail({ to: person.email, subject: `Waiting for your approval: ${task.title}${client ? ` (${client})` : ""} – from ${by}`, html, text, replyTo: me.email });
+  return { to: person.email, name, ...r };
 }
 
 export async function removeTask(me: Profile, id: string) {
