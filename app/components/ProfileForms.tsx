@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Department, Departments } from "@/lib/agency-shared";
-import { addDepartmentAction, addUser, removeDepartmentAction, renameDepartmentAction, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
+import { addDepartmentAction, addUser, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
 
 type Fields = { full_name: string | null; phone: string | null; company: string | null; job_title: string | null };
 const LABELS: [keyof Fields, string, string][] = [
@@ -238,8 +238,7 @@ function DepartmentsBox({ departments }: { departments: Departments }) {
   return (
     <form className="pf-add pf-depts" onSubmit={add} noValidate>
       <h3>Departments</h3>
-      <div className="pf-dept-list">{Object.entries(departments).map(([k, v]) => <DeptChip key={k} id={k} label={v} onMsg={setMsg} />)}</div>
-      <p className="note pf-dept-hint">Click a name to fix its spelling. × removes the department (its people and tasks are left with no department).</p>
+      <div className="pf-dept-list">{Object.entries(departments).map(([k, v]) => <span key={k} className="pf-dept">{v}</span>)}</div>
       <div className="pf-add-row">
         <label className="pf-field"><span>New department</span><input value={name} onChange={(e) => { setName(e.target.value); setMsg(null); }} maxLength={40} placeholder="e.g. Content, Sales, Accounts" aria-invalid={msg ? !msg.ok : undefined} /></label>
         <button type="submit" className="btn-primary pf-add-btn" disabled={busy}>{busy ? "Adding…" : "+ Add department"}</button>
@@ -249,46 +248,3 @@ function DepartmentsBox({ departments }: { departments: Departments }) {
   );
 }
 
-// One department: click the name to rename it, × to remove it.
-function DeptChip({ id, label, onMsg }: { id: string; label: string; onMsg: (m: { ok: boolean; text: string } | null) => void }) {
-  const router = useRouter();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(label);
-  const [busy, setBusy] = useState(false);
-  const reload = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again.";
-  async function save() {
-    const next = name.trim();
-    if (!next || next === label) { setEditing(false); setName(label); return; }
-    setBusy(true); onMsg(null);
-    let r: Awaited<ReturnType<typeof renameDepartmentAction>>;
-    try { r = await renameDepartmentAction(id, next); } catch { r = { error: reload }; }
-    setBusy(false);
-    if ("error" in r) { onMsg({ ok: false, text: String(r.error) }); return; }
-    setEditing(false);
-    onMsg({ ok: true, text: `Renamed ${label} to ${r.label}.` });
-    router.refresh();
-  }
-  async function remove() {
-    if (!confirm(`Remove the ${label} department?\n\nIts people and tasks stay, with no department.`)) return;
-    setBusy(true); onMsg(null);
-    let r: Awaited<ReturnType<typeof removeDepartmentAction>>;
-    try { r = await removeDepartmentAction(id); } catch { r = { error: reload }; }
-    setBusy(false);
-    if ("error" in r) { onMsg({ ok: false, text: String(r.error) }); return; }
-    const left = [r.users && `${r.users} user${r.users > 1 ? "s" : ""}`, r.tasks && `${r.tasks} task${r.tasks > 1 ? "s" : ""}`].filter(Boolean).join(" and ");
-    onMsg({ ok: true, text: `Removed ${label}.${left ? ` ${left} now have no department.` : ""}` });
-    router.refresh();
-  }
-  if (editing) return (
-    <span className="pf-dept is-editing">
-      <input value={name} autoFocus maxLength={40} disabled={busy} aria-label={`New name for ${label}`} onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") { setEditing(false); setName(label); } }} onBlur={save} />
-    </span>
-  );
-  return (
-    <span className="pf-dept">
-      <button type="button" className="pf-dept-name" disabled={busy} onClick={() => setEditing(true)} title="Click to rename">{label}</button>
-      <button type="button" className="pf-dept-x" disabled={busy} onClick={remove} aria-label={`Remove ${label}`} title={`Remove ${label}`}>×</button>
-    </span>
-  );
-}

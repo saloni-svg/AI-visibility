@@ -48,7 +48,7 @@
 .pf-depts .pf-add-row .btn-primary { white-space: nowrap; }
 .pf-depts .pf-ok { color: var(--good, #1e7a3c); margin: 8px 0 0; }
 .pf-depts .field-error { margin: 8px 0 0; }
-.pf-dept { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 12px; border-radius: 999px; background: var(--grid, #eceae4); font-size: 13px; font-weight: 600; }
+.pf-dept { display: inline-flex; align-items: center; gap: 2px; padding: 6px 14px; border-radius: 999px; background: var(--grid, #eceae4); font-size: 13px; font-weight: 600; }
 .pf-dept-name { font: inherit; background: none; border: 0; padding: 2px 0; color: inherit; cursor: text; }
 .pf-dept-name:hover { text-decoration: underline dotted; }
 .pf-dept-x { font: inherit; font-size: 16px; line-height: 1; width: 22px; height: 22px; border-radius: 50%; border: 0; background: none; color: var(--text-muted, #777); cursor: pointer; }
