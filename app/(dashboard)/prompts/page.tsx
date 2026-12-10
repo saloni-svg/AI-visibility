@@ -5,10 +5,11 @@ import { COUNTRIES, COUNTRY_CODES, isCountry, type CountryCode } from "@/lib/cou
 import { cleanTopic, getPromptReport, isMatch, isPlatformFilter, isStale, recentPromptReports, type Match, type PlatformFilter } from "@/lib/prompt-research";
 import PromptSearch from "../../components/PromptSearch";
 import PromptReportView from "../../components/PromptReportView";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function PromptsPage({ searchParams }: { searchParams: Promise<{ q?: string; country?: string; platform?: string; match?: string }> }) {
+async function PromptsPage({ searchParams }: { searchParams: Promise<{ q?: string; country?: string; platform?: string; match?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const p = await searchParams;
   const q = cleanTopic(p.q ?? "");
@@ -38,3 +39,5 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
     </main>
   );
 }
+
+export default guarded("/prompts", PromptsPage);

@@ -7,11 +7,12 @@ import { hasWindsor } from "@/lib/windsor";
 import { currentProfile } from "@/lib/users";
 import { leadConnections } from "@/lib/lead-sources";
 import MonthlyReports from "../../components/MonthlyReports";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export default async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ gbp?: string; gbp_error?: string }> }) {
+async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ gbp?: string; gbp_error?: string }> }) {
   const sp = await searchParams;
   const me = await currentProfile();
   if (!me) redirect("/login");
@@ -62,3 +63,5 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
     </main>
   );
 }
+
+export default guarded("/monthly-reports", MonthlyReportsPage);

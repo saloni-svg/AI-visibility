@@ -9,10 +9,11 @@ import AuditProjectSwitch from "../../../components/AuditProjectSwitch";
 import AuditReport from "../../../components/AuditReport";
 import AuditRunner from "../../../components/AuditRunner";
 import Icon from "../../../components/Icon";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AuditSitePage({ searchParams }: { searchParams: Promise<{ domain?: string; start?: string }> }) {
+async function AuditSitePage({ searchParams }: { searchParams: Promise<{ domain?: string; start?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const params = await searchParams;
   const domain = cleanDomain(params.domain ?? "");
@@ -48,3 +49,5 @@ export default async function AuditSitePage({ searchParams }: { searchParams: Pr
     </main>
   );
 }
+
+export default guarded("/audit/site", AuditSitePage);

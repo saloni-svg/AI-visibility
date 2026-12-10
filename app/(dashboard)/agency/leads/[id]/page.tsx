@@ -6,10 +6,11 @@ import { canManageLi, clientDaily, clientLeads, getLiClient } from "@/lib/lead-i
 import { currentProfile } from "@/lib/users";
 import LeadIntelClient from "../../../../components/LeadIntelClient";
 import LeadIntelHeader from "../../../../components/LeadIntelHeader";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
+async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await currentProfile();
   if (!me) redirect("/login");
@@ -31,3 +32,5 @@ export default async function LeadClientPage({ params }: { params: Promise<{ id:
     </main>
   );
 }
+
+export default guarded("/agency/leads/[id]", LeadClientPage);

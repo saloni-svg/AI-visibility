@@ -10,10 +10,11 @@ import { indexStatus } from "@/lib/rag/index";
 import FixList from "../../components/FixList";
 import Icon from "../../components/Icon";
 import RagPanel from "../../components/RagPanel";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function FixesPage({ searchParams }: { searchParams: Promise<{ domain?: string }> }) {
+async function FixesPage({ searchParams }: { searchParams: Promise<{ domain?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const domain = cleanDomain((await searchParams).domain ?? "");
   if (!domain) redirect("/");
@@ -62,3 +63,5 @@ export default async function FixesPage({ searchParams }: { searchParams: Promis
     </main>
   );
 }
+
+export default guarded("/fixes", FixesPage);

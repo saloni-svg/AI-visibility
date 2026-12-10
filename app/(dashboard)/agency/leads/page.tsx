@@ -5,10 +5,11 @@ import { listClients } from "@/lib/agency";
 import { canManageLi, LI_SETUP, listLiClients } from "@/lib/lead-intel";
 import { currentProfile } from "@/lib/users";
 import LeadIntelList from "../../../components/LeadIntelList";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function LeadIntelligencePage() {
+async function LeadIntelligencePage() {
   const me = await currentProfile();
   if (!me) redirect("/login");
   const [{ clients, ready }, agency] = await Promise.all([listLiClients(me), listClients()]);
@@ -37,3 +38,5 @@ export default async function LeadIntelligencePage() {
     </main>
   );
 }
+
+export default guarded("/agency/leads", LeadIntelligencePage);

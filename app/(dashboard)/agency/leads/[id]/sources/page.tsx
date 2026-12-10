@@ -8,10 +8,11 @@ import { agencyGbpInfo } from "@/lib/gbp-agency";
 import { currentProfile } from "@/lib/users";
 import LeadIntelHeader from "../../../../../components/LeadIntelHeader";
 import LeadIntelSources, { type SourceStats } from "../../../../../components/LeadIntelSources";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function LeadSourcesPage({ params }: { params: Promise<{ id: string }> }) {
+async function LeadSourcesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await currentProfile();
   if (!me) redirect("/login");
@@ -45,3 +46,5 @@ export default async function LeadSourcesPage({ params }: { params: Promise<{ id
     </main>
   );
 }
+
+export default guarded("/agency/leads/[id]/sources", LeadSourcesPage);

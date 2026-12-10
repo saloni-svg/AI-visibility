@@ -4,10 +4,11 @@ import { teamMembers } from "@/lib/agency";
 import { listLeads, salesCurrency } from "@/lib/agency-sales";
 import { currentProfile } from "@/lib/users";
 import SalesOverview from "../../../components/SalesOverview";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function SalesPage() {
+async function SalesPage() {
   const me = await currentProfile();
   if (!me) redirect("/login");
   const [{ leads, ready }, team] = await Promise.all([listLeads(me), teamMembers()]);
@@ -32,3 +33,5 @@ export default async function SalesPage() {
     </main>
   );
 }
+
+export default guarded("/agency/sales", SalesPage);

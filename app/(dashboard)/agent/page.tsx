@@ -8,10 +8,11 @@ import { cleanDomain } from "@/lib/domain";
 import AgentRunner from "../../components/AgentRunner";
 import DraftList from "../../components/DraftList";
 import Icon from "../../components/Icon";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AgentPage({ searchParams }: { searchParams: Promise<{ domain?: string }> }) {
+async function AgentPage({ searchParams }: { searchParams: Promise<{ domain?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const domain = cleanDomain((await searchParams).domain ?? "");
   if (!domain) redirect("/");
@@ -70,3 +71,5 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
     </main>
   );
 }
+
+export default guarded("/agent", AgentPage);

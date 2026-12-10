@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { cleanDomain } from "@/lib/domain";
 import AnalyzeProgress from "../../components/AnalyzeProgress";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AnalyzePage({ searchParams }: { searchParams: Promise<{ domain?: string; force?: string }> }) {
+async function AnalyzePage({ searchParams }: { searchParams: Promise<{ domain?: string; force?: string }> }) {
   const params = await searchParams;
   const domain = cleanDomain(params.domain ?? "");
   if (!domain) redirect("/");
@@ -14,3 +15,5 @@ export default async function AnalyzePage({ searchParams }: { searchParams: Prom
     </main>
   );
 }
+
+export default guarded("/analyze", AnalyzePage);

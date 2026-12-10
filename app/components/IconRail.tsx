@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import Icon, { type IconName } from "./Icon";
 import { currentMatch, GROUPS as ALL_GROUPS } from "./SidebarNav";
-import { canOpen, type Who } from "@/lib/access";
+import { canOpen, homeFor, type Who } from "@/lib/access";
 import { useDomain } from "./useDomain";
 
 const GROUP_ICON: Record<string, IconName> = {
@@ -66,7 +66,7 @@ export default function IconRail({ profile, who }: { profile: React.ReactNode; w
   return (
     <nav className={`sr-nav${collapsed ? " is-collapsed" : ""}${mobileOpen ? " is-mobile-open" : ""}`} aria-label="Main" ref={box}>
       <div className="sr-rail">
-        <Link href="/" className="sr-rail-logo" aria-label="RyzeIQ home"><LogoTile /></Link>
+        <Link href={homeFor(who)} className="sr-rail-logo" aria-label="RyzeIQ home"><LogoTile /></Link>
         <ul className="sr-rail-list">
           {GROUPS.map((g) => (
             <li key={g.title} className="sr-rail-item">

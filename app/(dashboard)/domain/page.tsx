@@ -6,11 +6,12 @@ import { COUNTRIES, COUNTRY_CODES, isCountry, type CountryCode } from "@/lib/cou
 import { cleanDomain } from "@/lib/domain";
 import { domainExtras, getDomainReport, isStale, recentDomains } from "@/lib/domain-overview";
 import DomainOverview from "../../components/DomainOverview";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export default async function DomainPage({ searchParams }: { searchParams: Promise<{ domain?: string; country?: string }> }) {
+async function DomainPage({ searchParams }: { searchParams: Promise<{ domain?: string; country?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const p = await searchParams;
   const domain = cleanDomain(p.domain ?? "") ?? "";
@@ -36,3 +37,5 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
     </main>
   );
 }
+
+export default guarded("/domain", DomainPage);

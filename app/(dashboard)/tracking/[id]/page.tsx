@@ -5,10 +5,11 @@ import { COUNTRIES, COUNTRY_CODES } from "@/lib/countries";
 import { recentPromptReports } from "@/lib/prompt-research";
 import { ENGINES, engineReady, listCampaigns, listPrompts, loadTracking, type Engine } from "@/lib/prompt-tracking";
 import TrackingDashboard from "../../../components/TrackingDashboard";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function TrackingCampaignPage({ params, searchParams }: {
+async function TrackingCampaignPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ engine?: string; run?: string; start?: string }>;
 }) {
   if (!(await currentUser())) redirect("/login");
@@ -26,3 +27,5 @@ export default async function TrackingCampaignPage({ params, searchParams }: {
     </main>
   );
 }
+
+export default guarded("/tracking/[id]", TrackingCampaignPage);

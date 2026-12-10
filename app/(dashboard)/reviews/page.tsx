@@ -8,10 +8,11 @@ import { loadReviews } from "@/lib/reviews";
 import { connectionInfo, hasGoogleOAuth } from "@/lib/google-business";
 import Icon from "../../components/Icon";
 import ReviewsApp from "../../components/ReviewsApp";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function ReviewsPage({ searchParams }: { searchParams: Promise<{ domain?: string; gbp?: string; gbp_error?: string }> }) {
+async function ReviewsPage({ searchParams }: { searchParams: Promise<{ domain?: string; gbp?: string; gbp_error?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const params = await searchParams;
   const domain = cleanDomain(params.domain ?? "");
@@ -56,3 +57,5 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
     </main>
   );
 }
+
+export default guarded("/reviews", ReviewsPage);

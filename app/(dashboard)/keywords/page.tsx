@@ -7,10 +7,11 @@ import Link from "next/link";
 import KeywordOverview from "../../components/KeywordOverview";
 import KeywordSearch from "../../components/KeywordSearch";
 import KeywordPlannerStatus from "../../components/KeywordPlannerStatus";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function KeywordsPage({ searchParams }: { searchParams: Promise<{ q?: string; country?: string; device?: string; domain?: string; ads?: string; ads_error?: string }> }) {
+async function KeywordsPage({ searchParams }: { searchParams: Promise<{ q?: string; country?: string; device?: string; domain?: string; ads?: string; ads_error?: string }> }) {
   if (!(await currentUser())) redirect("/login");
   const p = await searchParams;
   const recent = await recentReports().catch(() => []);
@@ -65,3 +66,5 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
     </main>
   );
 }
+
+export default guarded("/keywords", KeywordsPage);

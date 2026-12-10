@@ -3,10 +3,11 @@ import { redirect } from "next/navigation";
 import { canAddClients, listClients, teamMembers } from "@/lib/agency";
 import { currentProfile } from "@/lib/users";
 import AgencyDashboard from "../../components/AgencyDashboard";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AgencyPage() {
+async function AgencyPage() {
   const me = await currentProfile();
   if (!me) redirect("/login");
   const [{ clients, ready }, team] = await Promise.all([listClients(), teamMembers()]);
@@ -31,3 +32,5 @@ export default async function AgencyPage() {
     </main>
   );
 }
+
+export default guarded("/agency", AgencyPage);

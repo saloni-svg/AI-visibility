@@ -4,10 +4,11 @@ import { listAuditProjects } from "@/lib/audit/report";
 import { currentUser } from "@/lib/auth";
 import AuditProjects from "../../components/AuditProjects";
 import Icon from "../../components/Icon";
+import { guarded } from "@/lib/access-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AuditListPage() {
+async function AuditListPage() {
   if (!(await currentUser())) redirect("/login");
   let projects: Awaited<ReturnType<typeof listAuditProjects>>;
   try {
@@ -36,3 +37,5 @@ export default async function AuditListPage() {
     </main>
   );
 }
+
+export default guarded("/audit", AuditListPage);

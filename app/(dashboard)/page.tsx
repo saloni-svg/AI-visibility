@@ -6,11 +6,12 @@ import { cleanDomain } from "@/lib/domain";
 import DomainForm from "../components/DomainForm";
 import Icon from "../components/Icon";
 import OverviewReport from "../reports/OverviewReport";
+import { guarded } from "@/lib/access-guard";
 
 // Always read fresh data from Supabase; nothing here is cached at build time.
 export const dynamic = "force-dynamic";
 
-export default async function Home({
+async function Home({
   searchParams,
 }: {
   searchParams: Promise<{ domain?: string; run?: string; country?: string; platform?: string; tab?: string; dist?: string }>;
@@ -107,3 +108,5 @@ async function StartPage() {
     </main>
   );
 }
+
+export default guarded("/", Home);
