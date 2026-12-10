@@ -40,13 +40,15 @@ export async function proxy(request: NextRequest) {
     });
   }
 
-  let response = NextResponse.next({ request });
+  // The page's path, for the dashboard layout's department check (lib/access.ts).
+  const forward = () => { const h = new Headers(request.headers); h.set("x-ryzeiq-path", request.nextUrl.pathname); return h; };
+  let response = NextResponse.next({ request: { headers: forward() } });
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(list, headers) {
         for (const { name, value } of list) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = NextResponse.next({ request: { headers: forward() } });
         for (const { name, value, options } of list) response.cookies.set(name, value, options);
         for (const [k, v] of Object.entries(headers ?? {})) response.headers.set(k, v);
       },

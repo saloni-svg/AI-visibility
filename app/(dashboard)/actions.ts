@@ -31,7 +31,7 @@ import { ensureLocation } from "@/lib/location-detect";
 import { createShareToken, SHARE_KINDS, type ShareKind } from "@/lib/share";
 import { setSeoActionStatus, setSeoSources, startSeoAgent, stepSeoAgent, type Sources as SeoSources } from "@/lib/seo-agent";
 import { windsorAccounts, type WindsorAccount } from "@/lib/windsor";
-import { addDepartment } from "@/lib/departments";
+import { addDepartment, removeDepartment, renameDepartment } from "@/lib/departments";
 
 type Fail = { error: string };
 // Every action's errors come back here: the message for the page, and the log row marked failed.
@@ -792,6 +792,30 @@ export async function addDepartmentAction(label: string): Promise<Fail | { ok: t
     revalidatePath("/profile");
     revalidatePath("/agency/tasks");
     return { ok: true, ...d };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function renameDepartmentAction(key: string, label: string): Promise<Fail | { ok: true; key: string; label: string }> {
+  try {
+    await signedIn("renameDepartment", { department: key, to: label });
+    const d = await renameDepartment(await me(), key, label);
+    revalidatePath("/profile");
+    revalidatePath("/agency/tasks");
+    return { ok: true, ...d };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function removeDepartmentAction(key: string): Promise<Fail | { ok: true; users: number; tasks: number }> {
+  try {
+    await signedIn("removeDepartment", { department: key });
+    const r = await removeDepartment(await me(), key);
+    revalidatePath("/profile");
+    revalidatePath("/agency/tasks");
+    return { ok: true, ...r };
   } catch (err) {
     return fail(err);
   }

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import Icon, { type IconName } from "./Icon";
-import { currentMatch, GROUPS } from "./SidebarNav";
+import { currentMatch, GROUPS as ALL_GROUPS } from "./SidebarNav";
+import { canOpen, type Who } from "@/lib/access";
 import { useDomain } from "./useDomain";
 
 const GROUP_ICON: Record<string, IconName> = {
@@ -31,8 +32,10 @@ const SHORT: Record<string, string> = {
   Agency: "Agency", "AI Analysis": "AI", "SEO Research": "SEO", "Brand Performance": "Brand", "AI Agents": "Agents", "Boost & Monitor": "Monitor",
 };
 
-export default function IconRail({ profile }: { profile: React.ReactNode }) {
+export default function IconRail({ profile, who }: { profile: React.ReactNode; who: Who }) {
   const path = usePathname();
+  // Only the sections and pages this person's department can open (lib/access.ts).
+  const GROUPS = ALL_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(who, i.match ?? "/__section")) })).filter((g) => g.items.length);
   const { domain } = useDomain();
   const isCurrent = (match?: string, _always?: boolean) => !!match && match === currentMatch(path);
   const currentGroup = GROUPS.find((g) => g.items.some((i) => isCurrent(i.match, i.always)))?.title ?? GROUPS[0].title;
