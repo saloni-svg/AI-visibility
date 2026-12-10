@@ -233,7 +233,8 @@ export async function addManualLead(me: Profile, id: string, raw: { name?: strin
 
 // ---- Leads coming in (the lead address) ----
 type Incoming = Record<string, unknown>;
-const lower = (o: Incoming) => new Map(Object.entries(o).map(([k, v]) => [k.toLowerCase().replace(/[\s-]+/g, "_"), v]));
+// Field names to one spelling: "First Name", "first-name" and "firstName" all become "first_name".
+const lower = (o: Incoming) => new Map(Object.entries(o).map(([k, v]) => [k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[\s-]+/g, "_"), v]));
 const pick = (m: Map<string, unknown>, ...keys: string[]) => { for (const k of keys) { const v = m.get(k); if (v != null && String(v).trim()) return String(v).trim(); } return null; };
 const host = (u: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, "") : ""; } catch { return ""; } };
 
