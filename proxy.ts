@@ -1,5 +1,24 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { canOpen, homeFor, type Who } from "./lib/access";
+
+// Role and department per signed-in user, kept for a minute so pages don't wait on the database.
+const people = new Map<string, { who: Who; at: number }>();
+async function whoIs(id: string): Promise<Who | null> {
+  const hit = people.get(id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.who;
+  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  const { data } = await createClient(url, key, { auth: { persistSession: false } }).from("profiles").select("role, department").eq("id", id).maybeSingle();
+  if (!data) return null;
+  const who = { role: data.role as string, department: (data.department as string | null) ?? null };
+  if (people.size > 500) people.clear();
+  people.set(id, { who, at: Date.now() });
+  return who;
+}
+// Pages that follow department access (lib/access.ts). Not APIs, sign-in, Google sign-in or share links.
+const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/share/", "/login", "/signup"];
 
 // Runs before every page: refreshes the Supabase login session and sends
 // signed-out visitors to /login. Signed-in visitors skip the login pages.
@@ -68,6 +87,10 @@ export async function proxy(request: NextRequest) {
     if (target !== "/") redirectTo.searchParams.set("next", target);
   } else if (user && (path === "/login" || path === "/signup")) {
     redirectTo = new URL("/", request.url);
+  } else if (user && request.method === "GET" && !SKIP_ACCESS.some((p) => path.startsWith(p))) {
+    // Departments see only their part of RyzeIQ: every page load and in-app move is checked here.
+    const who = await whoIs(user.id).catch(() => null);
+    if (who && !canOpen(who, path)) redirectTo = new URL(homeFor(who), request.url);
   }
   if (!redirectTo) return response;
 
