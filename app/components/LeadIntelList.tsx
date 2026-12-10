@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { SERVICES } from "@/lib/agency-shared";
 import { ago, change, inRange, periodRange, PERIODS, type LiClientRow, type Period } from "@/lib/lead-intel-shared";
-import { addLeadClient } from "../(dashboard)/agency/leads/actions";
+import { addLeadClient, removeLeadClient } from "../(dashboard)/agency/leads/actions";
 import Icon from "./Icon";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
@@ -16,6 +16,8 @@ type Option = { id: string; name: string; services: string[] };
 
 export default function LeadIntelList({ clients, available, canManage }: { clients: LiClientRow[]; available: Option[]; canManage: boolean }) {
   const router = useRouter();
+  const [removing, setRemoving] = useState("");
+  const [removeError, setRemoveError] = useState("");
   const [period, setPeriod] = useState<Period>("month");
   const [find, setFind] = useState("");
   const [adding, setAdding] = useState(false);
@@ -57,10 +59,11 @@ export default function LeadIntelList({ clients, available, canManage }: { clien
             {canManage && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add client</button>}
           </div>
         </div>
+        {removeError && <p className="field-error" role="alert">{removeError}</p>}
         {clients.length ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th className="li-num">Sr no.</th><th>Client name</th><th>Services</th><th className="li-right">Leads got</th></tr></thead>
+              <thead><tr><th className="li-num">Sr no.</th><th>Client name</th><th>Services</th><th className="li-right">Leads got</th>{canManage && <th className="li-right"><span className="sr-only">Remove</span></th>}</tr></thead>
               <tbody>
                 {rows.map((row, i) => {
                   const s = status(row);
@@ -76,6 +79,18 @@ export default function LeadIntelList({ clients, available, canManage }: { clien
                         <b className="li-big">{row.sources ? row.cur : "–"}</b>
                         {row.sources && row.trend.text && <div className={`li-trend li-${row.trend.tone}`}>{row.trend.text}</div>}
                       </td>
+                      {canManage && (
+                        <td className="li-right">
+                          <button type="button" className="btn-secondary btn-small tt-remove" disabled={removing === row.c.id} onClick={async () => {
+                            if (!confirm(`Remove ${row.c.name} from Lead intelligence?\n\nTheir leads and lead source connections here are deleted. The client stays in the Agency dashboard.`)) return;
+                            setRemoving(row.c.id); setRemoveError("");
+                            let r: { ok: true } | { error: string };
+                            try { r = await removeLeadClient(row.c.id, row.c.name); } catch { r = { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
+                            setRemoving("");
+                            if ("error" in r) setRemoveError(r.error); else router.refresh();
+                          }}>{removing === row.c.id ? "Removing…" : "Remove"}</button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
