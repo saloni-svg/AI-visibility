@@ -34,7 +34,10 @@ export const TASK_STATUS = {
 export const DEPARTMENTS = { designing: "Designing", development: "Development", marketing: "Marketing" } as const;
 
 export type TaskStatus = keyof typeof TASK_STATUS;
-export type Department = keyof typeof DEPARTMENTS;
+// The owner can add more (lib/departments.ts); these three are the starting set.
+export type Department = string;
+export type Departments = Record<string, string>;
+export const deptName = (d: Departments, k: string | null | undefined) => (k ? d[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");
 export type AgencyTask = {
   id: string; title: string; client_id: string | null; assignee: string | null; department: Department | null;
   due_date: string | null; notes: string | null; status: TaskStatus; status_at: string; status_by: string | null;

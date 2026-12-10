@@ -1,11 +1,12 @@
 import { claudeChat, hasClaude } from "./claude";
-import { DEPARTMENTS, LEAD_STAGE, STAGE_CHANCE, TASK_STATUS } from "./agency-shared";
+import { deptName, LEAD_STAGE, STAGE_CHANCE, TASK_STATUS } from "./agency-shared";
 import { listClients, teamMembers } from "./agency";
 import { agencyMetrics } from "./agency-metrics";
 import { listTasks } from "./agency-tasks";
 import { listLeads, salesCurrency } from "./agency-sales";
 import { KIND_LABEL, prevMonth, reportDigest, type ReportKind } from "./monthly-report";
 import { db } from "./supabase";
+import { listDepartments } from "./departments";
 import type { Profile } from "./users";
 
 // The Agency assistant: the chat bubble on the Agency pages. It answers questions from the same data
@@ -36,7 +37,7 @@ const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : null);
 const cut = (s: string | null | undefined, n: number) => (s ? (s.length > n ? `${s.slice(0, n)}…` : s) : null);
 
 async function context(me: Profile) {
-  const [{ clients }, team, { tasks }, { leads }] = await Promise.all([listClients(), teamMembers(), listTasks(me), listLeads(me)]);
+  const [{ clients }, team, { tasks }, { leads }, depts] = await Promise.all([listClients(), teamMembers(), listTasks(me), listLeads(me), listDepartments()]);
   const name = new Map(team.map((t) => [t.id, t.name]));
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
   const who = (id: string | null | undefined) => (id ? name.get(id) ?? "someone no longer on the team" : null);
@@ -58,8 +59,8 @@ async function context(me: Profile) {
 
   return {
     today: new Date().toISOString().slice(0, 10),
-    askedBy: { name: me.full_name || me.email, role: me.role, department: me.department ? DEPARTMENTS[me.department] : null, seesEverything: manager },
-    team: team.map((t) => ({ name: t.name, role: t.role, department: t.department ? DEPARTMENTS[t.department] : null })),
+    askedBy: { name: me.full_name || me.email, role: me.role, department: me.department ? deptName(depts, me.department) : null, seesEverything: manager },
+    team: team.map((t) => ({ name: t.name, role: t.role, department: t.department ? deptName(depts, t.department) : null })),
     agencyDashboard: {
       metrics: agencyMetrics(clients),
       clients: clients.map((c) => ({
@@ -71,7 +72,7 @@ async function context(me: Profile) {
       statuses: TASK_STATUS,
       tasks: tasks.map((t) => ({
         title: t.title, client: t.client_id ? clientName.get(t.client_id) ?? null : "Internal", assignedTo: who(t.assignee) ?? "Not assigned",
-        department: t.department ? DEPARTMENTS[t.department] : null, due: t.due_date, status: TASK_STATUS[t.status], statusSince: day(t.status_at),
+        department: t.department ? deptName(depts, t.department) : null, due: t.due_date, status: TASK_STATUS[t.status], statusSince: day(t.status_at),
         statusChangedBy: who(t.status_by), changesNeeded: cut(t.change_note, 400), notes: cut(t.notes, 300),
         files: (t.attachments ?? []).map((f) => f.name), addedBy: who(t.created_by), added: day(t.created_at),
       })),

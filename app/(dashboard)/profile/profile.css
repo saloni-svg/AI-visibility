@@ -40,3 +40,11 @@
 .pf-danger { color: var(--bad) !important; }
 @media (max-width: 1000px) { .pf-add-row { grid-template-columns: 1fr 1fr; } .pf-add-btn { grid-column: 1 / -1; justify-self: start; } .pf-row-actions { white-space: normal; } }
 @media (max-width: 600px) { .pf-add-row, .pf-facts { grid-template-columns: 1fr; } }
+
+/* Users › Departments (owner adds more) */
+.pf-depts { margin-bottom: 14px; }
+.pf-dept-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.pf-depts .pf-add-row { grid-template-columns: minmax(200px, 360px) auto; justify-content: start; }
+.pf-depts .pf-add-row .btn-primary { white-space: nowrap; }
+.pf-depts .pf-ok { color: var(--good, #1e7a3c); margin: 8px 0 0; }
+.pf-depts .field-error { margin: 8px 0 0; }

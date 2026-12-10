@@ -6,7 +6,7 @@ import { crmLeadRecords } from "./lead-sources";
 import { adsSpend, callrailCompanies, callrailWebhook, callToLead, syncConnectors, type CallRail, type ConnectorRow, type SourceKey } from "./lead-connectors";
 import { appUrl } from "./email";
 import { windsor } from "./windsor";
-import { CHANNELS, LI_STATUS, channelOf, type Channel, type LiClient, type LiClientRow, type LiDaily, type LiLead, type LiStatus, type Via } from "./lead-intel-shared";
+import { CHANNELS, LI_STATUS, channelOf, type Channel, type LiClient, type LiClientRow, type LiDaily, type LiLead, type LiStatus, type Via, LI_QUALITY, type LiQuality } from "./lead-intel-shared";
 
 // Agency › Lead intelligence. Each tracked client gets a lead address (/api/leads/in/<key>) that
 // website forms (through the snippet, /t.js), GoHighLevel workflows, Google Ads lead forms, call
@@ -96,7 +96,7 @@ export async function removeLiClient(me: Profile, id: string) {
   if (error) throw new Error(error.message);
 }
 
-const LEAD_COLS = "id, li_client, channel, via, external_id, name, email, phone, message, source_label, campaign, keyword, page, status, stage, owner, value, received_at, first_reply_at, status_at, updated_at, details";
+const LEAD_COLS = "*"; // every column, so leads still load before migration 0032 (quality) has run
 const fixLead = (l: LiLead): LiLead => ({ ...l, value: l.value == null ? null : Number(l.value) });
 
 export async function clientLeads(me: Profile, id: string): Promise<LiLead[]> {
@@ -190,7 +190,7 @@ async function leadFor(me: Profile, leadId: string): Promise<LiLead> {
   return data as LiLead;
 }
 
-export async function updateLiLead(me: Profile, leadId: string, patch: { status?: LiStatus; owner?: string | null; contacted?: boolean; value?: number | null }) {
+export async function updateLiLead(me: Profile, leadId: string, patch: { status?: LiStatus; owner?: string | null; contacted?: boolean; value?: number | null; quality?: LiQuality | null }) {
   const l = await leadFor(me, leadId);
   const now = new Date().toISOString();
   const p: Record<string, unknown> = { updated_at: now };
@@ -203,8 +203,12 @@ export async function updateLiLead(me: Profile, leadId: string, patch: { status?
   if (patch.owner !== undefined) p.owner = patch.owner && /^[0-9a-f-]{36}$/i.test(patch.owner) ? patch.owner : null;
   if (patch.contacted) { p.first_reply_at = l.first_reply_at ?? now; if (l.status === "new" && l.via !== "ghl" && l.via !== "monday") Object.assign(p, { status: "contacted", status_at: now }); }
   if (patch.value !== undefined) p.value = patch.value == null || !Number.isFinite(patch.value) || patch.value < 0 ? null : Math.round(patch.value * 100) / 100;
+  if (patch.quality !== undefined) {
+    if (patch.quality !== null && !(patch.quality in LI_QUALITY)) throw new Error("Unknown lead quality.");
+    p.quality = patch.quality;
+  }
   const { error } = await db().from("li_leads").update(p).eq("id", leadId);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(/quality/.test(error.message) ? "Run supabase/migrations/0032_lead_quality_and_departments.sql in the Supabase SQL editor first." : error.message);
 }
 
 export async function removeLiLead(me: Profile, leadId: string) {

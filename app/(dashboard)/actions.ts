@@ -31,6 +31,7 @@ import { ensureLocation } from "@/lib/location-detect";
 import { createShareToken, SHARE_KINDS, type ShareKind } from "@/lib/share";
 import { setSeoActionStatus, setSeoSources, startSeoAgent, stepSeoAgent, type Sources as SeoSources } from "@/lib/seo-agent";
 import { windsorAccounts, type WindsorAccount } from "@/lib/windsor";
+import { addDepartment } from "@/lib/departments";
 
 type Fail = { error: string };
 // Every action's errors come back here: the message for the page, and the log row marked failed.
@@ -778,6 +779,19 @@ export async function changeUserDepartment(userId: string, department: string | 
     revalidatePath("/profile");
     revalidatePath("/agency/tasks");
     return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// Task management: the owner adds a department (Designing, Development, Marketing and more).
+export async function addDepartmentAction(label: string): Promise<Fail | { ok: true; key: string; label: string }> {
+  try {
+    await signedIn("addDepartment", { department: label });
+    const d = await addDepartment(await me(), label);
+    revalidatePath("/profile");
+    revalidatePath("/agency/tasks");
+    return { ok: true, ...d };
   } catch (err) {
     return fail(err);
   }

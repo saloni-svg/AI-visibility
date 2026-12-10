@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ago, change, CHANNELS, duration, fromCrm, inRange, LI_STATUS, PAID, periodRange, PERIODS, VIA,
-  isCall, type Channel, type LiClient, type LiDaily, type LiLead, type LiStatus, type Period,
+  isCall, LI_QUALITY, type Channel, type LiClient, type LiDaily, type LiLead, type LiQuality, type LiStatus, type Period,
 } from "@/lib/lead-intel-shared";
 import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates } from "../(dashboard)/agency/leads/actions";
 import Icon from "./Icon";
@@ -168,6 +168,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       if (filter.channel && l.channel !== filter.channel) return false;
       if (filter.status === "waiting") { if (!waiting(l) || fromCrm(l)) return false; }
       else if (filter.status === "stuck") { if (!((l.status === "contacted" || l.status === "qualified") && now && now - Date.parse(l.status_at) > 7 * DAY)) return false; }
+      else if (filter.status.startsWith("q:")) { if ((l.quality ?? "none") !== filter.status.slice(2)) return false; }
       else if (filter.status && l.status !== filter.status) return false;
       if (q && ![l.name, l.email, l.phone, l.message, l.campaign, l.keyword, l.source_label].some((x) => x?.toLowerCase().includes(q))) return false;
       return true;
@@ -186,9 +187,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
     ...gbpDays.map((d) => ({ day: d, at: new Date(`${d.day}T23:59:59`).toISOString() })),
   ].sort((a, b) => b.at.localeCompare(a.at)), [kind, table, gbpDays]);
 
-  async function patch(l: LiLead, p: { status?: LiStatus; owner?: string | null; contacted?: boolean }) {
+  async function patch(l: LiLead, p: { status?: LiStatus; owner?: string | null; contacted?: boolean; quality?: LiQuality | null }) {
+    const put = (q: LiQuality | null | undefined) => setLeads((m) => { const n = new Map(m); const x = n.get(l.id); if (x) n.set(l.id, { ...x, quality: q }); return n; });
+    if (p.quality !== undefined) put(p.quality); // show it straight away
     const r = await safe(() => changeLiLead(l.id, p));
-    if ("error" in r) { setNotice(r.error); return; }
+    if ("error" in r) { if (p.quality !== undefined) put(l.quality); setNotice(r.error); return; }
     setNotice(null);
     poll();
   }
@@ -196,15 +199,17 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   function exportCsv() {
     const head = ["Received", "Name", "Email", "Phone", "Channel", "Source", "Campaign", "Keyword", "Page", "Status", "Stage", "Handled by", "First reply", "Value", "Message"];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = table.map((l) => [l.received_at, l.name, l.email, l.phone, CHANNELS[l.channel].label, l.source_label, l.campaign, l.keyword, l.page, LI_STATUS[l.status], l.stage, l.owner ? names.get(l.owner) : "", l.first_reply_at, l.value, l.message].map(cell).join(","));
+    const lines = table.map((l) => [l.received_at, l.name, l.email, l.phone, CHANNELS[l.channel].label, l.source_label, l.campaign, l.keyword, l.page, l.quality ? LI_QUALITY[l.quality] : "Not marked", l.stage, l.owner ? names.get(l.owner) : "", l.first_reply_at, l.value, l.message].map(cell).join(","));
     const blob = new Blob([[head.map(cell).join(","), ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${client.name} leads.csv`; a.click(); URL.revokeObjectURL(a.href);
   }
 
-  const leadsChange = change(inPeriod.length, prev.length, range.label);
-  const wonRate = inPeriod.length ? stats.won.length / inPeriod.length : 0;
-  const prevRate = prev.length ? stats.prevWon / prev.length : 0;
-  const rateDiff = range.label && prev.length ? Math.round((wonRate - prevRate) * 100) : null;
+  // The top cards: this period's online and call leads (Business Profile calls are daily counts from Google).
+  const counts = useMemo(() => {
+    const calls = inPeriod.filter(isCall).length, gbpCalls = gbp?.calls ?? 0;
+    return { online: inPeriod.length - calls, calls: calls + gbpCalls, gbpCalls,
+      qualified: inPeriod.filter((l) => l.quality === "qualified").length, unqualified: inPeriod.filter((l) => l.quality === "unqualified").length };
+  }, [inPeriod, gbp]);
   const liveAge = checked && now ? Math.max(0, Math.round((now - checked) / 1000)) : null;
 
   return (
@@ -228,11 +233,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       )}
 
       <div className="li-kpis">
-        <Kpi label={`Leads · ${PERIODS[period].toLowerCase()}`} value={String(inPeriod.length)} sub={leadsChange.text} tone={leadsChange.tone} />
+        <Kpi label="Total leads" value={String(counts.online + counts.calls)} sub={`${PERIODS[period]} · online + call leads`} tone="flat" />
         <Kpi label="Today" value={String(stats.today.length)} sub={(() => { const n = stats.today.filter((l) => waiting(l) && !fromCrm(l)).length; return n ? `${n} still not contacted` : stats.today.length ? "All contacted" : "None yet today"; })()} tone={stats.today.some((l) => waiting(l) && !fromCrm(l)) ? "warn" : "flat"} />
-        <Kpi label="Won" value={String(stats.won.length)} sub={stats.wonValue ? `${money(stats.wonValue)} won value` : range.label ? `${stats.prevWon} ${range.label}` : ""} tone="good" />
-        <Kpi label="Conversion rate" value={inPeriod.length ? pct(stats.won.length, inPeriod.length) : "–"} sub={rateDiff == null ? "Leads that became customers" : rateDiff === 0 ? `Same as ${range.label}` : `${rateDiff > 0 ? "▲" : "▼"} ${Math.abs(rateDiff)} pts vs ${range.label}`} tone={rateDiff == null || rateDiff === 0 ? "flat" : rateDiff > 0 ? "good" : "bad"} />
-        <Kpi label={stats.won.length ? "Cost per customer" : "Cost per lead"} value={!spend ? "…" : !stats.totalSpend ? "–" : money(stats.totalSpend / (stats.won.length || inPeriod.length || 1))} sub={!spend ? "Reading ad spend…" : stats.totalSpend ? `Ad spend ${money(stats.totalSpend)} ÷ ${stats.won.length ? `${stats.won.length} won` : `${inPeriod.length} leads`}` : spend.note ?? "No ad spend found for this period"} tone="flat" />
+        <Kpi label="Online leads" value={String(counts.online)} sub="Website forms, lead forms and CRM" tone="flat" />
+        <Kpi label="Call leads" value={String(counts.calls)} sub={counts.gbpCalls ? `Incl. ${counts.gbpCalls} from Business Profile` : "Google Ads calls and call tracking"} tone="flat" />
+        <Kpi label="Qualified leads" value={String(counts.qualified)} sub={`${counts.unqualified} unqualified · ${counts.online + counts.calls - counts.gbpCalls - counts.qualified - counts.unqualified} not marked yet`} tone="good" />
       </div>
 
       <div className="li-row">
@@ -328,7 +333,8 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             </select>
             <select className="li-input" aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
               <option value="">All statuses</option>
-              {Object.entries(LI_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {Object.entries(LI_QUALITY).map(([k, v]) => <option key={k} value={`q:${k}`}>{v}</option>)}
+              <option value="q:none">Not marked yet</option>
               <option value="waiting">Not contacted yet</option>
               <option value="stuck">Waiting over 7 days</option>
             </select>
@@ -377,20 +383,14 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         ) : table.length ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th>Lead</th><th>Source</th><th>Campaign / keyword</th><th>Status</th><th>Received</th></tr></thead>
+              <thead><tr><th>Lead</th><th>Source</th><th>Message</th><th>Status</th><th>Received</th></tr></thead>
               <tbody>
                 {table.slice(0, show).map((l) => (
                   <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                     <td><button type="button" className="li-linkbtn" onClick={() => setOpen(l)}><b>{who(l)}</b></button><div className="note">{[l.email, l.phone].filter(Boolean).join(" · ")}</div></td>
                     <td><span className="li-src"><span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />{CHANNELS[l.channel].label}</span><div className="note">{VIA[l.via]}</div></td>
-                    <td className="li-camp">{[l.campaign, l.keyword && `“${l.keyword}”`].filter(Boolean).join(" · ") || <span className="muted">{l.page ? shortPage(l.page) : "–"}</span>}</td>
-                    <td>
-                      {fromCrm(l)
-                        ? <><span className={`li-status li-s-${l.status}`}>{LI_STATUS[l.status]}</span>{l.stage && <div className="note">{l.stage}</div>}</>
-                        : <select className={`li-status-pick li-s-${l.status}`} aria-label={`Status of ${who(l)}`} value={l.status} onChange={(e) => patch(l, { status: e.target.value as LiStatus })}>
-                            {Object.entries(LI_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                          </select>}
-                    </td>
+                    <td className="li-msg">{l.message ? <span title={l.message}>{l.message}</span> : <span className="muted">–</span>}</td>
+                    <td><QualityPick lead={l} onPick={(q) => patch(l, { quality: q })} /></td>
                     <td className="muted li-nowrap">{when(l.received_at)}</td>
                   </tr>
                 ))}
@@ -409,6 +409,17 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
 
 const shortPage = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? x.hostname : x.pathname; } catch { return u; } };
 
+// Qualified / Unqualified, set by hand on every lead.
+function QualityPick({ lead: l, onPick }: { lead: LiLead; onPick: (q: LiQuality | null) => void }) {
+  const q = l.quality ?? null;
+  return (
+    <select className={`li-status-pick li-q-${q ?? "none"}`} aria-label={`Is ${who(l)} qualified?`} value={q ?? ""} onChange={(e) => onPick((e.target.value || null) as LiQuality | null)}>
+      <option value="">Not marked</option>
+      {Object.entries(LI_QUALITY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+    </select>
+  );
+}
+
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone: string }) {
   return (
     <div className="card li-kpi">
@@ -424,7 +435,7 @@ function LeadView({ lead: l, owner, canManage, onClose, onChanged, onRemoved }: 
   const [error, setError] = useState<string | null>(null);
   const facts: [string, string | null][] = [
     ["Email", l.email], ["Phone", l.phone], ["Channel", CHANNELS[l.channel].label], ["Source", l.source_label], ["Came in through", VIA[l.via]],
-    ["Campaign", l.campaign], ["Keyword", l.keyword], ["Page", l.page], ["Status", LI_STATUS[l.status]], ["Stage", l.stage],
+    ["Campaign", l.campaign], ["Keyword", l.keyword], ["Page", l.page], ["Status", l.quality ? LI_QUALITY[l.quality] : "Not marked"], ["Stage", l.stage],
     ["Handled by", l.owner ? owner.get(l.owner) ?? "–" : "Unassigned"], ["Value", l.value != null ? money(l.value) : null],
     ["Received", when(l.received_at)], ["First reply", l.first_reply_at ? `${when(l.first_reply_at)} (${duration(Date.parse(l.first_reply_at) - Date.parse(l.received_at))})` : "Not yet"],
   ];

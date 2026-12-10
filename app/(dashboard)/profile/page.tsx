@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { listLogs, type LogKind } from "@/lib/activity";
 import { currentUser } from "@/lib/auth";
 import { canEditProfile, canManageUsers, canSeeEveryone, canSeeUsers, currentProfile, getProfile, listUsers, type Profile } from "@/lib/users";
-import { DEPARTMENTS } from "@/lib/agency-shared";
+import { deptName } from "@/lib/agency-shared";
+import { listDepartments } from "@/lib/departments";
 import Icon from "../../components/Icon";
 import { PasswordForm, ProfileDetails, UsersAdmin } from "../../components/ProfileForms";
 
@@ -87,7 +88,7 @@ async function Details({ me, viewing }: { me: Profile; viewing: Profile }) {
           <div className="panel-body">
             <dl className="pf-facts">
               <dt>Role</dt><dd>{ROLE_TEXT[viewing.role]}</dd>
-              <dt>Department</dt><dd>{viewing.department ? DEPARTMENTS[viewing.department] : "Not set (the owner or an admin sets it in Users)"}</dd>
+              <dt>Department</dt><dd>{viewing.department ? deptName(await listDepartments(), viewing.department) : "Not set (the owner or an admin sets it in Users)"}</dd>
               <dt>Account created</dt><dd>{fmt(viewing.created_at)}</dd>
               <dt>Last active</dt><dd>{fmt(viewing.last_seen_at)}</dd>
               <dt>Details last changed</dt><dd>{fmt(viewing.updated_at)}</dd>
@@ -172,12 +173,12 @@ async function Logs({ me, kind, userParam, q, page }: { me: Profile; kind: LogKi
 }
 
 async function Users({ me, manage }: { me: Profile; manage: boolean }) {
-  const users = await listUsers(me);
+  const [users, departments] = await Promise.all([listUsers(me), listDepartments()]);
   return (
     <section className="card panel">
       <div className="panel-head"><div className="panel-title"><h2>Users</h2><p className="note">{manage ? "Everyone with access: owners, admins and users. Open anyone's details, activity log or query log. Owners add users and choose their role; owners remove admins and users, admins remove users, and nobody can remove an owner. Emails can't be changed." : "As an admin you can open, edit and remove users. Adding users, roles and admins are up to the owner. Owners can't be removed."}</p></div></div>
       <div className="panel-body">
-        <UsersAdmin meId={me.id} manage={manage} users={users.map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
+        <UsersAdmin meId={me.id} manage={manage} departments={departments} users={users.map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
       </div>
     </section>
   );

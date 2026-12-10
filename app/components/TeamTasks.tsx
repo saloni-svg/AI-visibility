@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { DEPARTMENTS, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import { TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
 import { attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
@@ -53,7 +53,8 @@ function useMounted() {
   return m;
 }
 
-export default function TeamTasks({ tasks, clients, team, meId, isManager, myDept }: { tasks: AgencyTask[]; clients: ClientLite[]; team: TeamMember[]; meId: string; isManager: boolean; myDept: Department | null }) {
+export default function TeamTasks({ tasks, clients, team, meId, isManager, myDept, departments }: { tasks: AgencyTask[]; clients: ClientLite[]; team: TeamMember[]; meId: string; isManager: boolean; myDept: Department | null; departments: Departments }) {
+  const DEPARTMENTS = departments;
   const router = useRouter();
   const mounted = useMounted();
   const [mineOnly, setMineOnly] = useState(false);
@@ -218,7 +219,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       </section>
 
       {viewing && (
-        <TaskView task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} meId={meId} mounted={mounted}
+        <TaskView departments={departments} task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} meId={meId} mounted={mounted}
           onFilesChanged={() => router.refresh()}
           onClose={() => setViewing(null)}
           onEdit={() => { setViewing(null); setNotice(null); setEditing({ task: viewing }); }}
@@ -226,7 +227,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
           onStatus={() => { setViewing(null); setStatusFor(viewing); }} />
       )}
       {editing && (
-        <TaskForm key={`${editing.task?.id ?? "new"}${editing.copy ? "-copy" : ""}`} task={editing.copy ? null : editing.task} from={editing.task} clients={clients} team={team} canRemove={!!editing.task && !editing.copy && isManager}
+        <TaskForm key={`${editing.task?.id ?? "new"}${editing.copy ? "-copy" : ""}`} task={editing.copy ? null : editing.task} from={editing.task} clients={clients} team={team} departments={departments} canRemove={!!editing.task && !editing.copy && isManager}
           onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
       {statusFor && (
@@ -252,7 +253,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 // "task": the task being edited (null for a new one). "from": the task the form starts from, the same
 // task when editing, or the one being duplicated (its details and files, saved as a new To do task).
-function TaskForm({ task, from, clients, team, canRemove, onClose, onSaved }: { task: AgencyTask | null; from: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
+function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemove, onClose, onSaved }: { task: AgencyTask | null; from: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; departments: Departments; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
   const copy = !task && !!from;
   const [f, setF] = useState<TaskInput>({
     title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null,
@@ -456,8 +457,8 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
 
 // The whole task, for everyone who can see it. Only owners and admins get Edit and Duplicate;
 // everyone can download its files and change its status.
-function TaskView({ task, clientName, byId, isManager, meId, mounted, onFilesChanged, onClose, onEdit, onDuplicate, onStatus }: {
-  task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; isManager: boolean; meId: string; mounted: boolean;
+function TaskView({ departments: DEPARTMENTS, task, clientName, byId, isManager, meId, mounted, onFilesChanged, onClose, onEdit, onDuplicate, onStatus }: {
+  departments: Departments; task: AgencyTask; clientName: string | null; byId: Map<string, TeamMember>; isManager: boolean; meId: string; mounted: boolean;
   onFilesChanged: () => void; onClose: () => void; onEdit: () => void; onDuplicate: () => void; onStatus: () => void;
 }) {
   const [files, setFiles] = useState<TaskFile[]>(task.attachments ?? []);

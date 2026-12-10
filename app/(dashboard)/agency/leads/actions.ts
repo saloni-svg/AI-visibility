@@ -7,7 +7,7 @@ import { adsAccountOptions, gbpOptions, type SourceKey } from "@/lib/lead-connec
 import { agencyGbpInfo, disconnectAgencyGbp } from "@/lib/gbp-agency";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "@/lib/email";
 import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads, removeLiClient, removeLiLead, syncNow, updateLiClient, updateLiLead } from "@/lib/lead-intel";
-import type { LiStatus } from "@/lib/lead-intel-shared";
+import type { LiQuality, LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 
@@ -54,7 +54,7 @@ export async function syncLeadsNow(id: string): Promise<Result> {
   try { await syncNow(await me("syncLeadSource", { id }), id); return { ok: true }; } catch (e) { return fail(e); }
 }
 
-export async function changeLiLead(leadId: string, patch: { status?: LiStatus; owner?: string | null; contacted?: boolean; value?: number | null }): Promise<Result> {
+export async function changeLiLead(leadId: string, patch: { status?: LiStatus; owner?: string | null; contacted?: boolean; value?: number | null; quality?: LiQuality | null }): Promise<Result> {
   try { await updateLiLead(await me("updateClientLead", { leadId, ...patch }), leadId, patch); return { ok: true }; } catch (e) { return fail(e); }
 }
 

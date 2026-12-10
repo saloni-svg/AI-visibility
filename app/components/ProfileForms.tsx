@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { DEPARTMENTS, type Department } from "@/lib/agency-shared";
-import { addUser, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
+import type { Department, Departments } from "@/lib/agency-shared";
+import { addDepartmentAction, addUser, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
 
 type Fields = { full_name: string | null; phone: string | null; company: string | null; job_title: string | null };
 const LABELS: [keyof Fields, string, string][] = [
@@ -83,7 +83,7 @@ type UserRow = { id: string; email: string; full_name: string | null; job_title:
 const when = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never");
 
 // Owner only: add users (with a temporary password shown once), change roles, reset passwords, remove.
-export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; meId: string; manage?: boolean }) {
+export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENTS }: { users: UserRow[]; meId: string; manage?: boolean; departments: Departments }) {
   const router = useRouter();
   const [form, setForm] = useState({ email: "", full_name: "", job_title: "", department: "" as Department | "", role: "user" as Role });
   const [busy, setBusy] = useState("");
@@ -135,6 +135,7 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
 
   return (
     <div className="pf-users">
+      {manage && <DepartmentsBox departments={DEPARTMENTS} />}
       {manage && <form className="pf-add" onSubmit={add}>
         <h3>Add a user</h3>
         <div className="pf-add-row">
@@ -213,5 +214,36 @@ export function UsersAdmin({ users, meId, manage = true }: { users: UserRow[]; m
         </table>
       </div>
     </div>
+  );
+}
+
+// Task management departments: the owner sees them all and can add more.
+function DepartmentsBox({ departments }: { departments: Departments }) {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setMsg({ ok: false, text: "Write the department's name." });
+    setBusy(true); setMsg(null);
+    let r: Awaited<ReturnType<typeof addDepartmentAction>>;
+    try { r = await addDepartmentAction(name); } catch { r = { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." } as Awaited<ReturnType<typeof addDepartmentAction>>; }
+    setBusy(false);
+    if ("error" in r) return setMsg({ ok: false, text: String(r.error) });
+    setName("");
+    setMsg({ ok: true, text: `Added ${r.label}. You can now pick it for users and tasks.` });
+    router.refresh();
+  }
+  return (
+    <form className="pf-add pf-depts" onSubmit={add} noValidate>
+      <h3>Departments</h3>
+      <div className="pf-dept-list">{Object.entries(departments).map(([k, v]) => <span key={k} className="pill pill-shared">{v}</span>)}</div>
+      <div className="pf-add-row">
+        <label className="pf-field"><span>New department</span><input value={name} onChange={(e) => { setName(e.target.value); setMsg(null); }} maxLength={40} placeholder="e.g. Content, Sales, Accounts" aria-invalid={msg ? !msg.ok : undefined} /></label>
+        <button type="submit" className="btn-primary pf-add-btn" disabled={busy}>{busy ? "Adding…" : "+ Add department"}</button>
+      </div>
+      {msg && <p className={msg.ok ? "note pf-ok" : "field-error"} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+    </form>
   );
 }

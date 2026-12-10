@@ -1,7 +1,8 @@
 import { db } from "./supabase";
+import { listDepartments } from "./departments";
 import type { Profile } from "./users";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
-import { DEPARTMENTS, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
+import { deptName, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
 //   Owners and admins see every task (and can filter by department).
@@ -51,7 +52,7 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
     title,
     client_id: uuid(raw.client_id),
     assignee: uuid(raw.assignee),
-    department: raw.department && raw.department in DEPARTMENTS ? raw.department : null,
+    department: typeof raw.department === "string" && /^[a-z0-9_]{1,40}$/.test(raw.department) ? raw.department : null,
     due_date: typeof raw.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.due_date) ? raw.due_date : null,
     notes: text(raw.notes, 2000),
     attachments: cleanFiles(raw.attachments),
@@ -195,7 +196,7 @@ async function emailAssignee(me: Profile, task: AgencyTask): Promise<EmailOutcom
   const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";
   const link = `${appUrl()}/agency/tasks`;
   const rows: [string, string][] = [
-    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? DEPARTMENTS[task.department] : "–"],
+    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? deptName(await listDepartments(), task.department) : "–"],
     ["Due date", due], ["Assigned by", by], ["Status", TASK_STATUS[task.status]],
   ];
   if (task.notes) rows.push(["Notes", task.notes]);
@@ -270,7 +271,7 @@ async function emailAssigner(me: Profile, task: AgencyTask): Promise<(EmailOutco
   const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";
   const link = `${appUrl()}/agency/tasks`;
   const rows: [string, string][] = [
-    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? DEPARTMENTS[task.department] : "–"],
+    ["Task", task.title], ["Client", client ?? "Internal (no client)"], ["Department", task.department ? deptName(await listDepartments(), task.department) : "–"],
     ["Due date", due], ["Waiting on", "Your internal approval"], ["Sent by", by],
   ];
   if (task.attachments?.length) rows.push(["Files", `${task.attachments.map((f) => f.name).join(", ")} (open the task in RyzeIQ to see them)`]);

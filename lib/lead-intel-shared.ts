@@ -15,6 +15,10 @@ export const CHANNELS = {
 export type Channel = keyof typeof CHANNELS;
 export const PAID: Channel[] = ["google_ads", "meta"];
 
+// Set by hand on each lead (migration 0032).
+export const LI_QUALITY = { qualified: "Qualified", unqualified: "Unqualified" } as const;
+export type LiQuality = keyof typeof LI_QUALITY;
+
 export const LI_STATUS = { new: "New", contacted: "Contacted", qualified: "Qualified", won: "Won", lost: "Lost" } as const;
 export type LiStatus = keyof typeof LI_STATUS;
 
@@ -31,6 +35,7 @@ export type LiLead = {
   status: LiStatus; stage: string | null; owner: string | null; value: number | null;
   received_at: string; first_reply_at: string | null; status_at: string; updated_at: string;
   details: Record<string, string>;
+  quality?: LiQuality | null;
 };
 
 export type LiClient = {

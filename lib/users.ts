@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { cache } from "react";
 import { currentUser } from "./auth";
 import { db } from "./supabase";
-import { DEPARTMENTS, type Department } from "./agency-shared";
+import type { Department } from "./agency-shared";
+import { listDepartments } from "./departments";
 
 // Users and roles (table profiles, one row per Supabase Auth user).
 //   owner: adds and removes users, sets their role, edits anyone's details, sees everyone's logs.
@@ -122,7 +123,7 @@ export async function createUser(me: Profile, input: { email: string; role: Role
     id: data.user!.id, email, role: input.role, full_name: tidy(input.full_name), job_title: tidy(input.job_title), created_by: me.id,
   });
   if (pErr) throw pErr;
-  const department = input.department && input.department in DEPARTMENTS ? input.department : null;
+  const department = input.department && input.department in (await listDepartments()) ? input.department : null;
   if (department) await db().from("profiles").update({ department }).eq("id", data.user!.id); // needs migration 0022
   return { id: data.user!.id, email, password };
 }
@@ -131,7 +132,7 @@ export async function createUser(me: Profile, input: { email: string; role: Role
 export async function setUserDepartment(me: Profile, id: string, department: string | null) {
   const target = await getProfile(id);
   need(me.role === "owner" || (me.role === "admin" && (target.role === "user" || target.id === me.id)), "Only the owner and admins can change departments.");
-  const value = department && department in DEPARTMENTS ? department : null;
+  const value = department && department in (await listDepartments()) ? department : null;
   const { error } = await db().from("profiles").update({ department: value, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) throw new Error(/department/.test(error.message) ? "Run supabase/migrations/0022_user_departments.sql in the Supabase SQL editor to use departments." : error.message);
   return { email: target.email };
