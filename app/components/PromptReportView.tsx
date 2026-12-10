@@ -183,6 +183,7 @@ export default function PromptReportView({ report, stale, countries }: { report:
       {/* ---- Header ---- */}
       <header className="pr-head">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> AI analysis <span aria-hidden="true">›</span> Prompt research</p>
           <h1>Prompt Research: <span className="muted-strong">{r.topic}</span></h1>
         </div>
         <div className="pr-head-right">

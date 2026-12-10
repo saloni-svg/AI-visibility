@@ -50,6 +50,7 @@ export default async function FixesPage({ searchParams }: { searchParams: Promis
     <main className="dash">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> Boost &amp; Monitor <span aria-hidden="true">›</span> Page fixes</p>
           <h1>Page fixes: <span className="muted-strong">{domain}</span></h1>
           <p className="subtitle">Exact changes to your existing pages: today&apos;s text, and what to write instead, for each question AI doesn&apos;t name you for.</p>
         </div>

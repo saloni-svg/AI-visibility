@@ -26,6 +26,7 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
     <main className="dash do-page">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> SEO research <span aria-hidden="true">›</span> Domain overview</p>
           <h1>Domain Overview{domain && <>: <span className="muted-strong">{domain}</span></>}</h1>
           <p className="subtitle">Traffic, keywords, competitors, ads and backlinks for any website, plus your AI visibility and real Search Console clicks for your own sites.</p>
         </div>

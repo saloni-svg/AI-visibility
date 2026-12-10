@@ -46,6 +46,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
     <main className="dash">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> Boost &amp; Monitor <span aria-hidden="true">›</span> Review management</p>
           <h1>Review management: <span className="muted-strong">{domain}</span></h1>
           <p className="subtitle">All Google reviews for this business in one place, with AI-drafted replies you can post to Google.</p>
         </div>

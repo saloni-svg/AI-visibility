@@ -511,3 +511,7 @@ html body .sr-nav .sr-rail-user .pm-button:hover .pm-avatar, html body .sr-nav .
   html body .sr-nav .sr-rail-btn { width: 50px; min-height: 50px; }
   .sr-nav .sr-logo-tile { width: 32px; height: 32px; }
 }
+
+/* Less white space between the top bar and the page (every page) */
+html body .dash { padding-top: 12px; }
+html body .dash .page-header h1 { margin-top: 0; }

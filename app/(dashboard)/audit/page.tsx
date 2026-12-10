@@ -27,6 +27,7 @@ export default async function AuditListPage() {
     <main className="dash">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> Boost &amp; Monitor <span aria-hidden="true">›</span> Site audit</p>
           <h1>Site audit</h1>
           <p className="subtitle">Technical SEO and AI-readiness checks for every website you track. Up to 100 pages per audit.</p>
         </div>

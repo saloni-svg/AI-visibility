@@ -318,6 +318,3 @@ html body .leftnav-profile .pm-menu { top: auto; bottom: calc(100% + 8px); left:
 html body .leftnav-profile .pm-email { max-width: 150px; }
 @media (max-width: 1000px) { html body .leftnav-profile { margin-top: 0; border-top: 0; padding-top: 0; } html body .leftnav-profile .pm-menu { bottom: auto; top: calc(100% + 8px); } }
 
-/* Less white space under the top bar on every page (the top bar already shows where you are) */
-html body .dash { padding-top: 10px; }
-html body .dash .page-header h1, html body .dash > header h1 { margin-top: 0; }

@@ -17,6 +17,7 @@ export default async function SalesPage() {
     <main className="dash ag-page">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Sales overview</p>
           <h1>Sales overview</h1>
         </div>
       </header>

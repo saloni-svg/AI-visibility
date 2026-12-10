@@ -42,6 +42,7 @@ export default async function CompetitorsReport({ domain, params, shared = false
     <main className="dash">
       <header className="page-header">
         <div>
+          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Competitor research</p>
           <h1>Competitor research: <span className="muted-strong">{domain}</span></h1>
           {shared && (
             <p className="note shared-filters">
