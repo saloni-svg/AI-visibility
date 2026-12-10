@@ -513,5 +513,5 @@ html body .sr-nav .sr-rail-user .pm-button:hover .pm-avatar, html body .sr-nav .
 }
 
 /* Less white space between the top bar and the page (every page) */
-html body .dash { padding-top: 12px; }
+html body .app-body > main.dash, html body .app-body > .dash { padding-top: 12px; margin-top: 0; }
 html body .dash .page-header h1 { margin-top: 0; }
