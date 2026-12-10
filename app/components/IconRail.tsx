@@ -32,11 +32,12 @@ const SHORT: Record<string, string> = {
   Agency: "Agency", "AI Analysis": "AI", "SEO Research": "SEO", "Brand Performance": "Brand", "AI Agents": "Agents", "Boost & Monitor": "Monitor",
 };
 
-export default function IconRail({ profile, who }: { profile: React.ReactNode; who: Who }) {
+export default function IconRail({ profile, who, latestDomain }: { profile: React.ReactNode; who: Who; latestDomain: string | null }) {
   const path = usePathname();
   // Only the sections and pages this person's department can open (lib/access.ts).
   const GROUPS = ALL_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(who, i.match ?? "/__section")) })).filter((g) => g.items.length);
-  const { domain } = useDomain();
+  const { domain: opened } = useDomain();
+  const domain = opened ?? latestDomain; // nothing opened in this browser yet: the agency's latest website
   const isCurrent = (match?: string, _always?: boolean) => !!match && match === currentMatch(path);
   const currentGroup = GROUPS.find((g) => g.items.some((i) => isCurrent(i.match, i.always)))?.title ?? GROUPS[0].title;
   const [open, setOpen] = useState<string>(currentGroup);

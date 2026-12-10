@@ -8,11 +8,11 @@ import TopTools from "./TopTools";
 
 // App frame ("Signal Room"): a 76px icon rail on the left, and a command bar on top with the
 // RyzeIQ wordmark, the domain box (⌘K) and the page's own actions (filled in by CommandSlot).
-export default function AppHeader({ email, name, role, department, children }: { email: string; name?: string | null; role?: string | null; department?: string | null; children?: React.ReactNode }) {
+export default function AppHeader({ email, name, role, department, latestDomain = null, children }: { email: string; name?: string | null; role?: string | null; department?: string | null; latestDomain?: string | null; children?: React.ReactNode }) {
   return (
     <div className="app-frame sr-frame">
       <Suspense fallback={<nav className="sr-nav" aria-label="Main" />}>
-        <IconRail who={{ role, department }} profile={<ProfileMenu email={email} name={name} role={role} />} />
+        <IconRail who={{ role, department }} latestDomain={latestDomain} profile={<ProfileMenu email={email} name={name} role={role} />} />
       </Suspense>
       <div className="app-body">
         <header className="appbar sr-command">
