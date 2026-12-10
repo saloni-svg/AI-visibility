@@ -175,6 +175,16 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }, [all, filter, range, now]);
   const callCount = useMemo(() => base.filter(isCall).length, [base]);
   const table = useMemo(() => base.filter((l) => (kind === "calls") === isCall(l)), [base, kind]);
+  // Business Profile calls: Google gives a daily count only (no caller, time or duration), so each
+  // day with calls is one row in Call leads. Hidden when filtering by another channel, status or search.
+  const gbpDays = useMemo(() => (filter.channel && filter.channel !== "gbp") || filter.status || filter.q.trim()
+    ? [] : daily.filter((d) => d.calls > 0 && inRange(`${d.day}T12:00:00`, range.from, range.to)), [daily, filter, range]);
+  const gbpCalls = gbpDays.reduce((s, d) => s + d.calls, 0);
+  type CallRow = { lead: LiLead; at: string } | { day: LiDaily; at: string };
+  const callRows = useMemo<CallRow[]>(() => kind !== "calls" ? [] : [
+    ...table.map((l) => ({ lead: l, at: l.received_at })),
+    ...gbpDays.map((d) => ({ day: d, at: new Date(`${d.day}T23:59:59`).toISOString() })),
+  ].sort((a, b) => b.at.localeCompare(a.at)), [kind, table, gbpDays]);
 
   async function patch(l: LiLead, p: { status?: LiStatus; owner?: string | null; contacted?: boolean }) {
     const r = await safe(() => changeLiLead(l.id, p));
@@ -306,7 +316,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
               {filter.status === "waiting" ? "Not contacted yet" : filter.status === "stuck" ? "Waiting over 7 days" : "Online leads"} <span>{base.length - callCount}</span>
             </button>
             <button type="button" role="tab" aria-selected={kind === "calls"} className={kind === "calls" ? "is-on" : ""} onClick={() => { setKind("calls"); setShow(50); }}>
-              Call leads <span>{callCount}</span>
+              Call leads <span>{callCount + gbpCalls}</span>
             </button>
           </div>
           <div className="li-tools">
@@ -330,7 +340,22 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             <table className="ag-table li-table">
               <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Call type</th><th>Campaign</th></tr></thead>
               <tbody>
-                {table.slice(0, show).map((l) => {
+                {callRows.slice(0, show).map((row) => {
+                  if ("day" in row) {
+                    const d = row.day;
+                    return (
+                      <tr key={`gbp-${d.day}`} className="li-gbp-row">
+                        <td className="li-nowrap">{new Date(`${d.day}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}<div className="note">Business Profile · whole day</div></td>
+                        <td className="li-nowrap">–</td>
+                        <td><b>{d.calls} call{d.calls > 1 ? "s" : ""}</b><div className="note">Google shares the count only</div></td>
+                        <td>–</td>
+                        <td>Google Business Profile</td>
+                        <td>Call button on listing</td>
+                        <td className="li-camp">–</td>
+                      </tr>
+                    );
+                  }
+                  const l = row.lead;
                   const c = callInfo(l);
                   return (
                     <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
@@ -344,10 +369,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                     </tr>
                   );
                 })}
-                {!table.length && <tr><td colSpan={7} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number) and from CallRail.</td></tr>}
+                {!callRows.length && <tr><td colSpan={7} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number), from CallRail, and daily Business Profile call counts.</td></tr>}
               </tbody>
             </table>
-            {table.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({table.length - show} left)</button></div>}
+            {callRows.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({callRows.length - show} left)</button></div>}
           </div>
         ) : table.length ? (
           <div className="ag-table-wrap">
