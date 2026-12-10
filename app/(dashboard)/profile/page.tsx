@@ -48,7 +48,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     <main className="dash">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Profile</p>
           <h1>{self ? "Your profile" : <>Profile: <span className="muted-strong">{viewing.full_name || viewing.email}</span></>}</h1>
           <p className="subtitle">{viewing.email} · <span className={`pill ${viewing.role === "owner" ? "pill-strong" : viewing.role === "admin" ? "pill-weak" : "pill-shared"}`}>{viewing.role}</span></p>
         </div>

@@ -94,7 +94,6 @@ export default function OverviewView({
 
       <header className="page-header sr-head">
         <div className="sr-head-main">
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Visibility <span aria-hidden="true">›</span> Visibility overview</p>
           <h1 className="sr-h1">Visibility overview: <span className="muted-strong">{domain}</span></h1>
           <div className="sr-filters">
             {shared ? <SharedFilters data={data} params={params} platforms={platforms} /> : (

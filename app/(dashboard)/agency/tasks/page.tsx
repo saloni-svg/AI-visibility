@@ -17,7 +17,6 @@ export default async function TeamTasksPage() {
     <main className="dash ag-page">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Task management</p>
           <h1>Task management</h1>
           <p className="subtitle">{isManager(me)
             ? "What everyone is working on, for which client, and where each task stands."

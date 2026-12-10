@@ -15,7 +15,6 @@ export default async function AgencyPage() {
     <main className="dash ag-page">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Agency dashboard</p>
           <h1>Agency dashboard</h1>
           <p className="subtitle">Every client in one place: what we do for them, who&apos;s on the team, how the project is going and when the contract runs.</p>
         </div>

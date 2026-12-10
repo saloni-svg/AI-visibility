@@ -83,7 +83,6 @@ export default async function PositionsReport({ domain, params, shared = false }
     <main className="dash">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Boost &amp; Monitor <span aria-hidden="true">›</span> Position tracking</p>
           <h1>Position tracking: <span className="muted-strong">{domain}</span></h1>
           <p className="subtitle">{hasKeywordCom() ? "Your Google rank for each keyword, AI Overview citations and competitors, from Keyword.com's daily checks." : "Your rank for each keyword on Google, Google Maps, AI Overview, ChatGPT, Gemini and Perplexity."}</p>
           <p className="note">📍 Checked from: <b>{data.location ? data.location.name.replace(/,/g, ", ") : `${data.countries.find((c) => c.code === country)?.name ?? country} (whole country)`}</b></p>

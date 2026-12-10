@@ -35,7 +35,6 @@ export default async function ChangesReport({ domain, params, shared = false }: 
     <main className="dash">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI Analysis <span aria-hidden="true">›</span> Change explainer</p>
           <h1>What changed: <span className="muted-strong">{domain}</span></h1>
           <p className="subtitle">Why AI visibility moved between two checks, with the evidence behind every conclusion.</p>
           {shared && <p className="note shared-filters">Comparing the check of <b>{run.label}</b> with <b>{prev.label}</b></p>}

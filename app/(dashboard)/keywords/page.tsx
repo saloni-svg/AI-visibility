@@ -27,7 +27,6 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
     <main className="dash kw-page">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> SEO research <span aria-hidden="true">›</span> Keyword overview</p>
           <h1>Keyword Overview{q && <>: <span className="muted-strong">{q}</span></>}</h1>
         </div>
       </header>

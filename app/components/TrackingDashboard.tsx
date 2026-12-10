@@ -146,7 +146,6 @@ export default function TrackingDashboard({ data, campaigns, prompts, countries,
     <div className="tr-dash">
       <header className="tr-head">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> AI analysis <span aria-hidden="true">›</span> <Link href="/tracking">Prompt tracking</Link></p>
           <div className="tr-title">
             <h1>Prompt Tracking:</h1>
             <label className="tr-switch">

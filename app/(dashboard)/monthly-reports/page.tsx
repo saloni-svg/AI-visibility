@@ -43,7 +43,6 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
     <main className="dash ag-page">
       <header className="page-header">
         <div>
-          <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Monthly reports</p>
           <h1>Monthly reports</h1>
           <p className="subtitle">Choose the sections of each client&apos;s report. Reports are made automatically after each month ends, or now with Generate now.</p>
         </div>

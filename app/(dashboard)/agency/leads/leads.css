@@ -202,8 +202,6 @@ input.li-input { width: 220px; }
 }
 
 /* Less empty space under the top bar on Lead intelligence pages. */
-html body .dash.li-top { padding-top: 10px; }
-.li-top .page-header h1 { margin-top: 0; }
 
 /* Google accounts for Business Profile (Lead sources) */
 .li-gacc { padding: 16px 20px; display: grid; gap: 10px; margin-bottom: 14px; }
