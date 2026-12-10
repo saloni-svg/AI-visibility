@@ -8,6 +8,12 @@ import AgencyInsights from "./AgencyInsights";
 import Icon from "./Icon";
 import { HBars, StackRows } from "./MiniCharts";
 
+// A server call that fails outright (usually: RyzeIQ was updated while this page was open) returns
+// a message instead of leaving the button stuck on "Saving…".
+async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
+  try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
+}
+
 const HEALTH_COLOR: Record<Health, string> = { healthy: "var(--good)", attention: "#d99a00", at_risk: "var(--bad)" };
 const STATUS_PILL: Record<ClientStatus, string> = { active: "ag-pill-active", on_hold: "ag-pill-hold", ended: "ag-pill-ended" };
 const DAY = 86_400_000;
@@ -49,7 +55,7 @@ export default function AgencyDashboard({ clients, team, meId, canAdd }: { clien
   function quickHealth(c: AgencyClient, h: Health) {
     setError("");
     start(async () => {
-      const r = await changeClientHealth(c.id, h);
+      const r = await safe(() => changeClientHealth(c.id, h));
       if ("error" in r) setError(r.error);
       router.refresh();
     });
@@ -232,7 +238,7 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return show("The contact email doesn't look right.");
     if (f.start_date && f.end_date && f.end_date < f.start_date) return show("The end date is before the start date.");
     setBusy(true);
-    const r = await saveClient(client?.id ?? null, f);
+    const r = await safe(() => saveClient(client?.id ?? null, f));
     setBusy(false);
     if ("error" in r) return show(r.error);
     onSaved();
@@ -240,7 +246,7 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
   async function remove() {
     if (!client || !confirm(`Remove ${client.name} from the agency dashboard? This can't be undone.`)) return;
     setBusy(true);
-    const r = await removeClient(client.id, client.name);
+    const r = await safe(() => removeClient(client.id, client.name));
     setBusy(false);
     if ("error" in r) return setError(r.error);
     onSaved();
