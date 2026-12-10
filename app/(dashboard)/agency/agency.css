@@ -319,3 +319,7 @@ select.sl-stage { cursor: pointer; padding-right: 26px; height: 32px; }
 /* Add / edit client: a field's problem shows right under it */
 .ag-field input[aria-invalid="true"] { border-color: var(--bad, #d93025); box-shadow: 0 0 0 3px rgba(217, 48, 37, 0.12); }
 .ag-field .ag-field-error { margin: 2px 0 0; font-size: 12.5px; }
+
+/* Task management: the table fits the page (columns wrap) instead of scrolling sideways on normal screens */
+html body .tt-table { min-width: 0; }
+@media (max-width: 900px) { html body .tt-table { min-width: 860px; } }
