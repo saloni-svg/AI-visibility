@@ -93,7 +93,9 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   const shown = inDept.filter((t) =>
-    (member === "all" || t.assignee === member) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client));
+    (member === "all" || t.assignee === member) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client))
+    // Done tasks go to the bottom; otherwise keep the order they came in (by due date).
+    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
   const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || t.assignee === member) && (client === "all" || t.client_id === client) && t.status === s).length;
 
   function removeTask(t: AgencyTask) {
