@@ -109,7 +109,7 @@ export async function adsSpend(account: string, from: string, to: string): Promi
 
 // ---- Google Business Profile ----
 export async function gbpOptions() {
-  return agencyGbpLocations();
+  return agencyGbpLocations("all"); // Monthly reports' Google accounts and those connected for Lead intelligence
 }
 
 async function syncGbp(c: ConnectorRow, first: boolean) {

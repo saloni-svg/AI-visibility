@@ -33,6 +33,13 @@ export async function GET(request: NextRequest) {
     return cookie({ kind: "ads", next }, authUrl(state, redirectUri(request.nextUrl.origin), ["openid", "email", ADS_SCOPE]));
   }
 
+  // Google Business Profile for Lead intelligence only: back to the client's Lead sources tab.
+  if (p.get("kind") === "gbp_leads") {
+    const next = safeNext(p.get("next") ?? "/agency/leads");
+    if (!hasGoogleOAuth()) return NextResponse.redirect(new URL(`${next}?gbp_error=Add+GOOGLE_CLIENT_ID+and+GOOGLE_CLIENT_SECRET+to+the+environment.`, request.url));
+    return cookie({ kind: "gbp_leads", next }, authUrl(state, redirectUri(request.nextUrl.origin)));
+  }
+
   if (p.get("kind") === "gbp_agency") {
     if (!hasGoogleOAuth()) return NextResponse.redirect(new URL("/monthly-reports?gbp_error=Add+GOOGLE_CLIENT_ID+and+GOOGLE_CLIENT_SECRET+to+the+environment.", request.url));
     return cookie({ kind: "gbp_agency", next: "/monthly-reports" }, authUrl(state, redirectUri(request.nextUrl.origin)));

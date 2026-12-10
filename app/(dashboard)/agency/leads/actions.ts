@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
 import { connectCallrail, disconnectCallrail, readSourceNow, setConnection } from "@/lib/lead-intel";
 import { adsAccountOptions, gbpOptions, type SourceKey } from "@/lib/lead-connectors";
+import { agencyGbpInfo, disconnectAgencyGbp } from "@/lib/gbp-agency";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "@/lib/email";
 import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads, removeLiClient, removeLiLead, syncNow, updateLiClient, updateLiLead } from "@/lib/lead-intel";
 import type { LiStatus } from "@/lib/lead-intel-shared";
@@ -111,6 +112,20 @@ export async function adsAccountList(): Promise<Result<{ list: { id: string; nam
 
 export async function gbpLocationList(): Promise<Result<{ list: { id: string; name: string }[]; errors: string[] }>> {
   try { managerOnly(await me()); const r = await gbpOptions(); return { ok: true, list: r.list.map(({ id, name }) => ({ id, name })), errors: r.errors }; } catch (e) { return fail(e); }
+}
+
+// A Google account connected only for Lead intelligence's Business Profile listings. Accounts that
+// Monthly reports also uses are disconnected there.
+export async function disconnectLeadGbp(loginId: string): Promise<Result> {
+  try {
+    managerOnly(await me());
+    const l = (await agencyGbpInfo("all")).find((x) => x.id === loginId);
+    if (!l) return { ok: true };
+    if (!l.forLeads) throw new Error("Monthly reports also uses this Google account. Disconnect it in Monthly reports › GMB.");
+    await disconnectAgencyGbp(loginId);
+    revalidatePath("/agency/leads", "layout");
+    return { ok: true };
+  } catch (e) { return fail(e); }
 }
 
 export async function saveConnection(id: string, patch: { ads_account?: string | null; gbp_location?: string | null; name?: string | null }): Promise<Result<{ warn: string | null }>> {

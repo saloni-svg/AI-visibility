@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { canManageLi, clientLeads, getLiClient } from "@/lib/lead-intel";
 import { leadOptions } from "@/lib/lead-sources";
+import { agencyGbpInfo } from "@/lib/gbp-agency";
 import { currentProfile } from "@/lib/users";
 import LeadIntelHeader from "../../../../../components/LeadIntelHeader";
 import LeadIntelSources, { type SourceStats } from "../../../../../components/LeadIntelSources";
@@ -22,6 +23,7 @@ export default async function LeadSourcesPage({ params }: { params: Promise<{ id
     return <main className="dash ag-page"><section className="card empty-state empty-error"><h2>Can&apos;t open this client</h2><p className="note">{(e as Error).message}</p></section></main>;
   }
   const options = manager ? await leadOptions().catch(() => ({ list: [], errors: ["Couldn't list the GoHighLevel / monday.com accounts."] })) : { list: [], errors: [] };
+  const gbpAccounts = manager ? await agencyGbpInfo("all").catch(() => []) : [];
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "portal.digitalryze.com"}`;
   // This month's leads by how they came in, and by channel.
@@ -39,7 +41,7 @@ export default async function LeadSourcesPage({ params }: { params: Promise<{ id
   return (
     <main className="dash ag-page li-page li-top">
       <LeadIntelHeader client={client} tab="sources" connected={connected} />
-      <LeadIntelSources client={client} secret={client.secret ?? null} origin={origin} options={options.list} optionErrors={options.errors} stats={stats} canManage={manager} />
+      <LeadIntelSources client={client} secret={client.secret ?? null} origin={origin} options={options.list} optionErrors={options.errors} stats={stats} canManage={manager} gbpAccounts={gbpAccounts} />
     </main>
   );
 }

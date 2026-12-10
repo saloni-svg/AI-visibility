@@ -204,3 +204,16 @@ input.li-input { width: 220px; }
 /* Less empty space under the top bar on Lead intelligence pages. */
 html body .dash.li-top { padding-top: 10px; }
 .li-top .page-header h1 { margin-top: 0; }
+
+/* Google accounts for Business Profile (Lead sources) */
+.li-gacc { padding: 16px 20px; display: grid; gap: 10px; margin-bottom: 14px; }
+.li-gacc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.li-gacc-head > div { flex: 1 1 320px; min-width: 0; }
+.li-gacc h2 { margin: 0 0 4px; font-size: 16px; }
+.li-gacc .note { margin: 0; }
+.li-gacc-head .btn-primary { white-space: nowrap; }
+.li-gacc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.li-gacc-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border, #e6e6e6); border-radius: 10px; }
+.li-gacc-mail { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.li-gacc-tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2, #f3f1ec); color: var(--text-2, #555); }
+.li-gacc-list li > :last-child { margin-left: auto; }

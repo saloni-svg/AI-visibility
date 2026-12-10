@@ -13,21 +13,23 @@ export const GBP_PREFIX = "gbp:"; // gmb_account values from Google: "gbp:accoun
 const SCOPE = "https://www.googleapis.com/auth/business.manage";
 const SETUP = "Run supabase/migrations/0025_google_business_logins.sql in the Supabase SQL editor first.";
 
-type Login = { id: string; google_email: string | null; refresh_token: string; access_token: string | null; expires_at: string | null; legacy?: boolean };
+type Login = { id: string; google_email: string | null; refresh_token: string; access_token: string | null; expires_at: string | null; legacy?: boolean; for_leads?: boolean };
+// "reports": the sign-ins Monthly reports uses; "all": also those connected only for Lead intelligence (migration 0031).
+export type LoginScope = "reports" | "all";
 
-async function logins(): Promise<Login[]> {
+async function logins(scope: LoginScope = "all"): Promise<Login[]> {
   const { data, error } = await db().from("google_business_logins").select("*").order("created_at");
-  if (!error) return (data ?? []) as Login[];
+  if (!error) return ((data ?? []) as Login[]).filter((l) => scope === "all" || !l.for_leads);
   // Migration 0025 not run yet: the one sign-in saved by migration 0024.
   const old = await db().from("google_business_agency").select("*").eq("id", 1).maybeSingle();
   return old.data ? [{ ...(old.data as Login), id: "legacy", legacy: true }] : [];
 }
 
-export async function agencyGbpInfo(): Promise<{ id: string; email: string | null }[]> {
-  return (await logins().catch(() => [] as Login[])).map((l) => ({ id: l.id, email: l.google_email }));
+export async function agencyGbpInfo(scope: LoginScope = "reports"): Promise<{ id: string; email: string | null; forLeads: boolean }[]> {
+  return (await logins(scope).catch(() => [] as Login[])).map((l) => ({ id: l.id, email: l.google_email, forLeads: !!l.for_leads }));
 }
 
-export async function saveAgencyGbpLogin(code: string, redirect: string) {
+export async function saveAgencyGbpLogin(code: string, redirect: string, forLeads = false) {
   const t = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: redirect });
   if (!String(t.scope ?? "").split(" ").includes(SCOPE)) {
     throw new Error("Google didn't grant access to your Business Profiles. Click Connect again and tick \"See, edit, create and delete your Google business listings\".");
@@ -36,8 +38,15 @@ export async function saveAgencyGbpLogin(code: string, redirect: string) {
   let email: string | null = null;
   try { email = JSON.parse(Buffer.from(t.id_token!.split(".")[1], "base64url").toString()).email ?? null; } catch { /* no id token */ }
   const row = { google_email: email, refresh_token: t.refresh_token, access_token: t.access_token, expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString() };
-  // The same Google account again: replace its sign-in.
-  const { error } = await db().from("google_business_logins").upsert(row, { onConflict: "google_email" });
+  // The same Google account again: replace its sign-in. Connected from Lead intelligence: only for
+  // Lead intelligence, unless Monthly reports already uses it (or connects it later).
+  const { data: had } = email ? await db().from("google_business_logins").select("for_leads").eq("google_email", email).maybeSingle() : { data: null };
+  const flag = had ? (forLeads ? {} : { for_leads: false }) : forLeads ? { for_leads: true } : {};
+  let { error } = await db().from("google_business_logins").upsert({ ...row, ...flag }, { onConflict: "google_email" });
+  if (error && /for_leads/.test(error.message)) {
+    if (forLeads) throw new Error("Run supabase/migrations/0031_gbp_logins_for_leads.sql in the Supabase SQL editor first.");
+    ({ error } = await db().from("google_business_logins").upsert(row, { onConflict: "google_email" }));
+  }
   if (error) throw new Error(/google_business_logins/.test(error.message) ? SETUP : error.message);
   located.clear();
 }
@@ -54,7 +63,7 @@ export async function disconnectAgencyGbp(id: string) {
 async function token(l: Login): Promise<string> {
   if (l.access_token && l.expires_at && new Date(l.expires_at).getTime() > Date.now()) return l.access_token;
   const t = await tokenRequest({ refresh_token: l.refresh_token, grant_type: "refresh_token" }).catch((e) => {
-    throw new Error(`${(e as Error).message}. Connect ${l.google_email ?? "this Google account"} again in Monthly reports.`);
+    throw new Error(`${(e as Error).message}. Connect ${l.google_email ?? "this Google account"} again (Monthly reports › GMB, or Lead intelligence › Lead sources).`);
   });
   const patch = { access_token: t.access_token, expires_at: new Date(Date.now() + (t.expires_in - 60) * 1000).toISOString() };
   if (l.legacy) await db().from("google_business_agency").update(patch).eq("id", 1);
@@ -78,7 +87,7 @@ async function gget(l: Login, url: string): Promise<any> {
 const located = new Map<string, string>();
 async function forLocation<T>(id: string, run: (l: Login) => Promise<T>): Promise<T> {
   const all = await logins();
-  if (!all.length) throw new Error("Connect Google Business Profile in Monthly reports first.");
+  if (!all.length) throw new Error("Connect the Google account that manages this listing first (Monthly reports › GMB, or Lead intelligence › Lead sources).");
   const known = located.get(id);
   const order = known ? [...all.filter((l) => l.id === known), ...all.filter((l) => l.id !== known)] : all;
   let last: unknown = null;
@@ -111,8 +120,8 @@ async function locationsOf(l: Login) {
 
 // Every location the connected Google accounts can manage, as report accounts. A location seen by
 // several accounts (owner and manager) shows once. Accounts that fail are reported, not fatal.
-export async function agencyGbpLocations(): Promise<{ list: { id: string; name: string; volume: number }[]; errors: string[] }> {
-  const all = await logins().catch(() => [] as Login[]);
+export async function agencyGbpLocations(scope: LoginScope = "reports"): Promise<{ list: { id: string; name: string; volume: number }[]; errors: string[] }> {
+  const all = await logins(scope).catch(() => [] as Login[]);
   const results = await Promise.allSettled(all.map(async (l) => ({ l, locs: await locationsOf(l) })));
   const out = new Map<string, { id: string; name: string; volume: number }>();
   const errors: string[] = [];

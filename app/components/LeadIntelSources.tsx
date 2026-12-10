@@ -1,9 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ago, type LiClient } from "@/lib/lead-intel-shared";
-import { adsAccountList, connectCallrailAction, connectCrmAccount, disconnectCallrailAction, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
+import { adsAccountList, connectCallrailAction, connectCrmAccount, disconnectCallrailAction, disconnectLeadGbp, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
@@ -18,8 +18,10 @@ function Copy({ text }: { text: string }) {
   return <button type="button" className="li-copy" onClick={() => { navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "Copied ✓" : "Copy"}</button>;
 }
 
-export default function LeadIntelSources({ client, secret, origin, options, optionErrors, stats, canManage }: {
-  client: LiClient; secret: string | null; origin: string; options: { id: string; name: string }[]; optionErrors: string[]; stats: SourceStats; canManage: boolean;
+type GbpAccount = { id: string; email: string | null; forLeads: boolean };
+
+export default function LeadIntelSources({ client, secret, origin, options, optionErrors, stats, canManage, gbpAccounts = [] }: {
+  client: LiClient; secret: string | null; origin: string; options: { id: string; name: string }[]; optionErrors: string[]; stats: SourceStats; canManage: boolean; gbpAccounts?: GbpAccount[];
 }) {
   const router = useRouter();
   const [now, setNow] = useState<number | null>(null);
@@ -103,7 +105,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       name: "Google Business Profile", mark: "GBP", tint: "#e6f2fb", ink: "#0b6aa8", how: "Connected listing · daily",
       status: client.gbp_location ? syncStatus("gbp", `● ${client.gbp_name ?? "Listing connected"}`) : ["○ Not connected", "off"],
       connect: canManage && <AccountPicker clientId={client.id} kind="gbp" current={client.gbp_location ?? null} currentName={client.gbp_name ?? null} onMsg={setMsg} />,
-      steps: ["Click “Choose listing” and pick the client's listing (from the Google accounts connected in Monthly reports › GMB).", "Calls, website clicks and direction requests show in the Overview's Channel scorecard. Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
+      steps: ["Click “Choose listing” and pick the client's listing. The list shows every listing in the Google accounts at the top of this page. Not there? Click “+ Connect Google account” and sign in with the Google account that manages it.", "Calls, website clicks and direction requests show in the Overview's Channel scorecard. Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
       gets: "Daily calls, website clicks and direction requests from Google Search and Maps.",
     },
     {
@@ -117,6 +119,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
   return (
     <>
       {msg && <p className={msg.ok ? "li-ok" : "field-error"} role="status">{msg.text}</p>}
+      {canManage && <GbpAccounts clientId={client.id} accounts={gbpAccounts} onMsg={setMsg} />}
       <section className="li-dark">
         <div>
           <h2>1 · This client&apos;s lead address</h2>
@@ -234,6 +237,52 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
 
 type Msg = (m: { ok: boolean; text: string } | null) => void;
 
+// Google accounts whose Business Profile listings can be picked: Monthly reports' own, plus any
+// connected here only for Lead intelligence.
+function GbpAccounts({ clientId, accounts, onMsg }: { clientId: string; accounts: GbpAccount[]; onMsg: Msg }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    const ok = params.get("gbp"), err = params.get("gbp_error");
+    if (!ok && !err) return;
+    onMsg(err ? { ok: false, text: `Couldn't connect the Google account: ${err}` } : { ok: true, text: "Google account connected. Its listings now show in “Choose listing” for every client." });
+    router.replace(window.location.pathname, { scroll: false });
+  }, [params, onMsg, router]);
+  const connect = `/google/connect?kind=gbp_leads&next=${encodeURIComponent(`/agency/leads/${clientId}/sources`)}`;
+  return (
+    <section className="card li-gacc">
+      <div className="li-gacc-head">
+        <div>
+          <h2>Google accounts for Business Profile</h2>
+          <p className="note">Listings from all of these show in “Choose listing”. A client&apos;s profile in another Google account? Connect that account too. Accounts added here are used only by Lead intelligence.</p>
+        </div>
+        <a className="btn-primary btn-small" href={connect}>+ Connect Google account</a>
+      </div>
+      {accounts.length ? (
+        <ul className="li-gacc-list">
+          {accounts.map((a) => (
+            <li key={a.id}>
+              <span className="li-gacc-mail">{a.email ?? "Google account"}</span>
+              <span className="li-gacc-tag">{a.forLeads ? "Lead intelligence" : "Monthly reports"}</span>
+              {a.forLeads
+                ? <button type="button" className="btn-secondary btn-small tt-remove" disabled={!!busy} onClick={async () => {
+                    if (!confirm(`Disconnect ${a.email ?? "this Google account"}? Clients whose listing is in it stop getting Business Profile counts.`)) return;
+                    setBusy(a.id); onMsg(null);
+                    const r = await safe(() => disconnectLeadGbp(a.id));
+                    setBusy("");
+                    onMsg("error" in r ? { ok: false, text: r.error } : { ok: true, text: `Disconnected ${a.email ?? "the Google account"}.` });
+                    router.refresh();
+                  }}>{busy === a.id ? "Disconnecting…" : "Disconnect"}</button>
+                : <span className="li-small">Managed in Monthly reports › GMB</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="note">No Google account connected yet.</p>}
+    </section>
+  );
+}
+
 // Google Ads account or Business Profile listing: load the list, choose, save.
 function AccountPicker({ clientId, kind, current, currentName, onMsg }: { clientId: string; kind: "ads" | "gbp"; current: string | null; currentName: string | null; onMsg: Msg }) {
   const router = useRouter();
@@ -249,7 +298,7 @@ function AccountPicker({ clientId, kind, current, currentName, onMsg }: { client
     setList(r.list);
     const errs = "errors" in r ? (r.errors as string[]) : [];
     if (errs.length) onMsg({ ok: false, text: errs.join(" ") });
-    if (!r.list.length) onMsg({ ok: false, text: kind === "ads" ? "Your Google Ads login can't see any client accounts." : "No Business Profile listings found. Connect the Google account that manages them in Monthly reports › GMB." });
+    if (!r.list.length) onMsg({ ok: false, text: kind === "ads" ? "Your Google Ads login can't see any client accounts." : "No Business Profile listings found. Click “+ Connect Google account” at the top of this page and sign in with the Google account that manages the listing." });
   }
   async function save(value: string | null) {
     setBusy(true); onMsg(null);
