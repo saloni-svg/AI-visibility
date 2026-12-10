@@ -142,7 +142,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       const google = /One-time Google setting|has not been used in project/.test(v.error);
       out.push({
         tone: "bad", title: google ? `${SRC[k as keyof typeof SRC] ?? k}: one Google setting to turn on` : `${SRC[k as keyof typeof SRC] ?? k} couldn't be read`,
-        detail: google ? "Google's Business Profile Performance API is off for RyzeIQ's Google Cloud project. Turn it on once (Enable), wait 5 minutes, and the calls, website clicks and directions come in." : v.error,
+        detail: google ? "Google's Business Profile Performance API is off for RyzeIQ's Google Cloud project. Turn it on once (Enable), wait 5 minutes, and the calls come in." : v.error,
         action: google && project ? { label: "Enable", run: () => { window.open(`https://console.cloud.google.com/apis/library/businessprofileperformance.googleapis.com?project=${project}`, "_blank"); } } : { label: "Fix", run: () => { location.href = `/agency/leads/${client.id}/sources`; } },
       });
     }
@@ -298,7 +298,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                 {gbp && (
                   <tr>
                     <td><span className="li-chan"><span className="li-sq" style={{ background: CHANNELS.gbp.color }} aria-hidden="true" />Google Business Profile</span><div className="note">Counts from Google, up to {new Date(`${gbp.last}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</div></td>
-                    <td className="li-right" colSpan={3}>{gbp.calls} call{gbp.calls === 1 ? "" : "s"} · {gbp.web} website click{gbp.web === 1 ? "" : "s"} · {gbp.dir} direction{gbp.dir === 1 ? "" : "s"}</td>
+                    <td className="li-right" colSpan={3}>{gbp.calls} call{gbp.calls === 1 ? "" : "s"}</td>
                     <td className="li-right muted">–</td><td className="li-right">–</td><td className="li-right">–</td>
                     <td><span className="li-verdict li-v-free">No ad cost</span></td>
                   </tr>

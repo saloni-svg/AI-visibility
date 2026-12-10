@@ -105,8 +105,8 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       name: "Google Business Profile", mark: "GBP", tint: "#e6f2fb", ink: "#0b6aa8", how: "Connected listing · daily",
       status: client.gbp_location ? syncStatus("gbp", `● ${client.gbp_name ?? "Listing connected"}`) : ["○ Not connected", "off"],
       connect: canManage && <AccountPicker clientId={client.id} kind="gbp" current={client.gbp_location ?? null} currentName={client.gbp_name ?? null} onMsg={setMsg} />,
-      steps: ["Click “Choose listing” and pick the client's listing. The list shows every listing in the Google accounts at the top of this page. Not there? Click “+ Connect Google account” and sign in with the Google account that manages it.", "Calls, website clicks and direction requests show in the Overview's Channel scorecard. Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
-      gets: "Daily calls, website clicks and direction requests from Google Search and Maps.",
+      steps: ["Click “Choose listing” and pick the client's listing. The list shows every listing in the Google accounts at the top of this page. Not there? Click “+ Connect Google account” and sign in with the Google account that manages it.", "Calls show in the Overview's Channel scorecard and in Call leads (one row per day). Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
+      gets: "Daily call counts from Google Search and Maps.",
     },
     {
       name: "Zapier, Make & other tools", mark: "API", tint: "#f3f1ec", ink: "#3a3e47", how: "Webhook · instant",
@@ -306,7 +306,7 @@ function AccountPicker({ clientId, kind, current, currentName, onMsg }: { client
     const r = await safe(() => saveConnection(clientId, kind === "ads" ? { ads_account: value, name } : { gbp_location: value, name }));
     setBusy(false);
     if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
-    onMsg(value ? (r.warn ? { ok: false, text: `Saved, but reading it failed: ${r.warn}` } : { ok: true, text: `Connected ${name ?? ""}. ${kind === "ads" ? "Lead-form leads and ad spend" : "Calls, website clicks and directions"} now show in the Overview.` }) : { ok: true, text: "Disconnected." });
+    onMsg(value ? (r.warn ? { ok: false, text: `Saved, but reading it failed: ${r.warn}` } : { ok: true, text: `Connected ${name ?? ""}. ${kind === "ads" ? "Lead-form leads and ad spend" : "Calls"} now show in the Overview.` }) : { ok: true, text: "Disconnected." });
     setList(null);
     router.refresh();
   }
