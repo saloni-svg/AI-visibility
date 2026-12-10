@@ -227,13 +227,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
 
       <div className="li-row">
         <section className="li-speed">
-          <h2>Speed to lead</h2>
-          <p className="li-speed-sub">Leads answered within 5 minutes are far more likely to buy.</p>
-          <div className="li-speed-nums">
-            <div><span>Avg. first reply</span><b>{stats.avg == null ? "–" : duration(stats.avg)}</b><small>{stats.replies ? `from ${stats.replies} replied lead${stats.replies > 1 ? "s" : ""}` : "Mark leads contacted to measure it"}</small></div>
-            <div><span>Replied in 5 min</span><b>{stats.replies ? pct(stats.fast, stats.replies) : "–"}</b><small>{stats.replies ? `${stats.fast} of ${stats.replies}` : "–"}</small></div>
-          </div>
-          <h3>Needs attention now</h3>
+          <h2>Needs attention now</h2>
           {alerts.length ? (
             <ul className="li-alerts">
               {alerts.map((a, i) => (
