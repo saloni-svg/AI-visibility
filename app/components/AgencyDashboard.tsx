@@ -204,7 +204,10 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const set = <K extends keyof ClientInput>(k: K, v: ClientInput[K]) => setF((x) => ({ ...x, [k]: v }));
+  // A problem with one field shows under that field (and the cursor jumps there), not at the bottom.
+  const [bad, setBad] = useState<{ field: BadField; msg: string } | null>(null);
+  const set = <K extends keyof ClientInput>(k: K, v: ClientInput[K]) => { setF((x) => ({ ...x, [k]: v })); if (bad?.field === k) setBad(null); };
+  const errFor = (k: BadField) => (bad?.field === k ? bad.msg : undefined);
   const toggle = (k: "services" | "team", v: string) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
 
   useEffect(() => {
@@ -215,10 +218,23 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError("");
+    setError(""); setBad(null);
+    const show = (msg: string) => {
+      const field = fieldOf(msg);
+      if (!field) return setError(msg);
+      setBad({ field, msg });
+      const el = document.getElementById(`ag-f-${field}`);
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      el?.focus({ preventScroll: true });
+    };
+    const email = (f.contact_email ?? "").trim();
+    if (!f.name.trim()) return show("Enter the client's name.");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return show("The contact email doesn't look right.");
+    if (f.start_date && f.end_date && f.end_date < f.start_date) return show("The end date is before the start date.");
+    setBusy(true);
     const r = await saveClient(client?.id ?? null, f);
     setBusy(false);
-    if ("error" in r) return setError(r.error);
+    if ("error" in r) return show(r.error);
     onSaved();
   }
   async function remove() {
@@ -242,10 +258,10 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
           <fieldset>
             <legend>Client details</legend>
             <div className="ag-grid">
-              <Field label="Client name *"><input value={f.name} onChange={(e) => set("name", e.target.value)} required autoFocus /></Field>
+              <Field label="Client name *" error={errFor("name")}><input id="ag-f-name" value={f.name} onChange={(e) => set("name", e.target.value)} required autoFocus aria-invalid={!!errFor("name")} /></Field>
               <Field label="Website"><input value={f.website ?? ""} onChange={(e) => set("website", e.target.value)} placeholder="example.com" /></Field>
               <Field label="Contact person"><input value={f.contact_name ?? ""} onChange={(e) => set("contact_name", e.target.value)} /></Field>
-              <Field label="Contact email"><input type="email" value={f.contact_email ?? ""} onChange={(e) => set("contact_email", e.target.value)} /></Field>
+              <Field label="Contact email" error={errFor("contact_email")}><input id="ag-f-contact_email" aria-invalid={!!errFor("contact_email")} type="email" value={f.contact_email ?? ""} onChange={(e) => set("contact_email", e.target.value)} /></Field>
               <Field label="Contact phone"><input value={f.contact_phone ?? ""} onChange={(e) => set("contact_phone", e.target.value)} /></Field>
               <Field label="Location"><input value={f.location ?? ""} onChange={(e) => set("location", e.target.value)} placeholder="City, country" /></Field>
             </div>
@@ -265,7 +281,7 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
                 </select>
               </Field>
               <Field label="Start date"><input type="date" value={f.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
-              <Field label="End date"><input type="date" value={f.end_date ?? ""} min={f.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
+              <Field label="End date" error={errFor("end_date")}><input id="ag-f-end_date" aria-invalid={!!errFor("end_date")} type="date" value={f.end_date ?? ""} min={f.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
             </div>
           </fieldset>
 
@@ -306,8 +322,12 @@ function ClientForm({ client, team, canAdd, onClose, onSaved }: { client: Agency
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="ag-field"><span>{label}</span>{children}</label>;
+type BadField = "name" | "contact_email" | "end_date";
+const fieldOf = (msg: string): BadField | null =>
+  /client's name/i.test(msg) ? "name" : /email/i.test(msg) ? "contact_email" : /end date/i.test(msg) ? "end_date" : null;
+
+function Field({ label, children, error }: { label: string; children: React.ReactNode; error?: string }) {
+  return <label className="ag-field"><span>{label}</span>{children}{error && <small className="field-error ag-field-error" role="alert">{error}</small>}</label>;
 }
 
 // Team assigned: a dropdown with a checkbox per person, so several people can be picked.
