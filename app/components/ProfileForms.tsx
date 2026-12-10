@@ -238,7 +238,6 @@ function DepartmentsBox({ departments }: { departments: Departments }) {
   return (
     <form className="pf-add pf-depts" onSubmit={add} noValidate>
       <h3>Departments</h3>
-      <div className="pf-dept-list">{Object.entries(departments).map(([k, v]) => <span key={k} className="pf-dept">{v}</span>)}</div>
       <div className="pf-add-row">
         <label className="pf-field"><span>New department</span><input value={name} onChange={(e) => { setName(e.target.value); setMsg(null); }} maxLength={40} placeholder="e.g. Content, Sales, Accounts" aria-invalid={msg ? !msg.ok : undefined} /></label>
         <button type="submit" className="btn-primary pf-add-btn" disabled={busy}>{busy ? "Adding…" : "+ Add department"}</button>
