@@ -220,7 +220,15 @@ html[data-theme="dark"] .li-table tr.li-gbp-row td { background: rgba(80, 130, 2
 
 /* Online leads: the form's message, and Qualified / Unqualified */
 .li-msg { max-width: 340px; color: var(--text-secondary); }
-.li-msg span:not(.muted) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.li-msg-short { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.li-msg-full { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.li-more-btn { font: inherit; font-size: 12.5px; font-weight: 600; background: none; border: 0; padding: 2px 0 0; color: var(--accent, #e8622c); cursor: pointer; }
+.li-more-btn:hover { text-decoration: underline; }
+.li-glance-title { margin: 8px 0 0; font-size: 13.5px; color: #ffd8c7; }
+.li-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.li-glance div { background: #23262e; border-radius: 12px; padding: 11px 13px; min-width: 0; }
+.li-glance dt { font-size: 12px; color: #b9bdc6; }
+.li-glance dd { margin: 2px 0 0; font-size: 14.5px; font-weight: 650; color: #fff; overflow-wrap: anywhere; }
 .li-q-none { background: var(--grid, #eceae4); color: var(--text-secondary, #555); }
 .li-q-qualified { background: #e3f4e8; color: #1e7a3c; }
 .li-q-unqualified { background: #fbe7e5; color: #b3261e; }

@@ -133,8 +133,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   const alerts = useMemo(() => {
     if (!now) return [];
     const out: { tone: string; title: string; detail: string; action?: { label: string; run: () => void } }[] = [];
-    const notYet = all.filter((l) => waiting(l) && !fromCrm(l) && now - Date.parse(l.received_at) < 7 * DAY);
-    if (notYet.length) out.push({ tone: "bad", title: `${notYet.length} lead${notYet.length > 1 ? "s" : ""} not contacted yet`, detail: notYet.slice(0, 3).map((l) => `${who(l)} (${ago(l.received_at, now)})`).join(" · "), action: { label: "Show", run: () => { setKind("online"); setFilter({ q: "", channel: "", status: "waiting" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
+    // Leads still to mark Qualified / Unqualified (the agency's job), this period.
+    const unmarked = inPeriod.filter((l) => !l.quality);
+    if (unmarked.length) out.push({ tone: "info", title: `${unmarked.length} lead${unmarked.length > 1 ? "s" : ""} to mark Qualified or Unqualified`, detail: unmarked.slice(0, 3).map((l) => `${who(l)} (${ago(l.received_at, now)})`).join(" · "), action: { label: "Show", run: () => { setKind(unmarked.every(isCall) ? "calls" : "online"); setFilter({ q: "", channel: "", status: "q:none" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
+    const missed = inPeriod.filter((l) => isCall(l) && callInfo(l).status === "Missed");
+    if (missed.length) out.push({ tone: "warn", title: `${missed.length} missed call${missed.length > 1 ? "s" : ""} ${range.label ? "this period" : ""}`.trim(), detail: `Out of ${inPeriod.filter(isCall).length} tracked calls. Missed ad calls are paid clicks with no conversation.`, action: { label: "Show", run: () => { setKind("calls"); setFilter({ q: "", channel: "", status: "" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
     const SRC = { ads: "Google Ads", gbp: "Google Business Profile", callrail: "CallRail" } as const;
     for (const [k, v] of Object.entries(live.source_sync ?? {})) {
       if (!v?.error) continue;
@@ -157,10 +160,8 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       const gap = 60 / t.length, quiet = (now - Math.max(...t)) / DAY;
       if (quiet > Math.max(3, gap * 3)) out.push({ tone: "warn", title: `${CHANNELS[c].label} quiet for ${Math.floor(quiet)} days`, detail: `Usually about ${t.length >= 60 ? `${Math.round(t.length / 60)} a day` : `${Math.max(1, Math.round(t.length / 8.6))} a week`}. Check the ads, form or connection.` });
     }
-    const stuck = all.filter((l) => (l.status === "contacted" || l.status === "qualified") && now - Date.parse(l.status_at) > 7 * DAY && now - Date.parse(l.received_at) < 90 * DAY);
-    if (stuck.length) out.push({ tone: "info", title: `${stuck.length} lead${stuck.length > 1 ? "s" : ""} waiting over 7 days`, detail: "Contacted or qualified, with no update since. Follow up.", action: { label: "Show", run: () => { setKind("online"); setFilter({ q: "", channel: "", status: "stuck" }); document.getElementById("li-all")?.scrollIntoView({ behavior: "smooth" }); } } });
     return out;
-  }, [all, live, now, client.id]);
+  }, [all, inPeriod, range, live, now, client.id]);
 
   const base = useMemo(() => {
     const q = filter.q.trim().toLowerCase();
@@ -204,6 +205,24 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${client.name} leads.csv`; a.click(); URL.revokeObjectURL(a.href);
   }
 
+  // The dark box's summary: where leads come from, how good they are, calls answered, busiest day.
+  const glance = useMemo<[string, string][]>(() => {
+    const by = new Map<Channel, number>();
+    for (const l of inPeriod) by.set(l.channel, (by.get(l.channel) ?? 0) + 1);
+    const top = [...by].sort((a, b) => b[1] - a[1])[0];
+    const marked = inPeriod.filter((l) => l.quality).length, good = inPeriod.filter((l) => l.quality === "qualified").length;
+    const calls = inPeriod.filter(isCall), answered = calls.filter((l) => callInfo(l).status === "Received").length;
+    const days = [0, 0, 0, 0, 0, 0, 0];
+    for (const l of inPeriod) days[new Date(l.received_at).getDay()]++;
+    const busiest = Math.max(...days);
+    return [
+      ["Top source", top ? `${CHANNELS[top[0]].label} · ${top[1]} lead${top[1] > 1 ? "s" : ""}` : "–"],
+      ["Qualified", marked ? `${Math.round((good / marked) * 100)}% of ${marked} marked` : "None marked yet"],
+      ["Calls answered", calls.length ? `${answered} of ${calls.length}` : "No tracked calls"],
+      ["Busiest day", busiest ? ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][days.indexOf(busiest)] : "–"],
+    ];
+  }, [inPeriod]);
+
   // The top cards: this period's online and call leads (Business Profile calls are daily counts from Google).
   const counts = useMemo(() => {
     const calls = inPeriod.filter(isCall).length, gbpCalls = gbp?.calls ?? 0;
@@ -234,7 +253,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
 
       <div className="li-kpis">
         <Kpi label="Total leads" value={String(counts.online + counts.calls)} sub={`${PERIODS[period]} · online + call leads`} tone="flat" />
-        <Kpi label="Today" value={String(stats.today.length)} sub={(() => { const n = stats.today.filter((l) => waiting(l) && !fromCrm(l)).length; return n ? `${n} still not contacted` : stats.today.length ? "All contacted" : "None yet today"; })()} tone={stats.today.some((l) => waiting(l) && !fromCrm(l)) ? "warn" : "flat"} />
+        <Kpi label="Today" value={String(stats.today.length)} sub={stats.today.length ? `${stats.today.filter((l) => !isCall(l)).length} online · ${stats.today.filter(isCall).length} calls` : "None yet today"} tone="flat" />
         <Kpi label="Online leads" value={String(counts.online)} sub="Website forms, lead forms and CRM" tone="flat" />
         <Kpi label="Call leads" value={String(counts.calls)} sub={counts.gbpCalls ? `Incl. ${counts.gbpCalls} from Business Profile` : "Google Ads calls and call tracking"} tone="flat" />
         <Kpi label="Qualified leads" value={String(counts.qualified)} sub={`${counts.unqualified} unqualified · ${counts.online + counts.calls - counts.gbpCalls - counts.qualified - counts.unqualified} not marked yet`} tone="good" />
@@ -252,21 +271,24 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                 </li>
               ))}
             </ul>
-          ) : <p className="li-allgood">All clear: every lead has been contacted and every source is sending.</p>}
+          ) : <p className="li-allgood">All clear: every source is sending and every lead is marked.</p>}
+          <h3 className="li-glance-title">{PERIODS[period]} at a glance</h3>
+          <dl className="li-glance">
+            {glance.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
         </section>
 
         <section className="card li-feed">
           <div className="li-sec-head"><h2>Live feed</h2><span className="note">New leads appear here within seconds</span></div>
           {all.length ? (
             <ul>
-              {all.slice(0, 7).map((l) => (
+              {all.slice(0, 5).map((l) => (
                 <li key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                   <span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />
                   <div className="li-feed-main">
                     <div className="li-feed-top">
                       <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{who(l)}</button>
                       <span className="li-chip">{CHANNELS[l.channel].label}</span>
-                      <span className="note">{[l.source_label && l.source_label !== CHANNELS[l.channel].label ? l.source_label : null, l.campaign, l.keyword && `“${l.keyword}”`, VIA[l.via]].filter(Boolean).join(" · ")}</span>
                     </div>
                     {(l.message || l.page) && <p className="li-feed-msg">{l.message ? `“${l.message.slice(0, 140)}${l.message.length > 140 ? "…" : ""}”` : l.page}</p>}
                   </div>
@@ -335,7 +357,6 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
               <option value="">All statuses</option>
               {Object.entries(LI_QUALITY).map(([k, v]) => <option key={k} value={`q:${k}`}>{v}</option>)}
               <option value="q:none">Not marked yet</option>
-              <option value="waiting">Not contacted yet</option>
               <option value="stuck">Waiting over 7 days</option>
             </select>
             <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!table.length}>Export CSV</button>
@@ -344,7 +365,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         {kind === "calls" ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Call type</th><th>Campaign</th></tr></thead>
+              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Status</th></tr></thead>
               <tbody>
                 {callRows.slice(0, show).map((row) => {
                   if ("day" in row) {
@@ -356,8 +377,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                         <td><b>{d.calls} call{d.calls > 1 ? "s" : ""}</b><div className="note">Google shares the count only</div></td>
                         <td>–</td>
                         <td>Google Business Profile</td>
-                        <td>Call button on listing</td>
-                        <td className="li-camp">–</td>
+                        <td className="muted">–</td>
                       </tr>
                     );
                   }
@@ -370,12 +390,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                       <td>{l.phone && !l.phone.includes("•") ? <a href={`tel:${l.phone}`}>{c.caller}</a> : c.caller}{l.name && l.phone && <div className="note">{l.phone}</div>}</td>
                       <td><span className={`li-status ${c.status === "Missed" ? "li-s-lost" : c.status === "Received" ? "li-s-won" : "li-s-new"}`}>{c.status}</span></td>
                       <td>{c.source || "–"}</td>
-                      <td>{c.type}</td>
-                      <td className="li-camp">{[l.campaign, l.details?.["Ad group"]].filter(Boolean).join(" · ") || "–"}</td>
+                      <td><QualityPick lead={l} onPick={(q) => patch(l, { quality: q })} /></td>
                     </tr>
                   );
                 })}
-                {!callRows.length && <tr><td colSpan={7} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number), from CallRail, and daily Business Profile call counts.</td></tr>}
+                {!callRows.length && <tr><td colSpan={6} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number), from CallRail, and daily Business Profile call counts.</td></tr>}
               </tbody>
             </table>
             {callRows.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({callRows.length - show} left)</button></div>}
@@ -389,7 +408,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                   <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                     <td><button type="button" className="li-linkbtn" onClick={() => setOpen(l)}><b>{who(l)}</b></button><div className="note">{[l.email, l.phone].filter(Boolean).join(" · ")}</div></td>
                     <td><span className="li-src"><span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />{CHANNELS[l.channel].label}</span><div className="note">{VIA[l.via]}</div></td>
-                    <td className="li-msg">{l.message ? <span title={l.message}>{l.message}</span> : <span className="muted">–</span>}</td>
+                    <td className="li-msg">{l.message ? <Message text={l.message} /> : <span className="muted">–</span>}</td>
                     <td><QualityPick lead={l} onPick={(q) => patch(l, { quality: q })} /></td>
                     <td className="muted li-nowrap">{when(l.received_at)}</td>
                   </tr>
@@ -408,6 +427,18 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
 }
 
 const shortPage = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? x.hostname : x.pathname; } catch { return u; } };
+
+// A form message: two lines, with "Read more" to open the whole of a long one.
+function Message({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 110 || text.includes("\n");
+  return (
+    <>
+      <span className={open ? "li-msg-full" : "li-msg-short"}>{text}</span>
+      {long && <button type="button" className="li-more-btn" onClick={() => setOpen(!open)}>{open ? "Show less" : "Read more"}</button>}
+    </>
+  );
+}
 
 // Qualified / Unqualified, set by hand on every lead.
 function QualityPick({ lead: l, onPick }: { lead: LiLead; onPick: (q: LiQuality | null) => void }) {
