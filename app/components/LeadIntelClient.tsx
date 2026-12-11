@@ -303,11 +303,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                 <li key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                   <span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />
                   <div className="li-feed-main">
-                    <div className="li-feed-top">
-                      <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{who(l)}</button>
-                      <span className="li-chip">{CHANNELS[l.channel].label}</span>
-                    </div>
-                    {(l.message || l.page) && <p className="li-feed-msg">{l.message ? `“${l.message.slice(0, 140)}${l.message.length > 140 ? "…" : ""}”` : l.page}</p>}
+                    <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{CHANNELS[l.channel].label}</button>
                   </div>
                   <span className="note li-when">{now ? (now - Date.parse(l.received_at) < DAY ? ago(l.received_at, now) : when(l.received_at)) : ""}</span>
                 </li>
