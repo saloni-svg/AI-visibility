@@ -23,12 +23,21 @@ const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const who = (l: LiLead) => l.name || l.email || l.phone || "Unknown";
 const waiting = (l: LiLead) => !l.first_reply_at && l.status === "new" && l.via !== "google_ads_call"; // Google hides the caller's number
+// "148 s" / "148" → "2 min 28 s", so a call's length isn't mistaken for how long ago it came in.
+function callLength(v: string | undefined): string {
+  const n = v == null ? NaN : Number(String(v).replace(/\s*(s|sec|secs|seconds)$/i, ""));
+  if (!Number.isFinite(n)) return v ?? "–";
+  if (n < 60) return `${Math.round(n)} s`;
+  const m = Math.floor(n / 60), sec = Math.round(n % 60);
+  return `${m} min${sec ? ` ${sec} s` : ""}`;
+}
+
 // A call's details, whichever tool it came from (Google Ads call details, CallRail, call tracking).
 function callInfo(l: LiLead) {
   const d = l.details ?? {};
   const status = d["Call status"] ?? (d.Answered === "No" ? "Missed" : d.Answered === "Yes" ? "Received" : l.message === "Missed call" ? "Missed" : "–");
   return {
-    duration: d.Duration ?? d["Call length"] ?? "–", status,
+    duration: callLength(d.Duration ?? d["Call length"]), status,
     source: d["Call source"] ?? (l.source_label ?? "").replace(/^phone call( · )?/i, "") ?? "–",
     type: d["Call type"] ?? "–",
     caller: l.name || l.phone || "Number hidden by Google",
@@ -292,7 +301,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                     </div>
                     {(l.message || l.page) && <p className="li-feed-msg">{l.message ? `“${l.message.slice(0, 140)}${l.message.length > 140 ? "…" : ""}”` : l.page}</p>}
                   </div>
-                  <span className="note li-when">{now ? ago(l.received_at, now) : ""}</span>
+                  <span className="note li-when">{now ? (now - Date.parse(l.received_at) < DAY ? ago(l.received_at, now) : when(l.received_at)) : ""}</span>
                 </li>
               ))}
             </ul>
