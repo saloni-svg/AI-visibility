@@ -44,8 +44,11 @@ export async function listLiClients(me: Profile): Promise<{ clients: LiClientRow
   if (error) return { clients: [], ready: false };
   const clients = ((data ?? []) as unknown as Row[]).map(toClient).filter((c) => canSee(me, c));
   if (!clients.length) return { clients: [], ready: true };
-  const times = await allRows<{ li_client: string; received_at: string }>((a, b) =>
-    db().from("li_leads").select("li_client, received_at").in("li_client", clients.map((c) => c.id)).order("received_at", { ascending: false }).range(a, b));
+  type T = { li_client: string; received_at: string; removed_at?: string | null };
+  const ids = clients.map((c) => c.id);
+  const times = (await allRows<T>((a, b) => db().from("li_leads").select("li_client, received_at, removed_at").in("li_client", ids).order("received_at", { ascending: false }).range(a, b))
+    .catch(() => allRows<T>((a, b) => db().from("li_leads").select("li_client, received_at").in("li_client", ids).order("received_at", { ascending: false }).range(a, b)))) // before migration 0033
+    .filter((t) => !t.removed_at);
   const by = new Map<string, string[]>();
   for (const t of times) { const l = by.get(t.li_client) ?? []; l.push(t.received_at); by.set(t.li_client, l); }
   return { clients: clients.map((c) => ({ ...c, times: by.get(c.id) ?? [], last_lead: by.get(c.id)?.[0] ?? null })).sort((a, b) => a.name.localeCompare(b.name)), ready: true };
@@ -102,7 +105,7 @@ const fixLead = (l: LiLead): LiLead => ({ ...l, value: l.value == null ? null : 
 export async function clientLeads(me: Profile, id: string): Promise<LiLead[]> {
   await getLiClient(me, id);
   const rows = await allRows<LiLead>((a, b) => db().from("li_leads").select(LEAD_COLS).eq("li_client", id).order("received_at", { ascending: false }).range(a, b), 20_000);
-  return rows.map(fixLead);
+  return rows.filter((l) => !l.removed_at).map(fixLead);
 }
 
 // What changed since the page last looked: new and updated leads, and the client's live status.
@@ -214,8 +217,13 @@ export async function updateLiLead(me: Profile, leadId: string, patch: { status?
 export async function removeLiLead(me: Profile, leadId: string) {
   if (!isManager(me)) throw new Error("Only owners and admins can remove leads.");
   await leadFor(me, leadId);
-  const { error } = await db().from("li_leads").delete().eq("id", leadId);
-  if (error) throw new Error(error.message);
+  // Kept but hidden, so a sync from Google Ads / CallRail / GoHighLevel / monday.com doesn't add it again.
+  const now = new Date().toISOString();
+  const { error } = await db().from("li_leads").update({ removed_at: now, updated_at: now }).eq("id", leadId);
+  if (error && /removed_at/.test(error.message)) {
+    const { error: e2 } = await db().from("li_leads").delete().eq("id", leadId); // before migration 0033
+    if (e2) throw new Error(e2.message);
+  } else if (error) throw new Error(error.message);
 }
 
 export async function addManualLead(me: Profile, id: string, raw: { name?: string; email?: string; phone?: string; channel?: string; message?: string; received_at?: string; owner?: string | null; value?: number | null }) {

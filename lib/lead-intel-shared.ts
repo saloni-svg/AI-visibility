@@ -36,6 +36,7 @@ export type LiLead = {
   received_at: string; first_reply_at: string | null; status_at: string; updated_at: string;
   details: Record<string, string>;
   quality?: LiQuality | null;
+  removed_at?: string | null; // removed by hand: hidden everywhere (migration 0033)
 };
 
 export type LiClient = {

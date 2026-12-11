@@ -69,10 +69,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
     setChecked(Date.now());
     setLive(r.client);
     if (!r.leads.length) return;
-    const added = r.leads.filter((l) => !known.current.has(l.id)).map((l) => l.id);
+    const added = r.leads.filter((l) => !known.current.has(l.id) && !l.removed_at).map((l) => l.id);
     added.forEach((id) => known.current.add(id));
     for (const l of r.leads) if (l.updated_at > since.current) since.current = l.updated_at;
-    setLeads((cur) => { const next = new Map(cur); for (const l of r.leads) next.set(l.id, l); return next; });
+    setLeads((cur) => { const next = new Map(cur); for (const l of r.leads) { if (l.removed_at) next.delete(l.id); else next.set(l.id, l); } return next; });
     if (added.length) {
       setFresh((f) => new Set([...f, ...added]));
       setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((id) => n.delete(id)); return n; }), 8000);
@@ -204,6 +204,14 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
     if ("error" in r) { if (p.quality !== undefined) put(l.quality); setNotice(r.error); return; }
     setNotice(null);
     poll();
+  }
+
+  async function removeLead(l: LiLead) {
+    if (!confirm(`Remove ${who(l)}? It disappears from Lead intelligence and its counts.`)) return;
+    const r = await safe(() => deleteLiLead(l.id));
+    if ("error" in r) { setNotice(r.error); return; }
+    setNotice(null);
+    setLeads((m) => { const n = new Map(m); n.delete(l.id); return n; });
   }
 
   function exportCsv() {
@@ -374,8 +382,8 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         {kind === "calls" ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <colgroup><col style={{ width: "18%" }} /><col style={{ width: "10%" }} /><col style={{ width: "27%" }} /><col style={{ width: "13%" }} /><col style={{ width: "14%" }} /><col style={{ width: "18%" }} /></colgroup>
-              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Status</th></tr></thead>
+              <colgroup><col style={{ width: "18%" }} /><col style={{ width: "10%" }} /><col style={{ width: "24%" }} /><col style={{ width: "13%" }} /><col style={{ width: "14%" }} /><col style={{ width: "15%" }} />{canManage && <col style={{ width: "6%" }} />}</colgroup>
+              <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Status</th>{canManage && <th><span className="sr-only">Remove</span></th>}</tr></thead>
               <tbody>
                 {callRows.slice(0, show).map((row) => {
                   if ("day" in row) {
@@ -388,6 +396,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                         <td>–</td>
                         <td>Google Business Profile</td>
                         <td className="muted">–</td>
+                        {canManage && <td />}
                       </tr>
                     );
                   }
@@ -401,10 +410,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                       <td><span className={`li-status ${c.status === "Missed" ? "li-s-lost" : c.status === "Received" ? "li-s-won" : "li-s-new"}`}>{c.status}</span></td>
                       <td>{c.source || "–"}</td>
                       <td><QualityPick lead={l} onPick={(q) => patch(l, { quality: q })} /></td>
+                      {canManage && <td className="li-right"><RemoveLead lead={l} onRemove={removeLead} /></td>}
                     </tr>
                   );
                 })}
-                {!callRows.length && <tr><td colSpan={6} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number), from CallRail, and daily Business Profile call counts.</td></tr>}
+                {!callRows.length && <tr><td colSpan={canManage ? 7 : 6} className="muted li-empty-row">No calls in this period. Calls come from Google Ads call details (when the client&apos;s Google Ads account has call ads, call assets or a Google forwarding number), from CallRail, and daily Business Profile call counts.</td></tr>}
               </tbody>
             </table>
             {callRows.length > show && <div className="li-more"><button type="button" className="btn-secondary" onClick={() => setShow(show + 100)}>Show more ({callRows.length - show} left)</button></div>}
@@ -412,7 +422,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         ) : table.length ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
-              <thead><tr><th>Lead</th><th>Source</th><th>Message</th><th>Status</th><th>Received</th></tr></thead>
+              <thead><tr><th>Lead</th><th>Source</th><th>Message</th><th>Status</th><th>Received</th>{canManage && <th><span className="sr-only">Remove</span></th>}</tr></thead>
               <tbody>
                 {table.slice(0, show).map((l) => (
                   <tr key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
@@ -421,6 +431,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                     <td className="li-msg">{l.message ? <Message text={l.message} /> : <span className="muted">–</span>}</td>
                     <td><QualityPick lead={l} onPick={(q) => patch(l, { quality: q })} /></td>
                     <td className="muted li-nowrap">{when(l.received_at)}</td>
+                    {canManage && <td className="li-right"><RemoveLead lead={l} onRemove={removeLead} /></td>}
                   </tr>
                 ))}
               </tbody>
@@ -447,6 +458,14 @@ function Message({ text }: { text: string }) {
       <span className={open ? "li-msg-full" : "li-msg-short"}>{text}</span>
       {long && <button type="button" className="li-more-btn" onClick={() => setOpen(!open)}>{open ? "Show less" : "Read more"}</button>}
     </>
+  );
+}
+
+function RemoveLead({ lead, onRemove }: { lead: LiLead; onRemove: (l: LiLead) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className="btn-secondary btn-small tt-remove li-remove" disabled={busy} aria-label={`Remove ${who(lead)}`}
+      onClick={async () => { setBusy(true); await onRemove(lead); setBusy(false); }}>{busy ? "…" : "Remove"}</button>
   );
 }
 
