@@ -21,6 +21,14 @@ const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
 const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+// Live feed time: "Today, 3:05 pm" / "Yesterday, 3:05 pm" / "9 Dec, 3:05 pm".
+function clock(iso: string, now: number): string {
+  const d = new Date(iso), t = d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
+  const day = (x: Date) => x.toDateString();
+  if (day(d) === day(new Date(now))) return `Today, ${t}`;
+  if (day(d) === day(new Date(now - DAY))) return `Yesterday, ${t}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${t}`;
+}
 const who = (l: LiLead) => l.name || l.email || l.phone || "Unknown";
 const waiting = (l: LiLead) => !l.first_reply_at && l.status === "new" && l.via !== "google_ads_call"; // Google hides the caller's number
 // "148 s" / "148" → "2 min 28 s", so a call's length isn't mistaken for how long ago it came in.
@@ -303,9 +311,12 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                 <li key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                   <span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />
                   <div className="li-feed-main">
-                    <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{CHANNELS[l.channel].label}</button>
+                    <div className="li-feed-top">
+                      <button type="button" className="li-linkbtn" onClick={() => setOpen(l)}>{who(l)}</button>
+                      <span className="li-chip">{CHANNELS[l.channel].label}</span>
+                    </div>
                   </div>
-                  <span className="note li-when">{now ? (now - Date.parse(l.received_at) < DAY ? ago(l.received_at, now) : when(l.received_at)) : ""}</span>
+                  <span className="note li-when">{now ? clock(l.received_at, now) : ""}</span>
                 </li>
               ))}
             </ul>
