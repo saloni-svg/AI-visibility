@@ -365,6 +365,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         {kind === "calls" ? (
           <div className="ag-table-wrap">
             <table className="ag-table li-table">
+              <colgroup><col style={{ width: "19%" }} /><col style={{ width: "11%" }} /><col style={{ width: "22%" }} /><col style={{ width: "14%" }} /><col style={{ width: "18%" }} /><col style={{ width: "16%" }} /></colgroup>
               <thead><tr><th>Call time</th><th>Duration</th><th>Caller</th><th>Call status</th><th>Call source</th><th>Status</th></tr></thead>
               <tbody>
                 {callRows.slice(0, show).map((row) => {
