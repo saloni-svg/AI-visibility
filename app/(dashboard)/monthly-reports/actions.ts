@@ -2,24 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { canAddClients } from "@/lib/agency";
+import { canAddClients, getClient, isMyClient, onlyMine } from "@/lib/agency";
 import { generateReports, loadMonth, saveEdits, saveSettings, type RecsReport, type ReportKind, type ReportSettings } from "@/lib/monthly-report";
 import type { ReportEdits } from "@/lib/report-edits";
 import { currentProfile } from "@/lib/users";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
 
-async function editor(action: string | null, detail: unknown) {
+// clientId: account managers can work on their own clients' reports (not on the connections).
+async function editor(action: string | null, detail: unknown, clientId?: string) {
   const me = await currentProfile();
   if (!me) throw new Error("Your session ended. Log in again.");
-  if (!canAddClients(me)) throw new Error("Only owners and admins can change monthly reports.");
+  const mine = !!clientId && onlyMine(me) && isMyClient(me, await getClient(clientId).catch(() => ({ id: "", team: [] as string[] })));
+  if (!canAddClients(me) && !mine) throw new Error("Only owners and admins can change monthly reports.");
   if (action) await logAction({ id: me.id, email: me.email }, action, detail);
   return me;
 }
 
 export async function saveReportSettings(s: ReportSettings): Promise<Result> {
   try {
-    await editor("saveReportSettings", { client: s.client_id, ads: s.include_ads, web: s.include_web, gsc: s.include_gsc, auto: s.auto });
+    await editor("saveReportSettings", { client: s.client_id, ads: s.include_ads, web: s.include_web, gsc: s.include_gsc, auto: s.auto }, s.client_id);
     await saveSettings(s);
     revalidatePath("/monthly-reports");
     return { ok: true };
@@ -31,7 +33,7 @@ export async function saveReportSettings(s: ReportSettings): Promise<Result> {
 export async function generateMonthlyReport(s: ReportSettings, month: string, only?: ReportKind[]): Promise<Result<{ made: string[]; failed: string[]; missing: string[] }>> {
   try {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Pick a month.");
-    await editor("generateMonthlyReport", { client: s.client_id, month });
+    await editor("generateMonthlyReport", { client: s.client_id, month }, s.client_id);
     await saveSettings(s);
     const { results, missing } = await generateReports(s, month, only);
     revalidatePath("/monthly-reports");
@@ -82,7 +84,7 @@ export async function disconnectLeadSourceAction(id: string, name: string): Prom
 export type ReportForEdit = { kinds: ReportKind[]; recs: RecsReport | null; aiInsights: { title: string; body: string }[] | null; edits: ReportEdits | null };
 export async function loadReportForEdit(clientId: string, month: string): Promise<Result<{ report: ReportForEdit }>> {
   try {
-    await editor(null, null);
+    await editor(null, null, clientId);
     const { sections, edits } = await loadMonth(clientId, month);
     const find = (k: ReportKind) => sections.find((x) => x.kind === k)?.data as any;
     return { ok: true, report: { kinds: sections.map((x) => x.kind), recs: (find("recs") as RecsReport) ?? null, aiInsights: find("ai")?.insights ?? null, edits } };
@@ -93,7 +95,7 @@ export async function loadReportForEdit(clientId: string, month: string): Promis
 
 export async function saveReportEdits(clientId: string, month: string, edits: ReportEdits | null): Promise<Result> {
   try {
-    const me = await editor(edits ? "editMonthlyReport" : "resetMonthlyReport", { client: clientId, month });
+    const me = await editor(edits ? "editMonthlyReport" : "resetMonthlyReport", { client: clientId, month }, clientId);
     await saveEdits(clientId, month, edits, me.id);
     revalidatePath("/monthly-reports");
     return { ok: true };

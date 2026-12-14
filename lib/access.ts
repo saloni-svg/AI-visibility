@@ -22,6 +22,8 @@ function area(path: string): Area {
 export function canOpen(w: Who, path: string): boolean {
   const a = area(path);
   if (a === "clients") return w.role === "account_manager" || isManager(w); // owners and admins: every client
+  // Account managers: Monthly reports and Lead intelligence, for their own clients only.
+  if (w.role === "account_manager" && (path.startsWith("/monthly-reports") || path.startsWith("/agency/leads"))) return true;
   if (isManager(w)) return true;
   if (a === "open" || a === "tasks") return true;
   if (a === "dashboard") return false;

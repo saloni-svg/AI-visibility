@@ -25,7 +25,8 @@ const toClient = (r: Row): LiClient => {
   const { agency_clients: a, secret: _s, callrail: cr, ...rest } = r;
   return { ...rest, callrail: cr ? { company_name: cr.company_name, webhook: cr.webhook } : null, name: a?.name ?? "Removed client", website: a?.website ?? null, team: a?.team ?? [] };
 };
-const canSee = (me: Profile, c: Pick<LiClient, "team">) => isManager(me) || c.team.includes(me.id);
+// Account managers also see the clients ticked for them in Profile › Users.
+const canSee = (me: Profile, c: Pick<LiClient, "team" | "client_id">) => isManager(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.client_id);
 
 // Supabase returns at most 1,000 rows a request: read in pages.
 async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, cap = 50_000): Promise<T[]> {

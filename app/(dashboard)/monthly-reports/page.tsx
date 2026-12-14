@@ -1,7 +1,7 @@
 import "../agency/agency.css";
 import "./reports.css";
 import { redirect } from "next/navigation";
-import { canAddClients, listClients } from "@/lib/agency";
+import { canAddClients, clientsFor, listClients, onlyMine } from "@/lib/agency";
 import { accountLists, guessAccounts, lastFinishedMonth, listReports, loadSettings, type ReportSettings } from "@/lib/monthly-report";
 import { hasWindsor } from "@/lib/windsor";
 import { currentProfile } from "@/lib/users";
@@ -16,10 +16,11 @@ async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ gb
   const sp = await searchParams;
   const me = await currentProfile();
   if (!me) redirect("/login");
-  const [{ clients }, { settings, ready }, reports, lists] = await Promise.all([
+  const [{ clients: all }, { settings, ready }, reports, lists] = await Promise.all([
     listClients(), loadSettings(), listReports().catch(() => []),
     accountLists(hasWindsor()),
   ]);
+  const clients = onlyMine(me) ? clientsFor(me, all) : all; // account managers: their own clients
   const leadConns = await leadConnections().catch(() => []);
   const rows = clients.filter((c) => c.status !== "ended").map((c) => {
     const saved = settings.get(c.id);
@@ -55,7 +56,7 @@ async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ gb
           <p className="note">Run <code>supabase/migrations/0019_monthly_reports.sql</code> in the Supabase SQL editor, then reload this page.</p>
         </section>
       ) : (
-        <MonthlyReports rows={rows} canEdit={canAddClients(me)} defaultMonth={lastFinishedMonth()}
+        <MonthlyReports rows={rows} canEdit={canAddClients(me) || onlyMine(me)} canConnect={canAddClients(me)} defaultMonth={lastFinishedMonth()}
           accounts={{ ads: opt(lists.ads), ga4: opt(lists.ga4), gsc: opt(lists.gsc), gmb: opt(lists.gmb), meta: opt(lists.meta), leads: opt(lists.leads) }} accountsError={lists.error}
           gbp={{ ...lists.gbp, just: sp.gbp === "connected", flash: sp.gbp_error ?? null }}
           leads={{ connections: leadConns, error: lists.leadsError }} />

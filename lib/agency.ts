@@ -12,8 +12,10 @@ export const canEditClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">)
   canAddClients(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.id);
 // Client overview: someone's own clients, the ones ticked for them in Profile › Users plus the ones
 // they're on the team of. Same rule for owners, admins and account managers.
-export const clientsFor = (me: Profile, clients: AgencyClient[]) =>
-  clients.filter((c) => (me.client_ids ?? []).includes(c.id) || c.team.includes(me.id));
+export const isMyClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) => (me.client_ids ?? []).includes(c.id) || c.team.includes(me.id);
+export const clientsFor = (me: Profile, clients: AgencyClient[]) => clients.filter((c) => isMyClient(me, c));
+// Monthly reports and Lead intelligence: account managers only get their own clients.
+export const onlyMine = (me: Profile) => me.role === "account_manager";
 
 export async function listClients(): Promise<{ clients: AgencyClient[]; ready: boolean }> {
   const { data, error } = await db().from("agency_clients").select("*").order("name");

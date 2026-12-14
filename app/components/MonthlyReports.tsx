@@ -32,8 +32,8 @@ const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateStrin
 type Gbp = { logins: { id: string; email: string | null }[]; error: string | null; just: boolean; flash: string | null };
 const GBP_CONNECT = "/google/connect?kind=gbp_agency";
 
-export default function MonthlyReports({ rows, accounts, accountsError, canEdit, defaultMonth, gbp, leads }: {
-  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; defaultMonth: string; gbp: Gbp; leads: LeadsInfo;
+export default function MonthlyReports({ rows, accounts, accountsError, canEdit, canConnect = canEdit, defaultMonth, gbp, leads }: {
+  rows: RowData[]; accounts: Record<Lists, Account[]>; accountsError: string | null; canEdit: boolean; canConnect?: boolean; defaultMonth: string; gbp: Gbp; leads: LeadsInfo;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
@@ -45,7 +45,7 @@ export default function MonthlyReports({ rows, accounts, accountsError, canEdit,
     router.refresh();
   }
   const connected = gbp.logins.length > 0;
-  const gbpBar = canEdit && (
+  const gbpBar = canConnect && (
     <section className={`card mr-gbp${connected ? " is-on" : ""}`}>
       <div className="mr-gbp-text">
         <b>Google Business Profile (GMB)</b>
@@ -77,7 +77,7 @@ export default function MonthlyReports({ rows, accounts, accountsError, canEdit,
   return (
     <>
       {gbpBar}
-      {canEdit && <LeadSourcesBar info={leads} />}
+      {canConnect && <LeadSourcesBar info={leads} />}
       {accountsError && <p className="field-error">Couldn&apos;t load all Windsor.ai accounts: {accountsError}</p>}
       <div className="mr-list">
         {rows.map((r) => <ClientReport key={r.client.id} row={r} accounts={accounts} canEdit={canEdit} defaultMonth={defaultMonth} />)}
