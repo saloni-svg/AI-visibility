@@ -1,6 +1,6 @@
 import "../agency.css";
 import { redirect } from "next/navigation";
-import { clientsFor, listClients, teamMembers } from "@/lib/agency";
+import { canAddClients, clientsFor, listClients, teamMembers } from "@/lib/agency";
 import { currentProfile } from "@/lib/users";
 import AgencyDashboard from "../../../components/AgencyDashboard";
 import { guarded } from "@/lib/access-guard";
@@ -8,6 +8,7 @@ import { guarded } from "@/lib/access-guard";
 export const dynamic = "force-dynamic";
 
 // Account managers: the Agency dashboard, for only the clients chosen for them on the Users page.
+// Owners and admins: every client.
 async function ClientOverviewPage() {
   const me = await currentProfile();
   if (!me) redirect("/login");
@@ -20,7 +21,7 @@ async function ClientOverviewPage() {
         <div>
           <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Client overview</p>
           <h1>Client overview</h1>
-          <p className="subtitle">Your clients in one place: what we do for them, who&apos;s on the team, how the project is going and when the contract runs.</p>
+          <p className="subtitle">{me.role === "account_manager" ? "Your clients" : "Every client"} in one place: what we do for them, who&apos;s on the team, how the project is going and when the contract runs.</p>
         </div>
       </header>
       {!ready ? (
@@ -29,11 +30,11 @@ async function ClientOverviewPage() {
           <p className="note">Run <code>supabase/migrations/0017_agency_clients.sql</code> in the Supabase SQL editor, then reload this page.</p>
         </section>
       ) : mine.length ? (
-        <AgencyDashboard clients={mine} team={team} meId={me.id} canAdd={false} editIds={mine.map((c) => c.id)} />
+        <AgencyDashboard clients={mine} team={team} meId={me.id} canAdd={canAddClients(me)} editIds={mine.map((c) => c.id)} />
       ) : (
         <section className="card empty-state">
           <h2>No clients yet</h2>
-          <p className="note">An owner or admin chooses your clients on the Users page (Profile › Users). They&apos;ll show up here.</p>
+          <p className="note">{me.role === "account_manager" ? <>An owner or admin chooses your clients on the Users page (Profile › Users). They&apos;ll show up here.</> : <>Add clients on the Agency dashboard. Account managers see only the clients you choose for them in Profile › Users.</>}</p>
         </section>
       )}
     </main>
