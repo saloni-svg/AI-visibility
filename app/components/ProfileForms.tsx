@@ -203,7 +203,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
                       <option value="user">User</option>
                     </select>
                   )}
-                  {u.role === "account_manager" && <ClientPicker user={u} clients={clients} />}
+                  {u.role !== "user" && (manage || u.role === "account_manager" || u.id === meId) && <ClientPicker user={u} clients={clients} />}
                 </td>
                 <td>{when(u.last_sign_in_at)}</td>
                 {manage && <td>{when(u.logs?.last ?? null)}</td>}
@@ -224,7 +224,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
   );
 }
 
-// Account managers: tick the clients they look after (Agency › Client overview shows only these).
+// Owners, admins and account managers: tick the clients they look after (Agency › Client overview shows only these).
 function ClientPicker({ user, clients }: { user: UserRow; clients: ClientOption[] }) {
   const router = useRouter();
   const [ids, setIds] = useState<string[]>(user.client_ids ?? []);

@@ -14,7 +14,7 @@ const SUGGESTIONS = ["What is our churn rate and why?", "Which clients are most 
 
 // Agency insights: new clients, churn, retention, growth and lifetime from the client list,
 // a 12-month chart, and an AI advisor that reads the numbers and answers questions.
-export default function AgencyInsights({ clients }: { clients: AgencyClient[] }) {
+export default function AgencyInsights({ clients, mine = false }: { clients: AgencyClient[]; mine?: boolean }) {
   const m = useMemo(() => agencyMetrics(clients), [clients]);
   const [period, setPeriod] = useState<"30" | "90" | "365">("90");
   const p = m.periods[period];
@@ -26,7 +26,7 @@ export default function AgencyInsights({ clients }: { clients: AgencyClient[] })
   const [report, setReport] = useState<AdvisorReport | null>(null);
   async function ask(q = question) {
     setBusy(true); setError("");
-    const r = await askAgencyAdvisor(q);
+    const r = await askAgencyAdvisor(q, mine);
     setBusy(false);
     if ("error" in r) return setError(r.error);
     setReport(r.report);

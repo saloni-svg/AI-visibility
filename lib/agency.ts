@@ -9,10 +9,11 @@ import { CLIENT_STATUS, HEALTH, OLD_HEALTH, type AgencyClient, type ClientInput,
 
 export const canAddClients = (me: Profile) => me.role === "owner" || me.role === "admin";
 export const canEditClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) =>
-  canAddClients(me) || c.team.includes(me.id) || (me.role === "account_manager" && (me.client_ids ?? []).includes(c.id));
-// Account managers: only the clients chosen for them. Everyone else: all clients.
+  canAddClients(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.id);
+// Client overview: someone's own clients, the ones ticked for them in Profile › Users plus the ones
+// they're on the team of. Same rule for owners, admins and account managers.
 export const clientsFor = (me: Profile, clients: AgencyClient[]) =>
-  me.role === "account_manager" ? clients.filter((c) => (me.client_ids ?? []).includes(c.id)) : clients;
+  clients.filter((c) => (me.client_ids ?? []).includes(c.id) || c.team.includes(me.id));
 
 export async function listClients(): Promise<{ clients: AgencyClient[]; ready: boolean }> {
   const { data, error } = await db().from("agency_clients").select("*").order("name");
@@ -133,10 +134,11 @@ Return:
 Mention data limits only when they matter (e.g. churn needs clients marked Ended with an end date; there is no revenue field).
 Plain, friendly English. No markdown.`;
 
-export async function agencyAdvisor(question: string, me: Profile): Promise<AdvisorReport> {
+// mine: Client overview (only my clients). Account managers always get only theirs.
+export async function agencyAdvisor(question: string, me: Profile, mine = false): Promise<AdvisorReport> {
   if (!hasClaude()) throw new Error("The advisor needs ANTHROPIC_API_KEY in .env.");
   const [{ clients: all }, team] = await Promise.all([listClients(), teamMembers()]);
-  const clients = clientsFor(me, all);
+  const clients = mine || !canAddClients(me) ? clientsFor(me, all) : all;
   if (!clients.length) throw new Error("Add some clients first: the advisor works from your client list.");
   const names = new Map(team.map((t) => [t.id, t.name]));
   // Contact details are left out: the advisor doesn't need them.

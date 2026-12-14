@@ -154,8 +154,8 @@ export async function setUserRole(me: Profile, id: string, role: Role) {
 
 // Account managers: which clients they see in Client overview. Owners and admins choose.
 export async function setUserClients(me: Profile, id: string, clientIds: string[]) {
-  need(canSeeUsers(me), "Only the owner and admins can choose an account manager's clients.");
   const target = await getProfile(id);
+  need(me.role === "owner" || (me.role === "admin" && (isStaff(target.role) || target.id === me.id)), "Only the owner and admins can choose clients here.");
   const ids = [...new Set(clientIds.filter((v) => /^[0-9a-f-]{36}$/i.test(v)))];
   const { error } = await db().from("profiles").update({ client_ids: ids, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) throw new Error(/client_ids/.test(error.message) ? "Run supabase/migrations/0034_account_managers.sql in the Supabase SQL editor first." : error.message);

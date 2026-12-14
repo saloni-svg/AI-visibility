@@ -52,10 +52,10 @@ export async function removeClient(id: string, name: string): Promise<Result> {
   }
 }
 
-export async function askAgencyAdvisor(question: string): Promise<Result<{ report: AdvisorReport }>> {
+export async function askAgencyAdvisor(question: string, mine = false): Promise<Result<{ report: AdvisorReport }>> {
   try {
     const profile = await me("askAgencyAdvisor", { question });
-    return { ok: true, report: await agencyAdvisor(question, profile) };
+    return { ok: true, report: await agencyAdvisor(question, profile, mine === true) };
   } catch (e) {
     return fail(e);
   }

@@ -27,7 +27,7 @@ const EMPTY: ClientInput = {
   status: "active", health: "healthy", services: [], team: [], start_date: null, end_date: null, notes: null,
 };
 
-export default function AgencyDashboard({ clients, team, meId, canAdd, editIds = [] }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean; editIds?: string[] }) {
+export default function AgencyDashboard({ clients, team, meId, canAdd, editIds = [], mine = false }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean; editIds?: string[]; mine?: boolean }) {
   const router = useRouter();
   const [editing, setEditing] = useState<AgencyClient | "new" | null>(null);
   const [q, setQ] = useState("");
@@ -96,7 +96,7 @@ export default function AgencyDashboard({ clients, team, meId, canAdd, editIds =
         </section>
       )}
 
-      {clients.length > 0 && <AgencyInsights clients={clients} />}
+      {clients.length > 0 && <AgencyInsights clients={clients} mine={mine} />}
 
       <section className="card ag-list">
         <div className="ag-list-head">
