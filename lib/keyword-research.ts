@@ -10,7 +10,7 @@ import { db } from "./supabase";
 // Keyword Overview: everything about one keyword in one country. Search volume, CPC and trend from
 // Google Keyword Planner only; DataForSEO for the rest (Labs ideas/difficulty/intent, live Google
 // results), plus GPT for keyword clusters. Where DataForSEO offers several figures, the one closest to Semrush's is used.
-// Saved and reused for 7 days.
+// Saved and reused (the page offers "Update metrics"; marked old after 30 days).
 
 export type Idea = { keyword: string; volume: number | null; kd: number | null; cpc: number | null; intent: string | null };
 export type SerpRow = {
@@ -36,7 +36,8 @@ export type KeywordReport = {
   variations: { total: number; totalVolume: number; items: Idea[] };
   questions: { total: number; totalVolume: number; items: Idea[] };
   clusters: { pillar: string; pages: { title: string; keywords: string[] }[] };
-  serp: { results: number | null; features: string[]; rows: SerpRow[]; backlinksAvailable: boolean };
+  // backlinksLater: Page AS, referring domains and backlinks weren't bought yet; the page loads them on request.
+  serp: { results: number | null; features: string[]; rows: SerpRow[]; backlinksAvailable: boolean; backlinksLater?: boolean };
   ads: Ad[]; pla: Pla[];
   problems: string[];
   // Shown instead of empty cards when the data provider doesn't track this keyword.
@@ -47,7 +48,7 @@ export type KeywordReport = {
 
 const QUESTION_WORDS = "how|what|why|which|who|whom|whose|where|when|is|are|can|could|do|does|did|should|will|would|was|were";
 
-const MAX_AGE = 7 * 86_400_000;
+const MAX_AGE = 30 * 86_400_000;
 
 export async function getReport(keyword: string, country: CountryCode, device: "desktop" | "mobile", refresh = false): Promise<KeywordReport | null> {
   const kw = keyword.trim().toLowerCase().replace(/\s+/g, " ");
@@ -216,22 +217,12 @@ async function serpSection(kw: string, loc: { location_code: number; language_co
         .then((r) => new Map<string, { etv: number; count: number }>(((r.tasks[0].result?.[0]?.items ?? []) as any[]).map((t) => [t.target, { etv: t.metrics?.organic?.etv ?? 0, count: t.metrics?.organic?.count ?? 0 }]))),
         new Map<string, { etv: number; count: number }>())
       : Promise.resolve(new Map<string, { etv: number; count: number }>()),
-    // Page authority, referring domains, backlinks: needs the DataForSEO Backlinks API (a separate subscription).
-    urls.length
-      ? Promise.all([
-          dataForSeo("backlinks/bulk_ranks/live", [{ targets: urls }], 60_000),
-          dataForSeo("backlinks/bulk_referring_domains/live", [{ targets: urls }], 60_000),
-          dataForSeo("backlinks/bulk_backlinks/live", [{ targets: urls }], 60_000),
-        ]).then(([ranks, refs, links]) => {
-          const m = new Map<string, { rank: number | null; refDomains: number | null; backlinks: number | null }>();
-          const get = (u: string) => m.get(u) ?? m.set(u, { rank: null, refDomains: null, backlinks: null }).get(u)!;
-          for (const i of ranks.tasks[0].result?.[0]?.items ?? []) get(i.target).rank = i.rank ?? null;
-          for (const i of refs.tasks[0].result?.[0]?.items ?? []) get(i.target).refDomains = i.referring_domains ?? null;
-          for (const i of links.tasks[0].result?.[0]?.items ?? []) get(i.target).backlinks = i.backlinks ?? null;
-          return m;
-        }).catch(() => null)
-      : Promise.resolve(null),
+    // Page authority, referring domains, backlinks (3 paid calls): only bought up front when RyzeIQ's
+    // own difficulty estimate needs them (no DataForSEO difficulty, e.g. Kuwait). Otherwise the page
+    // loads them when someone asks (loadSerpBacklinks), so Claude's research doesn't pay for them.
+    urls.length && google.kd === null ? serpBacklinks(urls) : Promise.resolve(null),
   ]);
+  const later = !!urls.length && google.kd !== null;
 
   const rows: SerpRow[] = organic.map((i) => {
     const t = traffic.get(String(i.url));
@@ -257,12 +248,44 @@ async function serpSection(kw: string, loc: { location_code: number; language_co
     .slice(0, 12);
 
   return {
-    serp: { results: (serp?.se_results_count ?? null) as number | null, features: serpFeatures, rows, backlinksAvailable: !!backlinks },
+    serp: { results: (serp?.se_results_count ?? null) as number | null, features: serpFeatures, rows, backlinksAvailable: !!backlinks || later, ...(later ? { backlinksLater: true } : {}) },
     ads, pla, kdEstimate, ownIntent,
     // Competitive density: ads actually showing on Google for the keyword (0 = none, 1 = a full
     // page of 8), which tracks Semrush's advertiser-based density; Google's competition otherwise.
     competition: serp ? Math.min(1, Math.round((ads.length / 8) * 100) / 100) : plannerCompetition != null ? plannerCompetition / 100 : null,
   };
+}
+
+// Page authority, referring domains and backlinks for result pages (DataForSEO Backlinks API).
+async function serpBacklinks(urls: string[]) {
+  return Promise.all([
+    dataForSeo("backlinks/bulk_ranks/live", [{ targets: urls }], 60_000),
+    dataForSeo("backlinks/bulk_referring_domains/live", [{ targets: urls }], 60_000),
+    dataForSeo("backlinks/bulk_backlinks/live", [{ targets: urls }], 60_000),
+  ]).then(([ranks, refs, links]) => {
+    const m = new Map<string, { rank: number | null; refDomains: number | null; backlinks: number | null }>();
+    const get = (u: string) => m.get(u) ?? m.set(u, { rank: null, refDomains: null, backlinks: null }).get(u)!;
+    for (const i of ranks.tasks[0].result?.[0]?.items ?? []) get(i.target).rank = i.rank ?? null;
+    for (const i of refs.tasks[0].result?.[0]?.items ?? []) get(i.target).refDomains = i.referring_domains ?? null;
+    for (const i of links.tasks[0].result?.[0]?.items ?? []) get(i.target).backlinks = i.backlinks ?? null;
+    return m;
+  }).catch(() => null);
+}
+
+// The page's "Load backlinks" button: buys them once for a saved report and keeps them.
+export async function loadSerpBacklinks(keyword: string, country: CountryCode, device: "desktop" | "mobile"): Promise<KeywordReport> {
+  const r = await getReport(keyword, country, device);
+  if (!r) throw new Error("Search the keyword again first.");
+  if (!r.serp.backlinksLater || !r.serp.rows.length) return r;
+  const m = await serpBacklinks(r.serp.rows.map((x) => x.url));
+  if (!m) throw new Error("Couldn't load backlinks from DataForSEO. Try again in a minute.");
+  const rows = r.serp.rows.map((x) => {
+    const b = m.get(x.url);
+    return { ...x, rank: b?.rank != null ? Math.round(b.rank / 10) : null, refDomains: b?.refDomains ?? null, backlinks: b?.backlinks ?? null };
+  });
+  const out: KeywordReport = { ...r, serp: { ...r.serp, rows, backlinksAvailable: true, backlinksLater: undefined } };
+  await saveReport(out);
+  return out;
 }
 
 // ---- Google's results in DataForSEO's standard queue ----

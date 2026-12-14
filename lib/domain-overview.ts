@@ -8,7 +8,9 @@ import { db } from "./supabase";
 // Domain Overview: one website at a glance in one country. Organic and paid estimates, keywords,
 // competitors and top pages from DataForSEO Labs; authority, backlinks, anchors and referring domains
 // from DataForSEO Backlinks. Search volume and CPC of the keywords come only from Google Keyword
-// Planner. Saved and reused for 7 days (table domain_overview, migration 0016).
+// Planner. Saved and reused (table domain_overview, migration 0016; marked old after 30 days).
+// The 12-month traffic trend and the backlink details (anchors, referring domains, history) are
+// bought only when someone opens them (loadDomainSection): they're the priciest parts.
 
 export type DomainKeyword = {
   keyword: string; position: number; url: string; traffic: number; volume: number | null; cpc: number | null;
@@ -40,6 +42,8 @@ export type DomainReport = {
     tlds: { tld: string; count: number }[];
   } | null;
   volumeSource: "google_ads" | null;
+  // Sections not bought yet: the page loads them on request.
+  later?: { trend?: boolean; backlinks?: boolean };
   problems: string[];
   // Set when DataForSEO Labs doesn't cover the country (e.g. Kuwait): only backlinks and
   // traffic by country are available.
@@ -52,7 +56,7 @@ export type DomainExtras = {
   gsc: { clicks: number; impressions: number; from: string; to: string } | null;
 };
 
-const MAX_AGE = 7 * 86_400_000;
+const MAX_AGE = 30 * 86_400_000;
 
 // Google location codes for countries are 2000 + the ISO 3166 numeric code.
 const ISO_NUMERIC: Record<number, string> = {
@@ -96,19 +100,17 @@ export async function buildDomainReport(input: string, country: CountryCode): Pr
     : dataForSeo(`dataforseo_labs/google/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
   const links = (path: string, task: object) => dataForSeo(`backlinks/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
 
-  const yearAgo = new Date(Date.now() - 365 * 86_400_000);
+  const none = Promise.resolve(null as any);
   const [overview, allCountries, history, ranked, paidRanked, competitors, pages, summary, anchors, refDomains, blHistory] = await Promise.all([
     safe("Organic overview", labs("domain_rank_overview", loc), null),
     safe("Countries", labs("domain_rank_overview", { language_code: "en" }), null),
-    safe("Traffic trend", labs("historical_rank_overview", { ...loc, date_from: yearAgo.toISOString().slice(0, 10) }), null),
+    none, // traffic trend: on request
     safe("Keywords", labs("ranked_keywords", { ...loc, limit: 500, item_types: ["organic"], order_by: ["ranked_serp_element.serp_item.etv,desc"] }), null),
     safe("Paid keywords", labs("ranked_keywords", { ...loc, limit: 20, item_types: ["paid"] }), null),
     safe("Competitors", labs("competitors_domain", { ...loc, limit: 12, exclude_top_domains: true }), null),
     safe("Top pages", labs("relevant_pages", { ...loc, limit: 10, order_by: ["metrics.organic.etv,desc"] }), null),
     safe("Backlinks", links("summary", { include_subdomains: true }), null),
-    safe("Anchors", links("anchors", { limit: 10, order_by: ["referring_domains,desc"] }), null),
-    safe("Referring domains", links("referring_domains", { limit: 10, order_by: ["rank,desc"] }), null),
-    safe("Backlink trend", links("history", { date_from: yearAgo.toISOString().slice(0, 10) }), null),
+    none, none, none, // anchors, referring domains, backlink history: on request
   ]);
 
   const org = overview?.items?.[0]?.metrics?.organic ?? {};
@@ -188,6 +190,7 @@ export async function buildDomainReport(input: string, country: CountryCode): Pr
       tlds: Object.entries((bl.referring_links_tld ?? {}) as Record<string, number>).map(([tld, count]) => ({ tld: `.${tld}`, count })).sort((a, b) => b.count - a.count).slice(0, 8),
     } : null,
     volumeSource: planner ? "google_ads" : null,
+    later: { trend: covered, backlinks: !!bl },
     problems,
     notice: covered ? undefined
       : `DataForSEO's traffic and keyword database doesn't cover ${COUNTRIES[country].name} yet, so organic traffic, keywords, competitors, top pages and ads can't be shown for it. Authority, backlinks and traffic in other countries are below.`,
@@ -195,6 +198,40 @@ export async function buildDomainReport(input: string, country: CountryCode): Pr
 
   const { error } = await db().from("domain_overview").upsert({ domain, country, data: report, created_at: report.createdAt }, { onConflict: "domain,country" });
   return { report, saved: !error };
+}
+
+// The page's "Load" buttons: buys one deferred section for a saved report and keeps it.
+export async function loadDomainSection(input: string, country: CountryCode, section: "trend" | "backlinks"): Promise<DomainReport> {
+  const domain = clean(input);
+  const { report } = await getDomainReport(domain, country);
+  if (!report) throw new Error("Run the domain overview again first.");
+  if (!report.later?.[section]) return report;
+  const loc = { location_code: COUNTRIES[country].locationCode, language_code: "en" };
+  const result = (r: any) => r?.tasks?.[0]?.result?.[0] ?? null;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const from = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
+  const out: DomainReport = { ...report, later: { ...report.later, [section]: false } };
+  if (section === "trend") {
+    const history = result(await dataForSeo("dataforseo_labs/google/historical_rank_overview/live", [{ target: domain, ...loc, date_from: from }], 60_000));
+    out.trend = ((history?.items ?? []) as any[])
+      .map((h) => ({ month: `${h.year}-${String(h.month).padStart(2, "0")}`, traffic: Math.round(n(h.metrics?.organic?.etv)), keywords: n(h.metrics?.organic?.count), paid: Math.round(n(h.metrics?.paid?.etv)) }))
+      .sort((a, b) => a.month.localeCompare(b.month));
+  } else if (report.backlinks) {
+    const links = (path: string, task: object) => dataForSeo(`backlinks/${path}/live`, [{ target: domain, ...task }], 60_000).then(result);
+    const [anchors, refDomains, blHistory] = await Promise.all([
+      links("anchors", { limit: 10, order_by: ["referring_domains,desc"] }),
+      links("referring_domains", { limit: 10, order_by: ["rank,desc"] }),
+      links("history", { date_from: from }),
+    ]);
+    out.backlinks = {
+      ...report.backlinks,
+      history: ((blHistory?.items ?? []) as any[]).map((h) => ({ month: String(h.date).slice(0, 7), backlinks: n(h.backlinks), refDomains: n(h.referring_domains) })).sort((a, b) => a.month.localeCompare(b.month)),
+      anchors: ((anchors?.items ?? []) as any[]).map((a) => ({ anchor: a.anchor || "(empty)", refDomains: n(a.referring_domains), backlinks: n(a.backlinks) })),
+      referringDomains: ((refDomains?.items ?? []) as any[]).map((r) => ({ domain: r.domain, authority: r.rank != null ? Math.round(r.rank / 10) : null, backlinks: n(r.backlinks), firstSeen: r.first_seen ?? null })),
+    };
+  }
+  await db().from("domain_overview").update({ data: out }).eq("domain", domain).eq("country", country);
+  return out;
 }
 
 // RyzeIQ's own data for this domain, when it's one of your brands: AI visibility from the latest

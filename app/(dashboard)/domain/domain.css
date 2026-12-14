@@ -90,3 +90,4 @@
 .do-ad-tag { font-size: 11.5px; color: var(--text-muted); }
 .do-ad b { color: var(--accent); font-size: 14.5px; }
 .do-ad p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.do-later { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 0 6px; }

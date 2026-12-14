@@ -8,7 +8,8 @@ import { db } from "./supabase";
 // Prompt Research: the questions people ask AI about a topic, from DataForSEO's LLM Mentions
 // database (real Google AI Overview and ChatGPT prompts, with AI search volume, answers, cited
 // sources and fan-out queries). GPT only groups the prompts into topics, labels their intent and
-// reads brand names out of the answers. Saved and reused for 7 days.
+// reads brand names out of the answers. Saved and reused (marked old after 30 days). A one-platform
+// search reuses a saved all-platforms report instead of buying the same prompts again.
 
 export type Platform = "google" | "chat_gpt";
 export type PlatformFilter = "all" | Platform;
@@ -46,7 +47,7 @@ export type PromptReport = {
   notice?: string;
 };
 
-const MAX_AGE = 7 * 86_400_000;
+const MAX_AGE = 30 * 86_400_000;
 const debug = (msg: string) => process.env.PROMPT_DEBUG && console.log(`[prompts ${new Date().toISOString().slice(11, 19)}] ${msg}`);
 // Prompts fetched per platform, highest AI volume first. DataForSEO charges per row returned.
 const LIMIT = () => Math.min(1000, envInt("PROMPT_RESEARCH_LIMIT", 500));
@@ -75,7 +76,60 @@ export async function getPromptReport(topic: string, country: CountryCode, platf
   const { data, error } = await db().from("prompt_research").select("data, created_at")
     .eq("topic", t).eq("country", country).eq("platform", key).maybeSingle();
   if (error && isMissingTable(error)) return memory.get(memKey(t, country, key)) ?? null;
-  return data?.data ? { match: "exact", ...(data.data as PromptReport) } : null; // older than 7 days is still shown; the page offers "Refresh"
+  if (data?.data) return { match: "exact", ...(data.data as PromptReport) }; // old ones too; the page offers "Refresh"
+  // Not saved for this platform: reuse what's already been bought (nothing new to pay for).
+  const saved = async (k: string) => {
+    const { data: d } = await db().from("prompt_research").select("data").eq("topic", t).eq("country", country).eq("platform", k).maybeSingle();
+    return d?.data ? ({ match: "exact", ...(d.data as PromptReport) } as PromptReport) : null;
+  };
+  if (platform !== "all") {
+    const all = await saved(storeKey("all", match));
+    // Outside the US "all" is Google only, so it's the same report.
+    if (all) return onePlatform(all, platform);
+  } else if (!platformsFor(country, "all").includes("chat_gpt")) {
+    const g = await saved(storeKey("google", match));
+    if (g) return { ...g, platform: "all" };
+  }
+  return null;
+}
+
+// One platform's view of an all-platforms report: its prompts, with every roll-up worked out again
+// the same way computePromptReport does it.
+function onePlatform(r: PromptReport, platform: Platform): PromptReport | null {
+  const has = r.totals.byPlatform.find((b) => b.platform === platform);
+  if (!has) return null;
+  const zero = () => Object.fromEntries(INTENTS.map((k) => [k, 0])) as Record<Intent, number>;
+  const kept = r.prompts.filter((p) => p.platform === platform);
+  const topicStats = r.topics.map((t) => ({ ...t, volume: 0, trend: r.months.map(() => 0), prompts: 0, intents: zero() }));
+  const intents = zero();
+  const names = new Map(r.brands.map((b) => [brandKey(b.name), b.name]));
+  const brandMap = new Map<string, BrandRow>();
+  const sourceMap = new Map<string, SourceRow>();
+  for (const p of kept) {
+    intents[p.intent]++;
+    const t = topicStats[p.topic];
+    if (t) { t.prompts++; t.volume += p.volume; t.intents[p.intent]++; p.trend.forEach((v, i) => (t.trend[i] += v ?? 0)); }
+    for (const key of new Set(p.brands.map(brandKey).filter(Boolean))) {
+      const b = brandMap.get(key) ?? brandMap.set(key, { name: names.get(key) ?? p.brands.find((x) => brandKey(x) === key) ?? key, prompts: 0, volume: 0, platforms: [platform] }).get(key)!;
+      b.prompts++; b.volume += p.volume;
+    }
+    const domains = new Map<string, number>();
+    for (const s of p.sources) domains.set(s.domain, (domains.get(s.domain) ?? 0) + 1);
+    for (const [domain, n] of domains) {
+      const s = sourceMap.get(domain) ?? sourceMap.set(domain, { domain, prompts: 0, citations: 0, volume: 0 }).get(domain)!;
+      s.prompts++; s.citations += n; s.volume += p.volume;
+    }
+  }
+  const keep = topicStats.map((t, i) => ({ t, i })).filter(({ t }) => t.prompts > 0);
+  const remap = new Map(keep.map(({ i }, j) => [i, j]));
+  return {
+    ...r, platform, totals: { prompts: has.prompts, volume: has.volume, byPlatform: [has] },
+    analyzed: kept.length, intents,
+    trend: r.months.map((_, i) => kept.reduce((s, p) => s + (p.trend[i] ?? 0), 0)),
+    topics: keep.map(({ t }) => t), prompts: kept.map((p) => ({ ...p, topic: remap.get(p.topic) ?? 0 })),
+    brands: [...brandMap.values()].sort((a, b) => b.prompts - a.prompts || b.volume - a.volume),
+    sources: [...sourceMap.values()].sort((a, b) => b.prompts - a.prompts || b.volume - a.volume),
+  };
 }
 
 export const isStale = (r: PromptReport) => Date.now() - new Date(r.createdAt).getTime() > MAX_AGE;

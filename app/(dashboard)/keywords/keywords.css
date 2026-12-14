@@ -140,3 +140,4 @@
   .kw-empty-state { grid-template-columns: minmax(0, 1fr); }
   .kw-empty-art { max-width: 220px; }
 }
+.kw-bl-later { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }

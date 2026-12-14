@@ -4,7 +4,7 @@ import { fmtDay, fmtMonth, fmtNum } from "./format";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { Idea, KeywordReport } from "@/lib/keyword-research";
-import { researchKeyword } from "../(dashboard)/actions";
+import { loadKeywordBacklinks, researchKeyword } from "../(dashboard)/actions";
 import Icon from "./Icon";
 import { friendlyProblems } from "./format";
 
@@ -95,6 +95,15 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
   const [fullQ, setFullQ] = useState("");
   const [fullPage, setFullPage] = useState(0);
   const [showClusters, setShowClusters] = useState(false);
+  const [blBusy, setBlBusy] = useState(false);
+  const [blError, setBlError] = useState("");
+  async function loadBacklinks() {
+    setBlBusy(true); setBlError("");
+    const res = await loadKeywordBacklinks(r.keyword, r.country, r.device).catch(() => ({ error: "RyzeIQ was just updated. Reload the page and try again." }));
+    setBlBusy(false);
+    if ("error" in res) return setBlError(res.error);
+    router.refresh();
+  }
   const myDomain = mine.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
 
   const kd = r.kd !== null ? kdBand(r.kd) : null;
@@ -349,6 +358,13 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
           </div>
         </div>
         {r.serpPending ? <p className="note" role="status">Google&apos;s top results are on the way (usually within 5 minutes). This section fills in by itself.</p> : null}
+        {r.serp.backlinksLater && r.serp.rows.length > 0 && (
+          <div className="kw-bl-later">
+            <span className="note">Page AS, Ref. Domains and Backlinks load on request.</span>
+            <button type="button" className="btn-secondary btn-small" disabled={blBusy} onClick={loadBacklinks}>{blBusy ? "Loading…" : "Load backlinks"}</button>
+            {blError && <span className="field-error" role="alert">{blError}</span>}
+          </div>
+        )}
         <div className="seg kw-pages" role="group" aria-label="Results page">
           {Array.from({ length: Math.max(1, Math.ceil(r.serp.rows.length / PAGE)) }, (_, i) => (
             <button key={i} aria-pressed={page === i} onClick={() => setPage(i)}>{i * PAGE + 1}-{i * PAGE + PAGE}</button>
@@ -377,7 +393,7 @@ export default function KeywordOverview({ report: r, rates }: { report: KeywordR
                         </>
                       ) : <a href={`https://${x.domain}`} target="_blank" rel="noreferrer" className="url"><b>{x.domain}</b></a>}
                     </td>
-                    <td className="num">{x.rank ?? "n/a"}</td>
+                    <td className="num">{x.rank ?? (r.serp.backlinksLater ? "–" : "n/a")}</td>
                     <td className="num">{compact(x.refDomains)}</td>
                     <td className="num">{compact(x.backlinks)}</td>
                     <td className="num">{compact(x.traffic)}</td>

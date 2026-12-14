@@ -82,7 +82,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_domain_overview",
     title: "Domain overview (SEO)",
-    description: "SEO overview of ANY website in one country: authority score, estimated organic and paid traffic, organic keywords with positions (search volume & CPC from Google Keyword Planner), keywords by intent, 12-month traffic trend, traffic by country, main organic competitors, top pages, paid keywords and ads, backlinks, referring domains and anchors. Uses the saved result (up to 7 days old) unless refresh is true.",
+    description: "SEO overview of ANY website in one country: authority score, estimated organic and paid traffic, organic keywords with positions (search volume & CPC from Google Keyword Planner), keywords by intent, 12-month traffic trend, traffic by country, main organic competitors, top pages, paid keywords and ads, backlinks, referring domains and anchors. The 12-month traffic trend and backlink details (anchors, referring domains, backlink history) are included only when they've been loaded on the Domain overview page. Uses the saved result unless refresh is true.",
     inputSchema: {
       type: "object",
       properties: { domain: domainArg, country: countryArg, refresh: { type: "boolean", description: "Fetch fresh data even if a saved result exists (uses DataForSEO credits)" } },
@@ -100,7 +100,7 @@ export const TOOLS: Tool[] = [
   {
     name: "research_keyword",
     title: "Keyword research",
-    description: "Keyword overview for one keyword in one country: search volume, CPC and 12-month trend (Google Keyword Planner), keyword difficulty, intent, keyword variations and questions, global volume by country, and the top Google results with each page's authority, referring domains, backlinks and traffic. Uses a saved result when there is one; a new keyword takes 1-3 minutes.",
+    description: "Keyword overview for one keyword in one country: search volume, CPC and 12-month trend (Google Keyword Planner), keyword difficulty, intent, keyword variations and questions, global volume by country, and the top Google results with each page's traffic (page authority, referring domains and backlinks only when already loaded on the Keyword overview page). Uses a saved result when there is one; a new keyword takes 1-3 minutes.",
     inputSchema: {
       type: "object",
       properties: { keyword: { type: "string", description: "The keyword" }, country: countryArg, device: { type: "string", enum: ["desktop", "mobile"], description: "desktop (default) or mobile" } },

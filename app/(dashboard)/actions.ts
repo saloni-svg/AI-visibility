@@ -20,8 +20,8 @@ import { searchLocations } from "@/lib/dataforseo";
 import { connectListing, disconnect, draftReply, fetchStep, findListings, startFetch, type Listing } from "@/lib/reviews";
 import { chooseLocation, disconnectGoogleBusiness, listLocations, postReply, type GbpLocation } from "@/lib/google-business";
 import { isCountry } from "@/lib/countries";
-import { buildReport } from "@/lib/keyword-research";
-import { buildDomainReport, type DomainReport } from "@/lib/domain-overview";
+import { buildReport, loadSerpBacklinks } from "@/lib/keyword-research";
+import { buildDomainReport, loadDomainSection as loadSection, type DomainReport } from "@/lib/domain-overview";
 import { buildPromptReport, getPromptReport, isMatch, isPlatformFilter } from "@/lib/prompt-research";
 import { addPrompts as ptAddPrompts, checkDetail, createCampaign, deleteCampaign, removePrompt as ptRemovePrompt, runStep, startRun, suggestPrompts, updateCampaign, type CampaignInput } from "@/lib/prompt-tracking";
 import { buildExplanation, loadExplanation } from "@/lib/change-explainer";
@@ -484,6 +484,30 @@ export async function researchKeyword(keyword: string, country: string, device: 
     if (!isCountry(country)) return { error: "Pick a country." };
     await buildReport(keyword, country, device === "mobile" ? "mobile" : "desktop");
     return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// Keyword overview: Page AS, Ref. Domains and Backlinks for Google's top results, on request.
+export async function loadKeywordBacklinks(keyword: string, country: string, device: string): Promise<Fail | { ok: true }> {
+  try {
+    await signedIn("loadKeywordBacklinks", { keyword, country });
+    if (!isCountry(country)) return { error: "Pick a country." };
+    await loadSerpBacklinks(keyword, country, device === "mobile" ? "mobile" : "desktop");
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// Domain overview: the 12-month trend or the backlink details, on request.
+export async function loadDomainSection(domain: string, country: string, section: string): Promise<Fail | { ok: true; report: DomainReport }> {
+  try {
+    await signedIn("loadDomainSection", { domain, country, section });
+    if (!isCountry(country)) return { error: "Pick a country." };
+    if (section !== "trend" && section !== "backlinks") return { error: "Unknown section." };
+    return { ok: true, report: await loadSection(domain, country, section) };
   } catch (err) {
     return fail(err);
   }

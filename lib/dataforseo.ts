@@ -14,6 +14,28 @@ export const hasDataForSeo = () => !!(process.env.DATAFORSEO_LOGIN && process.en
 // they're retried up to 4 times with growing, slightly random waits (3s, 7s, 15s, 25s).
 export const OUT_OF_CREDIT = "DataForSEO balance is used up. Top up at app.dataforseo.com → Billing, then press Update metrics.";
 
+// Which RyzeIQ feature a call belongs to, for the spend breakdown.
+function featureOf(path: string, task: any): string {
+  if (path.startsWith("ai_optimization/llm_mentions")) return "Prompt research";
+  if (path.startsWith("ai_optimization/ai_keyword_data") || path.startsWith("keywords_data/")) return "Topic volumes";
+  if (path === "serp/google/organic/task_post" || path.includes("keyword_suggestions") || path.includes("bulk_traffic_estimation") || path.startsWith("backlinks/bulk_")) return "Keyword research";
+  if (path.startsWith("dataforseo_labs/google/bulk_keyword_difficulty") || path.startsWith("dataforseo_labs/google/search_intent")) return "Position tracking (keyword metrics)";
+  if (path.startsWith("dataforseo_labs/") || path.startsWith("backlinks/")) return "Domain overview";
+  if (path === "serp/google/maps/live/advanced") return "Maps checks (positions / reviews)";
+  if (path.startsWith("business_data/")) return "Reviews";
+  if (path === "serp/google/organic/live/advanced") return task?.depth >= 100 ? "Position tracking (rank checks)" : "AI Overview checks (AI Analysis / prompt tracking)";
+  return path.split("/").slice(0, 2).join("/");
+}
+// Saves what DataForSEO charged for the call (table dataforseo_costs, migration 0035). Never fails the call.
+async function logCost(path: string, tasks: unknown[], raw: any) {
+  const cost = Number(raw?.cost ?? 0);
+  if (!(cost > 0)) return;
+  try {
+    const { db } = await import("./supabase");
+    await db().from("dataforseo_costs").insert({ path, feature: featureOf(path, (tasks as any[])[0]), cost });
+  } catch { /* table missing or offline: spending still works */ }
+}
+
 export async function dataForSeo(path: string, tasks: unknown[], timeoutMs = 60_000, retry = true): Promise<any> {
   const auth = Buffer.from(`${requireEnv("DATAFORSEO_LOGIN")}:${requireEnv("DATAFORSEO_PASSWORD")}`).toString("base64");
   const waits = retry ? [3000, 7000, 15000, 25000] : [];
@@ -26,6 +48,7 @@ export async function dataForSeo(path: string, tasks: unknown[], timeoutMs = 60_
       if (/\b402\b|40200|Payment Required/i.test(e.message)) throw new Error(OUT_OF_CREDIT);
       throw e;
     });
+    await logCost(path, tasks, raw);
     const task = raw?.tasks?.[0];
     if (task?.status_code === 40200 || raw?.status_code === 40200) throw new Error(OUT_OF_CREDIT);
     if (task?.status_code === 40101 && attempt < seWaits.length) {

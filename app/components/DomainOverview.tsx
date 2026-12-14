@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CountryCode } from "@/lib/countries";
 import type { DomainExtras, DomainReport } from "@/lib/domain-overview";
-import { researchDomain } from "../(dashboard)/actions";
+import { loadDomainSection, researchDomain } from "../(dashboard)/actions";
 import { fmtDay, fmtMonth } from "./format";
 import Icon from "./Icon";
 import { friendlyProblems } from "./format";
@@ -115,12 +115,30 @@ export default function DomainOverview({ domain, country, countries, initial, sa
         </section>
       )}
 
-      {report && <ReportView r={report} extras={report.domain === domain ? extras : { ai: null, gsc: null }} onRefresh={() => run(report.domain, report.country)} busy={busy} saved={savedOk} />}
+      {report && <ReportView r={report} extras={report.domain === domain ? extras : { ai: null, gsc: null }} onRefresh={() => run(report.domain, report.country)} busy={busy} saved={savedOk}
+        onLoad={async (section) => {
+          const res = await loadDomainSection(report.domain, report.country, section).catch(() => ({ error: "RyzeIQ was just updated. Reload the page and try again." }));
+          if ("error" in res) return res.error;
+          setReport(res.report); return null;
+        }} />}
     </>
   );
 }
 
-function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; extras: DomainExtras; onRefresh: () => void; busy: boolean; saved: boolean }) {
+// A section that's bought only when opened (it's one of the priciest parts of the report).
+function LoadSection({ label, note, onLoad }: { label: string; note: string; onLoad: () => Promise<string | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <div className="do-later">
+      <p className="note">{note}</p>
+      <button type="button" className="btn-secondary btn-small" disabled={busy} onClick={async () => { setBusy(true); setError(""); const e = await onLoad(); setBusy(false); if (e) setError(e); }}>{busy ? "Loading…" : label}</button>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function ReportView({ r, extras, onRefresh, busy, saved, onLoad }: { r: DomainReport; extras: DomainExtras; onRefresh: () => void; busy: boolean; saved: boolean; onLoad: (section: "trend" | "backlinks") => Promise<string | null> }) {
   const [allKw, setAllKw] = useState(false);
   const bl = r.backlinks;
   const posTotal = r.organic.positions.reduce((s, p) => s + p.count, 0);
@@ -182,7 +200,9 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
         {!r.notice && <div className="card do-panel">
           <h2>Organic traffic trend</h2>
           <p className="note">Estimated monthly visits from Google, last 12 months.</p>
-          {r.trend.length > 1 ? (
+          {r.later?.trend ? (
+            <LoadSection label="Show 12-month trend" note="The trend loads when you ask for it." onLoad={() => onLoad("trend")} />
+          ) : r.trend.length > 1 ? (
             <TrendChart unit="count"
               series={[{ key: "organic", label: "Organic", color: "var(--you)" }, ...(r.trend.some((t) => t.paid) ? [{ key: "paid", label: "Paid", color: "var(--c3)" }] : [])]}
               points={r.trend.map((t) => ({ label: fmtMonth(t.month), byProvider: { organic: t.traffic, paid: t.paid } }))} />
@@ -344,6 +364,12 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
             <Kpi label="Follow links" value={bl.refPages ? `${Math.round(((bl.refPages - bl.refPagesNofollow) / bl.refPages) * 100)}%` : "n/a"} sub={`${compact(bl.refPagesNofollow)} nofollow pages`} />
             <Kpi label="Spam score" value={bl.spamScore != null ? `${bl.spamScore}%` : "n/a"} sub="Share of links from spammy sites (lower is better)" />
           </section>
+          {bl.history.length === 0 && r.later?.backlinks ? (
+            <div className="card do-panel">
+              <h2>Backlink details</h2>
+              <LoadSection label="Show backlink details" note="Referring domains trend, top anchors and strongest referring domains load when you ask for them." onLoad={() => onLoad("backlinks")} />
+            </div>
+          ) : (<>
             <div className="card do-panel">
               <h2>Referring domains trend</h2>
               <p className="note">Websites linking to {r.domain}, by month.</p>
@@ -368,6 +394,7 @@ function ReportView({ r, extras, onRefresh, busy, saved }: { r: DomainReport; ex
               </table>
             </div>
           </section>
+          </>)}
             <div className="card do-panel do-linktypes">
               <h2>Link types</h2>
               <p className="note">Follow vs. nofollow linking domains, and top domain endings.</p>
