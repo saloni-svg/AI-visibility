@@ -21,6 +21,7 @@ export async function saveClient(id: string | null, raw: Partial<ClientInput>): 
     const input = cleanInput(raw, await teamMembers());
     const client = id ? await updateClient(profile, id, input) : await createClient(profile, input);
     revalidatePath("/agency");
+    revalidatePath("/agency/clients");
     return { ok: true, client };
   } catch (e) {
     return fail(e);
@@ -32,6 +33,7 @@ export async function changeClientHealth(id: string, health: Health): Promise<Re
     const profile = await me("setClientHealth", { id, health });
     await setClientHealth(profile, id, health);
     revalidatePath("/agency");
+    revalidatePath("/agency/clients");
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -43,6 +45,7 @@ export async function removeClient(id: string, name: string): Promise<Result> {
     const profile = await me("removeClient", { name });
     await deleteClient(profile, id);
     revalidatePath("/agency");
+    revalidatePath("/agency/clients");
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -51,8 +54,8 @@ export async function removeClient(id: string, name: string): Promise<Result> {
 
 export async function askAgencyAdvisor(question: string): Promise<Result<{ report: AdvisorReport }>> {
   try {
-    await me("askAgencyAdvisor", { question });
-    return { ok: true, report: await agencyAdvisor(question) };
+    const profile = await me("askAgencyAdvisor", { question });
+    return { ok: true, report: await agencyAdvisor(question, profile) };
   } catch (e) {
     return fail(e);
   }

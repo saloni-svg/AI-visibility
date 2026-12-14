@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Department, Departments } from "@/lib/agency-shared";
-import { addDepartmentAction, addUser, changeMyPassword, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
+import { addDepartmentAction, addUser, changeMyPassword, changeUserClients, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
 
 type Fields = { full_name: string | null; phone: string | null; company: string | null; job_title: string | null };
 const LABELS: [keyof Fields, string, string][] = [
@@ -78,12 +78,15 @@ export function PasswordForm() {
   );
 }
 
-type Role = "owner" | "admin" | "user";
-type UserRow = { id: string; email: string; full_name: string | null; job_title: string | null; department?: Department | null; role: Role; created_at: string; last_sign_in_at: string | null; logs?: { activity: number; queries: number; last: string | null } };
+type Role = "owner" | "admin" | "account_manager" | "user";
+const ROLE_NAME: Record<Role, string> = { owner: "Owner", admin: "Admin", account_manager: "Account manager", user: "User" };
+const isStaff = (r: Role) => r === "user" || r === "account_manager";
+type ClientOption = { id: string; name: string };
+type UserRow = { id: string; email: string; full_name: string | null; job_title: string | null; department?: Department | null; role: Role; client_ids?: string[]; created_at: string; last_sign_in_at: string | null; logs?: { activity: number; queries: number; last: string | null } };
 const when = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never");
 
 // Owner only: add users (with a temporary password shown once), change roles, reset passwords, remove.
-export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENTS }: { users: UserRow[]; meId: string; manage?: boolean; departments: Departments }) {
+export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENTS, clients = [] }: { users: UserRow[]; meId: string; manage?: boolean; departments: Departments; clients?: ClientOption[] }) {
   const router = useRouter();
   const [form, setForm] = useState({ email: "", full_name: "", job_title: "", department: "" as Department | "", role: "user" as Role });
   const [busy, setBusy] = useState("");
@@ -115,7 +118,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
     router.refresh();
   }
   // Owner: anyone's department. Admin: users' and their own.
-  const canSetDept = (u: UserRow) => manage || u.role === "user" || u.id === meId;
+  const canSetDept = (u: UserRow) => manage || isStaff(u.role) || u.id === meId;
   async function reset(u: UserRow) {
     if (!confirm(`Give ${u.email} a new temporary password? Their current password stops working.`)) return;
     setBusy(u.id); setError(""); setSecret(null);
@@ -151,6 +154,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
           <label className="pf-field"><span>Role</span>
             <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
               <option value="user">User</option>
+              <option value="account_manager">Account manager</option>
               <option value="admin">Admin</option>
               <option value="owner">Owner</option>
             </select>
@@ -159,6 +163,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
         </div>
         <p className="note pf-role-help">
           {form.role === "user" ? "User: uses the whole app and edits their own details."
+            : form.role === "account_manager" ? "Account manager: like a user, plus Agency › Client overview showing only the clients you choose for them (choose them in the list below once they're added)."
             : form.role === "admin" ? "Admin: uses the whole app, edits their own details and those of users."
             : "Owner: everything, plus adding and removing users, choosing roles and seeing everyone's activity and query logs."}
         </p>
@@ -190,13 +195,15 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
                   ) : u.department ? DEPARTMENTS[u.department] : <span className="note">–</span>}
                 </td>
                 <td>
-                  {u.id === meId || !manage ? <span className={`pill ${u.role === "owner" ? "pill-strong" : u.role === "admin" ? "pill-weak" : "pill-shared"}`}>{u.role[0].toUpperCase() + u.role.slice(1)}</span> : (
+                  {u.id === meId || !manage ? <span className={`pill ${u.role === "owner" ? "pill-strong" : u.role === "admin" ? "pill-weak" : "pill-shared"}`}>{ROLE_NAME[u.role] ?? u.role}</span> : (
                     <select value={u.role} disabled={busy === u.id} onChange={(e) => role(u, e.target.value as Role)} aria-label={`Role of ${u.email}`} title={u.role === "owner" ? "Owners can't be removed, but another owner can change their role." : undefined}>
                       <option value="owner">Owner</option>
                       <option value="admin">Admin</option>
+                      <option value="account_manager">Account manager</option>
                       <option value="user">User</option>
                     </select>
                   )}
+                  {u.role === "account_manager" && <ClientPicker user={u} clients={clients} />}
                 </td>
                 <td>{when(u.last_sign_in_at)}</td>
                 {manage && <td>{when(u.logs?.last ?? null)}</td>}
@@ -206,7 +213,7 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
                   {manage && <a className="btn-secondary btn-small" href={`/profile?tab=activity&user=${u.id}`}>Activity log ({u.logs?.activity ?? 0})</a>}
                   {manage && <a className="btn-secondary btn-small" href={`/profile?tab=queries&user=${u.id}`}>Query log ({u.logs?.queries ?? 0})</a>}
                   {manage && u.id !== meId && <button type="button" className="btn-secondary btn-small" disabled={busy === u.id} onClick={() => reset(u)}>New password</button>}
-                  {u.id !== meId && u.role !== "owner" && (manage || u.role === "user") && <button type="button" className="btn-secondary btn-small pf-danger" disabled={busy === u.id} onClick={() => remove(u)}>Remove</button>}
+                  {u.id !== meId && u.role !== "owner" && (manage || isStaff(u.role)) && <button type="button" className="btn-secondary btn-small pf-danger" disabled={busy === u.id} onClick={() => remove(u)}>Remove</button>}
                 </td>
               </tr>
             ))}
@@ -214,6 +221,38 @@ export function UsersAdmin({ users, meId, manage = true, departments: DEPARTMENT
         </table>
       </div>
     </div>
+  );
+}
+
+// Account managers: tick the clients they look after (Agency › Client overview shows only these).
+function ClientPicker({ user, clients }: { user: UserRow; clients: ClientOption[] }) {
+  const router = useRouter();
+  const [ids, setIds] = useState<string[]>(user.client_ids ?? []);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  async function toggle(id: string) {
+    const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+    const before = ids;
+    setIds(next); setBusy(true); setMsg("");
+    const r = await changeUserClients(user.id, next).catch(() => ({ error: "RyzeIQ was just updated. Reload the page and try again." }));
+    setBusy(false);
+    if ("error" in r) { setIds(before); setMsg(r.error); return; }
+    router.refresh();
+  }
+  const names = clients.filter((c) => ids.includes(c.id)).map((c) => c.name);
+  return (
+    <details className="pf-clients">
+      <summary>{ids.length ? `${ids.length} client${ids.length === 1 ? "" : "s"}` : "Choose clients"}{busy ? " · saving…" : ""}</summary>
+      <div className="pf-clients-box">
+        {clients.length ? clients.map((c) => (
+          <label key={c.id} className="pf-client-opt">
+            <input type="checkbox" checked={ids.includes(c.id)} disabled={busy} onChange={() => toggle(c.id)} /> {c.name}
+          </label>
+        )) : <p className="note">Add clients on the Agency dashboard first.</p>}
+      </div>
+      {names.length > 0 && <p className="note pf-clients-names">{names.join(", ")}</p>}
+      {msg && <p className="field-error" role="alert">{msg}</p>}
+    </details>
   );
 }
 

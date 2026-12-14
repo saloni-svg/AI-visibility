@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { clearCache } from "@/lib/cache";
 import { getOrStartRun, stepRun } from "@/lib/analyze";
 import { authClient, currentUser } from "@/lib/auth";
-import { createUser, currentProfile, getProfile, removeUser, resetUserPassword, setUserDepartment, setUserRole, updateProfile, type ProfileFields, type Role } from "@/lib/users";
+import { createUser, currentProfile, getProfile, removeUser, resetUserPassword, setUserClients, setUserDepartment, setUserRole, updateProfile, type ProfileFields, type Role } from "@/lib/users";
 import { logAction, logFailure, PAGE_NAMES, writeLog } from "@/lib/activity";
 import { ensureBasicBrand, ensureBrand, findBrand, setCountries } from "@/lib/brands";
 import { auditStep, startAudit } from "@/lib/audit/crawl";
@@ -778,6 +778,20 @@ export async function changeUserDepartment(userId: string, department: string | 
     await setUserDepartment(await me(), userId, department);
     revalidatePath("/profile");
     revalidatePath("/agency/tasks");
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// Account managers: the clients they see in Agency › Client overview.
+export async function changeUserClients(userId: string, clientIds: string[]): Promise<Fail | { ok: true }> {
+  try {
+    const target = await getProfile(userId).catch(() => null);
+    await signedIn("setUserClients", { user: target?.email ?? userId, clients: clientIds.length });
+    await setUserClients(await me(), userId, Array.isArray(clientIds) ? clientIds : []);
+    revalidatePath("/profile");
+    revalidatePath("/agency/clients");
     return { ok: true };
   } catch (err) {
     return fail(err);

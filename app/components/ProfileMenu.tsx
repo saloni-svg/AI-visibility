@@ -13,7 +13,7 @@ export default function ProfileMenu({ email, name, role }: { email: string; name
   const box = useRef<HTMLDivElement>(null);
   const path = usePathname();
   const initials = (name?.trim() ? name.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2) : email.slice(0, 1)).toUpperCase();
-  const roleText = role ? `${role[0].toUpperCase()}${role.slice(1)}` : null;
+  const roleText = role ? `${role[0].toUpperCase()}${role.slice(1).replace("_", " ")}` : null;
 
   useEffect(() => setOpen(false), [path]); // close after following a link
   useEffect(() => {

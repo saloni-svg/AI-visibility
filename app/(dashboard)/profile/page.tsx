@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { canEditProfile, canManageUsers, canSeeEveryone, canSeeUsers, currentProfile, getProfile, listUsers, type Profile } from "@/lib/users";
 import { deptName } from "@/lib/agency-shared";
 import { listDepartments } from "@/lib/departments";
+import { listClients, type AgencyClient } from "@/lib/agency";
 import Icon from "../../components/Icon";
 import { PasswordForm, ProfileDetails, UsersAdmin } from "../../components/ProfileForms";
 
@@ -15,6 +16,7 @@ const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("e
 const ROLE_TEXT = {
   owner: "Owner: manages users and roles, edits anyone's details, sees everyone's activity and query logs.",
   admin: "Admin: uses the whole app; edits their own details and those of users.",
+  account_manager: "Account manager: sees Agency › Client overview for the clients chosen for them, plus what their department can open.",
   user: "User: uses the whole app and edits their own details.",
 };
 
@@ -51,7 +53,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         <div>
           <p className="crumbs">Home <span aria-hidden="true">›</span> Profile</p>
           <h1>{self ? "Your profile" : <>Profile: <span className="muted-strong">{viewing.full_name || viewing.email}</span></>}</h1>
-          <p className="subtitle">{viewing.email} · <span className={`pill ${viewing.role === "owner" ? "pill-strong" : viewing.role === "admin" ? "pill-weak" : "pill-shared"}`}>{viewing.role}</span></p>
+          <p className="subtitle">{viewing.email} · <span className={`pill ${viewing.role === "owner" ? "pill-strong" : viewing.role === "admin" ? "pill-weak" : "pill-shared"}`}>{viewing.role.replace("_", " ")}</span></p>
         </div>
         {!self && <div className="header-actions"><Link href="/profile" className="btn-secondary btn-small">Back to your profile</Link></div>}
       </header>
@@ -173,12 +175,12 @@ async function Logs({ me, kind, userParam, q, page }: { me: Profile; kind: LogKi
 }
 
 async function Users({ me, manage }: { me: Profile; manage: boolean }) {
-  const [users, departments] = await Promise.all([listUsers(me), listDepartments()]);
+  const [users, departments, { clients }] = await Promise.all([listUsers(me), listDepartments(), listClients().catch(() => ({ clients: [] as AgencyClient[], ready: false }))]);
   return (
     <section className="card panel">
-      <div className="panel-head"><div className="panel-title"><h2>Users</h2><p className="note">{manage ? "Everyone with access: owners, admins and users. Open anyone's details, activity log or query log. Owners add users and choose their role; owners remove admins and users, admins remove users, and nobody can remove an owner. Emails can't be changed." : "As an admin you can open, edit and remove users. Adding users, roles and admins are up to the owner. Owners can't be removed."}</p></div></div>
+      <div className="panel-head"><div className="panel-title"><h2>Users</h2><p className="note">{manage ? "Everyone with access: owners, admins, account managers and users. Open anyone's details, activity log or query log. Owners add users and choose their role; owners remove admins and users, admins remove users, and nobody can remove an owner. Emails can't be changed." : "As an admin you can open, edit and remove users. Adding users, roles and admins are up to the owner. Owners can't be removed."}</p></div></div>
       <div className="panel-body">
-        <UsersAdmin meId={me.id} manage={manage} departments={departments} users={users.map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
+        <UsersAdmin meId={me.id} manage={manage} departments={departments} clients={clients.map((c) => ({ id: c.id, name: c.name })).sort((a, b) => a.name.localeCompare(b.name))} users={users.map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role, client_ids: u.client_ids ?? [], created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
       </div>
     </section>
   );

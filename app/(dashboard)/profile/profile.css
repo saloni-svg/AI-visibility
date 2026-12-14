@@ -56,3 +56,13 @@
 .pf-dept.is-editing { padding: 2px; }
 .pf-dept.is-editing input { font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; width: 170px; background: var(--surface); color: var(--text-primary); }
 .pf-dept-hint { margin: -4px 0 10px; font-size: 12.5px; }
+
+/* Account manager: the clients they look after */
+.pf-clients { margin-top: 6px; font-size: 13px; }
+.pf-clients > summary { cursor: pointer; color: var(--accent, #e8622c); font-weight: 600; list-style: none; }
+.pf-clients > summary::-webkit-details-marker { display: none; }
+.pf-clients > summary::after { content: " ▾"; }
+.pf-clients[open] > summary::after { content: " ▴"; }
+.pf-clients-box { margin-top: 6px; max-height: 220px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff); display: grid; gap: 4px; min-width: 200px; }
+.pf-client-opt { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.pf-clients-names { margin: 4px 0 0; font-size: 12px; max-width: 240px; }

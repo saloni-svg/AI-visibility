@@ -8,7 +8,11 @@ export * from "./agency-shared";
 import { CLIENT_STATUS, HEALTH, OLD_HEALTH, type AgencyClient, type ClientInput, type Health, type TeamMember } from "./agency-shared";
 
 export const canAddClients = (me: Profile) => me.role === "owner" || me.role === "admin";
-export const canEditClient = (me: Profile, c: Pick<AgencyClient, "team">) => canAddClients(me) || c.team.includes(me.id);
+export const canEditClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) =>
+  canAddClients(me) || c.team.includes(me.id) || (me.role === "account_manager" && (me.client_ids ?? []).includes(c.id));
+// Account managers: only the clients chosen for them. Everyone else: all clients.
+export const clientsFor = (me: Profile, clients: AgencyClient[]) =>
+  me.role === "account_manager" ? clients.filter((c) => (me.client_ids ?? []).includes(c.id)) : clients;
 
 export async function listClients(): Promise<{ clients: AgencyClient[]; ready: boolean }> {
   const { data, error } = await db().from("agency_clients").select("*").order("name");
@@ -129,9 +133,10 @@ Return:
 Mention data limits only when they matter (e.g. churn needs clients marked Ended with an end date; there is no revenue field).
 Plain, friendly English. No markdown.`;
 
-export async function agencyAdvisor(question: string): Promise<AdvisorReport> {
+export async function agencyAdvisor(question: string, me: Profile): Promise<AdvisorReport> {
   if (!hasClaude()) throw new Error("The advisor needs ANTHROPIC_API_KEY in .env.");
-  const [{ clients }, team] = await Promise.all([listClients(), teamMembers()]);
+  const [{ clients: all }, team] = await Promise.all([listClients(), teamMembers()]);
+  const clients = clientsFor(me, all);
   if (!clients.length) throw new Error("Add some clients first: the advisor works from your client list.");
   const names = new Map(team.map((t) => [t.id, t.name]));
   // Contact details are left out: the advisor doesn't need them.

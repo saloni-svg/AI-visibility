@@ -8,15 +8,18 @@ import { listDepartments } from "./departments";
 // Users and roles (table profiles, one row per Supabase Auth user).
 //   owner: adds and removes users, sets their role, edits anyone's details, sees everyone's logs.
 //   admin: edits their own details and those of users (role "user").
+//   account_manager: like a user, plus Agency › Client overview for the clients chosen for them (client_ids).
 //   user:  edits their own details.
 // Nobody can change an email from the app. The main owner is OWNER_EMAIL in .env (default
 // salonidigitalryze@gmail.com): always an owner, can't be removed. Owners can make others owners too.
 
-export type Role = "owner" | "admin" | "user";
-export const ROLES: Role[] = ["owner", "admin", "user"];
+export type Role = "owner" | "admin" | "account_manager" | "user";
+export const ROLES: Role[] = ["owner", "admin", "account_manager", "user"];
+// Users and account managers: the people admins can manage.
+export const isStaff = (r: Role) => r === "user" || r === "account_manager";
 export type Profile = {
   id: string; email: string; full_name: string | null; phone: string | null; company: string | null; job_title: string | null;
-  role: Role; department?: Department | null; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
+  role: Role; department?: Department | null; client_ids?: string[] | null; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
 };
 export type ProfileFields = Pick<Profile, "full_name" | "phone" | "company" | "job_title">;
 
@@ -52,10 +55,10 @@ export const canManageUsers = (me: Profile) => me.role === "owner";
 export const canSeeEveryone = (me: Profile) => me.role === "owner";
 // Removing: nobody can remove an owner; owners remove admins and users; admins remove users.
 export const canRemove = (me: { id: string; role: Role }, target: { id: string; role: Role }) =>
-  me.id !== target.id && target.role !== "owner" && (me.role === "owner" || (me.role === "admin" && target.role === "user"));
+  me.id !== target.id && target.role !== "owner" && (me.role === "owner" || (me.role === "admin" && isStaff(target.role)));
 
 export const canEditProfile = (me: Profile, target: Profile) =>
-  me.role === "owner" || me.id === target.id || (me.role === "admin" && target.role === "user");
+  me.role === "owner" || me.id === target.id || (me.role === "admin" && isStaff(target.role));
 
 function need(ok: boolean, message = "Only the owner can do this.") {
   if (!ok) throw new Error(message);
@@ -91,7 +94,7 @@ export async function listUsers(me: Profile) {
     ]);
     counts.set(p.id, { activity: a.count ?? 0, queries: q.count ?? 0, last: (l.data?.[0]?.created_at as string) ?? null });
   }));
-  const order: Record<Role, number> = { owner: 0, admin: 1, user: 2 };
+  const order: Record<Role, number> = { owner: 0, admin: 1, account_manager: 2, user: 3 };
   return ((all ?? []) as Profile[]).map((p) => ({ ...p, last_sign_in_at: signIns.get(p.id) ?? null, logs: counts.get(p.id) ?? { activity: 0, queries: 0, last: null } }))
     .sort((a, b) => order[a.role] - order[b.role] || a.email.localeCompare(b.email));
 }
@@ -131,7 +134,7 @@ export async function createUser(me: Profile, input: { email: string; role: Role
 // Department (Task management): set by the owner for anyone, by admins for users.
 export async function setUserDepartment(me: Profile, id: string, department: string | null) {
   const target = await getProfile(id);
-  need(me.role === "owner" || (me.role === "admin" && (target.role === "user" || target.id === me.id)), "Only the owner and admins can change departments.");
+  need(me.role === "owner" || (me.role === "admin" && (isStaff(target.role) || target.id === me.id)), "Only the owner and admins can change departments.");
   const value = department && department in (await listDepartments()) ? department : null;
   const { error } = await db().from("profiles").update({ department: value, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) throw new Error(/department/.test(error.message) ? "Run supabase/migrations/0022_user_departments.sql in the Supabase SQL editor to use departments." : error.message);
@@ -145,8 +148,18 @@ export async function setUserRole(me: Profile, id: string, role: Role) {
   const target = await getProfile(id);
   if (target.email.toLowerCase() === ownerEmail() && role !== "owner") throw new Error(`${target.email} is the main owner (OWNER_EMAIL) and always stays owner.`);
   const { error } = await db().from("profiles").update({ role, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw error;
+  if (error) throw new Error(role === "account_manager" && /check/i.test(error.message) ? "Run supabase/migrations/0034_account_managers.sql in the Supabase SQL editor first." : error.message);
   return { email: target.email, from: target.role, to: role };
+}
+
+// Account managers: which clients they see in Client overview. Owners and admins choose.
+export async function setUserClients(me: Profile, id: string, clientIds: string[]) {
+  need(canSeeUsers(me), "Only the owner and admins can choose an account manager's clients.");
+  const target = await getProfile(id);
+  const ids = [...new Set(clientIds.filter((v) => /^[0-9a-f-]{36}$/i.test(v)))];
+  const { error } = await db().from("profiles").update({ client_ids: ids, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(/client_ids/.test(error.message) ? "Run supabase/migrations/0034_account_managers.sql in the Supabase SQL editor first." : error.message);
+  return { email: target.email, count: ids.length };
 }
 
 export async function removeUser(me: Profile, id: string) {

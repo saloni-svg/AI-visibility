@@ -5,12 +5,14 @@
 // Profile and sign-in pages are open to everyone. Used by the left menu and by the dashboard
 // layout (which sends anyone else to their own start page).
 export type Who = { role?: string | null; department?: string | null };
+// Account managers also open Client overview (only the clients chosen for them).
 
 const isManager = (w: Who) => w.role === "owner" || w.role === "admin";
-type Area = "dashboard" | "tasks" | "sales" | "open" | "marketing";
+type Area = "dashboard" | "clients" | "tasks" | "sales" | "open" | "marketing";
 
 function area(path: string): Area {
   if (path === "/agency" || path === "/agency/") return "dashboard";
+  if (path.startsWith("/agency/clients")) return "clients";
   if (path.startsWith("/agency/tasks")) return "tasks";
   if (path.startsWith("/agency/sales")) return "sales";
   if (path.startsWith("/profile")) return "open";
@@ -18,8 +20,9 @@ function area(path: string): Area {
 }
 
 export function canOpen(w: Who, path: string): boolean {
-  if (isManager(w)) return true;
   const a = area(path);
+  if (a === "clients") return w.role === "account_manager"; // owners and admins use the Agency dashboard
+  if (isManager(w)) return true;
   if (a === "open" || a === "tasks") return true;
   if (a === "dashboard") return false;
   if (a === "sales") return w.department === "sales";

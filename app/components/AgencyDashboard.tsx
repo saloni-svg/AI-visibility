@@ -27,7 +27,7 @@ const EMPTY: ClientInput = {
   status: "active", health: "healthy", services: [], team: [], start_date: null, end_date: null, notes: null,
 };
 
-export default function AgencyDashboard({ clients, team, meId, canAdd }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean }) {
+export default function AgencyDashboard({ clients, team, meId, canAdd, editIds = [] }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean; editIds?: string[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState<AgencyClient | "new" | null>(null);
   const [q, setQ] = useState("");
@@ -38,7 +38,7 @@ export default function AgencyDashboard({ clients, team, meId, canAdd }: { clien
   const [error, setError] = useState("");
   const [, start] = useTransition();
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
-  const canEdit = (c: AgencyClient) => canAdd || c.team.includes(meId);
+  const canEdit = (c: AgencyClient) => canAdd || c.team.includes(meId) || editIds.includes(c.id);
 
   // ---- numbers ----
   const active = clients.filter((c) => c.status === "active");
