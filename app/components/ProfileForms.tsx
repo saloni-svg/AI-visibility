@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Department, Departments } from "@/lib/agency-shared";
 import { addDepartmentAction, addUser, changeMyPassword, changeUserClients, changeUserDepartment, changeUserRole, deleteUser, newUserPassword, saveProfile } from "../(dashboard)/actions";
 
@@ -240,8 +240,14 @@ function ClientPicker({ user, clients }: { user: UserRow; clients: ClientOption[
     router.refresh();
   }
   const names = clients.filter((c) => ids.includes(c.id)).map((c) => c.name);
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false; };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
   return (
-    <details className="pf-clients">
+    <details className="pf-clients" ref={box}>
       <summary>{ids.length ? `${ids.length} client${ids.length === 1 ? "" : "s"}` : "Choose clients"}{busy ? " · saving…" : ""}</summary>
       <div className="pf-clients-box">
         {clients.length ? clients.map((c) => (
