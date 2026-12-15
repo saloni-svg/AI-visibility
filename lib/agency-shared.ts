@@ -46,7 +46,8 @@ export type AgencyTask = {
 };
 // A file attached to a task (kept in the private "task-files" storage bucket).
 export type TaskFile = { path: string; name: string; size: number; type: string; by?: string; at?: string }; // by: who attached it
-export const TASK_FILE_MAX = 25 * 1024 * 1024; // 25 MB a file
+export const TASK_FILE_MAX_MB = 50; // Supabase Storage allows 50 MB a file on this project (Storage settings)
+export const TASK_FILE_MAX = TASK_FILE_MAX_MB * 1024 * 1024;
 export const TASK_FILES_MAX = 20;
 export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes"> & { attachments: TaskFile[]; known?: string[] }; // known: the files the form started with
 export type TaskHistory = { id: string; status: TaskStatus; note: string | null; changed_by: string | null; created_at: string };

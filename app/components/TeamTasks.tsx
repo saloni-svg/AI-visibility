@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import { TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
-import { attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
+import { addNoteToTask, attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
 type ClientLite = { id: string; name: string; team: string[] };
 
@@ -284,7 +284,7 @@ function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemo
     setError("");
     if (f.attachments.length + files.length > TASK_FILES_MAX) return setError(`A task can have up to ${TASK_FILES_MAX} files.`);
     const big = files.find((x) => x.size > TASK_FILE_MAX);
-    if (big) return setError(`"${big.name}" is bigger than 25 MB.`);
+    if (big) return setError(`"${big.name}" is bigger than ${TASK_FILE_MAX_MB} MB, the most a file can be.`);
     for (const file of files) {
       setUploading(file.name);
       try {
@@ -347,7 +347,7 @@ function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemo
             <textarea rows={3} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value || null)} maxLength={2000} />
           </label>
           <div className="ag-field">
-            <span>Files <span className="muted">(optional, up to {TASK_FILES_MAX}, 25 MB each)</span></span>
+            <span>Files <span className="muted">(optional, up to {TASK_FILES_MAX}, {TASK_FILE_MAX_MB} MB each)</span></span>
             {f.attachments.length > 0 && (
               <ul className="tt-files">
                 {f.attachments.map((x) => (
@@ -463,13 +463,25 @@ function TaskView({ departments: DEPARTMENTS, task, clientName, byId, isManager,
 }) {
   const [files, setFiles] = useState<TaskFile[]>(task.attachments ?? []);
   const [uploading, setUploading] = useState("");
+  const [notes, setNotes] = useState(task.notes ?? "");
+  const [noting, setNoting] = useState<string | null>(null); // the note being written; null = closed
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  async function saveNote() {
+    if (!noting?.trim()) return setNoteError("Write the note first.");
+    setNoteBusy(true); setNoteError("");
+    const r = await safe(() => addNoteToTask(task.id, noting));
+    setNoteBusy(false);
+    if ("error" in r) return setNoteError(r.error);
+    setNotes(r.notes); setNoting(null); onFilesChanged();
+  }
   async function attach(list: FileList | null) {
     const picked = [...(list ?? [])];
     if (!picked.length) return;
     setError("");
     if (files.length + picked.length > TASK_FILES_MAX) return setError(`A task can have up to ${TASK_FILES_MAX} files.`);
     const big = picked.find((x) => x.size > TASK_FILE_MAX);
-    if (big) return setError(`"${big.name}" is bigger than 25 MB.`);
+    if (big) return setError(`"${big.name}" is bigger than ${TASK_FILE_MAX_MB} MB, the most a file can be.`);
     const done: TaskFile[] = [];
     for (const file of picked) {
       setUploading(file.name);
@@ -535,7 +547,19 @@ function TaskView({ departments: DEPARTMENTS, task, clientName, byId, isManager,
           )}
           <div className="tt-view-block">
             <b>Notes</b>
-            {task.notes ? <p className="tt-view-notes"><Linked text={task.notes} /></p> : <p className="note">No notes.</p>}
+            {notes ? <p className="tt-view-notes"><Linked text={notes} /></p> : <p className="note">No notes.</p>}
+            {noting === null ? (
+              <button type="button" className="tt-attach tt-add-note" onClick={() => { setNoting(""); setNoteError(""); }}>+ Add note</button>
+            ) : (
+              <div className="tt-note-box">
+                <textarea rows={3} value={noting} autoFocus maxLength={4000} onChange={(e) => setNoting(e.target.value)} placeholder="Write a note for this task…" aria-label="New note" />
+                <div className="tt-note-actions">
+                  <button type="button" className="btn-secondary btn-small" onClick={() => { setNoting(null); setNoteError(""); }} disabled={noteBusy}>Cancel</button>
+                  <button type="button" className="btn-primary btn-small" onClick={saveNote} disabled={noteBusy}>{noteBusy ? "Saving…" : "Save note"}</button>
+                </div>
+              </div>
+            )}
+            {noteError && <p className="field-error" role="alert">{noteError}</p>}
           </div>
           <div className="tt-view-block">
             <b>Files</b>

@@ -323,3 +323,14 @@ select.sl-stage { cursor: pointer; padding-right: 26px; height: 32px; }
 /* Task management: the table fits the page (columns wrap) instead of scrolling sideways on normal screens */
 html body .tt-table { min-width: 0; }
 @media (max-width: 900px) { html body .tt-table { min-width: 860px; } }
+
+/* Task view: notes anyone can add; long file names no longer push the box sideways */
+.tt-add-note { background: none; color: inherit; font: inherit; font-size: 13px; margin-top: 8px; }
+.tt-note-box { display: grid; gap: 8px; margin-top: 8px; }
+.tt-note-box textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--grid); border-radius: 8px; font: inherit; font-size: 14px; resize: vertical; background: var(--surface, #fff); color: inherit; }
+.tt-note-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.tt-view-notes { white-space: pre-wrap; }
+.tt-view-task .ag-form-body { overflow-x: hidden; }
+.tt-files li { min-width: 0; }
+.tt-files .tt-file-open { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.tt-files .tt-file-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { addTaskFiles, cleanTask, createTask, type EmailOutcome, fileDownloadUrl, fileUploadUrl, removeTask, removeTaskFile, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
+import { addTaskFiles, addTaskNote, cleanTask, createTask, type EmailOutcome, fileDownloadUrl, fileUploadUrl, removeTask, removeTaskFile, setTaskStatus, taskHistory, updateTask } from "@/lib/agency-tasks";
 import type { AgencyTask, TaskFile, TaskHistory, TaskInput, TaskStatus } from "@/lib/agency-shared";
 import { currentProfile } from "@/lib/users";
 
@@ -83,6 +83,17 @@ export async function attachTaskFiles(taskId: string, files: TaskFile[]): Promis
     const next = await addTaskFiles(profile, taskId, files);
     revalidatePath("/agency/tasks");
     return { ok: true, files: next };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function addNoteToTask(taskId: string, text: string): Promise<Result<{ notes: string }>> {
+  try {
+    const profile = await me("addTaskNote", { id: taskId });
+    const notes = await addTaskNote(profile, taskId, text);
+    revalidatePath("/agency/tasks");
+    return { ok: true, notes };
   } catch (e) {
     return fail(e);
   }

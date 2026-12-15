@@ -2,7 +2,7 @@ import { db } from "./supabase";
 import { listDepartments } from "./departments";
 import type { Profile } from "./users";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
-import { deptName, TASK_FILE_MAX, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
+import { deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
 //   Owners and admins see every task (and can filter by department).
@@ -85,7 +85,7 @@ export async function fileUploadUrl(me: Profile, name: string, size: number, tas
     await visibleTask(me, taskId);
   }
   if (!(size > 0)) throw new Error("That file is empty.");
-  if (size > TASK_FILE_MAX) throw new Error(`"${name}" is bigger than 25 MB.`);
+  if (size > TASK_FILE_MAX) throw new Error(`"${name}" is bigger than ${TASK_FILE_MAX_MB} MB, the most a file can be.`);
   const safeName = name.normalize("NFKD").replace(/[^\w.\- ()]+/g, "_").replace(/\s+/g, " ").trim().slice(-120) || "file";
   const path = `tasks/${crypto.randomUUID()}/${safeName}`;
   const store = db().storage.from(BUCKET);
@@ -113,6 +113,20 @@ export async function addTaskFiles(me: Profile, taskId: string, files: TaskFile[
   const { error } = await db().from("agency_tasks").update({ attachments: next, updated_at: now }).eq("id", taskId);
   if (error) throw new Error(/attachments/.test(error.message) ? FILES_SETUP : dbError(error.message));
   return next;
+}
+
+// Anyone who can see a task adds a note to it. Notes are added under the task's notes with the
+// writer's name and the date, so nothing already written is changed.
+export async function addTaskNote(me: Profile, taskId: string, text: string) {
+  const t = await visibleTask(me, taskId);
+  const note = text.trim().slice(0, 4000);
+  if (!note) throw new Error("Write the note first.");
+  const when = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  const line = `${me.full_name || me.email} · ${when}: ${note}`;
+  const notes = t.notes?.trim() ? `${t.notes.trim()}\n\n${line}` : line;
+  const { error } = await db().from("agency_tasks").update({ notes, updated_at: new Date().toISOString() }).eq("id", taskId);
+  if (error) throw new Error(dbError(error.message));
+  return notes;
 }
 
 export async function removeTaskFile(me: Profile, taskId: string, path: string) {
