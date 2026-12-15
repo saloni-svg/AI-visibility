@@ -18,7 +18,7 @@ async function whoIs(id: string): Promise<Who | null> {
   return who;
 }
 // Pages that follow department access (lib/access.ts). Not APIs, sign-in, Google sign-in or share links.
-const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/share/", "/login", "/signup"];
+const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/fathom/", "/share/", "/login", "/signup"];
 
 // Runs before every page: refreshes the Supabase login session and sends
 // signed-out visitors to /login. Signed-in visitors skip the login pages.

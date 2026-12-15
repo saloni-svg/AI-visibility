@@ -15,7 +15,7 @@ function area(path: string): Area {
   if (path.startsWith("/agency/clients")) return "clients";
   if (path.startsWith("/agency/tasks")) return "tasks";
   if (path.startsWith("/agency/sales")) return "sales";
-  if (path.startsWith("/profile")) return "open";
+  if (path.startsWith("/profile") || path.startsWith("/agency/meetings")) return "open"; // Meetings: everyone (their own Fathom)
   return "marketing"; // Lead intelligence, Monthly reports, AI, SEO, Brand, Agents, Monitor
 }
 
