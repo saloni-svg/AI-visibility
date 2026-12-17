@@ -9,10 +9,11 @@ import { deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS,
 //   Users see their own tasks (assigned to them or added by them) plus their department's work:
 //   tasks in their department and tasks assigned to people in their department. A user without a
 //   department sees only their own.
-// Only owners and admins add, edit and remove tasks; everyone changes the status of the tasks they
+// Only owners, admins and account managers add, edit and remove tasks; everyone changes the status of the tasks they
 // can see. The person a task is assigned to gets an email (lib/email.ts) with the details. Each status change is saved with its date and time in agency_task_history.
 
-export const isManager = (me: Pick<Profile, "role">) => me.role === "owner" || me.role === "admin";
+// Owners, admins and account managers run Task management (add, edit, remove, see every task).
+export const isManager = (me: Pick<Profile, "role">) => me.role === "owner" || me.role === "admin" || me.role === "account_manager";
 
 // Everyone's department, by user id.
 async function departments(): Promise<Map<string, Department | null>> {
@@ -133,7 +134,7 @@ export async function removeTaskFile(me: Profile, taskId: string, path: string) 
   const t = await visibleTask(me, taskId);
   const f = (t.attachments ?? []).find((x) => x.path === path);
   if (!f) return t.attachments ?? [];
-  if (!isManager(me) && f.by !== me.id) throw new Error("Only the person who attached this file, or an owner or admin, can remove it.");
+  if (!isManager(me) && f.by !== me.id) throw new Error("Only the person who attached this file, or an owner, admin or account manager, can remove it.");
   const next = (t.attachments ?? []).filter((x) => x.path !== path);
   const { error } = await db().from("agency_tasks").update({ attachments: next, updated_at: new Date().toISOString() }).eq("id", taskId);
   if (error) throw new Error(dbError(error.message));
@@ -228,7 +229,7 @@ async function emailAssignee(me: Profile, task: AgencyTask): Promise<EmailOutcom
 }
 
 export async function createTask(me: Profile, raw: TaskInput) {
-  if (!isManager(me)) throw new Error("Only owners and admins can add tasks.");
+  if (!isManager(me)) throw new Error("Only owners, admins and account managers can add tasks.");
   const input = await withDepartment(raw);
   const now = new Date().toISOString();
   input.attachments = input.attachments.map((f) => ({ ...f, by: f.by ?? me.id, at: f.at ?? now }));
@@ -242,7 +243,7 @@ export async function createTask(me: Profile, raw: TaskInput) {
 export async function updateTask(me: Profile, id: string, raw: TaskInput) {
   const current = await visibleTask(me, id);
   const input = await withDepartment(raw);
-  if (!canEditTask(me)) throw new Error("Only owners and admins can edit tasks.");
+  if (!canEditTask(me)) throw new Error("Only owners, admins and account managers can edit tasks.");
   // Files: keep any added by someone else while the form was open; drop only the ones removed in it.
   const known = new Set(input.known ?? (current.attachments ?? []).map((f) => f.path));
   const formPaths = new Set(input.attachments.map((f) => f.path));
@@ -303,7 +304,7 @@ async function emailAssigner(me: Profile, task: AgencyTask): Promise<(EmailOutco
 
 export async function removeTask(me: Profile, id: string) {
   const current = await visibleTask(me, id);
-  if (!canRemoveTask(me) || !current) throw new Error("Only owners and admins can remove tasks.");
+  if (!canRemoveTask(me) || !current) throw new Error("Only owners, admins and account managers can remove tasks.");
   const { error } = await db().from("agency_tasks").delete().eq("id", id);
   if (error) throw new Error(dbError(error.message));
   await dropUnusedFiles((current.attachments ?? []).map((f) => f.path)).catch(() => null);

@@ -68,7 +68,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const [statusFor, setStatusFor] = useState<AgencyTask | null>(null);
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
-  const canEdit = () => isManager; // only owners and admins add, edit and remove tasks
+  const canEdit = () => isManager; // owners, admins and account managers add, edit and remove tasks
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [, startRemove] = useTransition();
 
