@@ -33,16 +33,19 @@ function rangeOf(p: Period, custom: Custom, now = new Date()): { cur: Range; pre
 const toDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00`) : new Date(v));
 const inRange = (v: string | null, r: Range) => !!v && (!r || (toDate(v) >= r.from && toDate(v) < r.to));
 
+// Everything is counted by the month a lead was received in: a lead received in November counts
+// its call, proposal and win in November too, even if those were marked later (or the lead was
+// added afterwards with an earlier "Received" date).
 function counts(leads: Lead[], r: Range) {
   const leadsIn = leads.filter((l) => inRange(l.received_on, r));
-  const won = leads.filter((l) => inRange(l.won_at, r));
+  const won = leadsIn.filter((l) => l.stage === "won");
   return {
     leads: leadsIn.length,
-    calls: leads.filter((l) => inRange(l.call_at, r)).length,
-    proposals: leads.filter((l) => inRange(l.proposal_at, r)).length,
+    calls: leadsIn.filter((l) => !!l.call_at).length,
+    proposals: leadsIn.filter((l) => !!l.proposal_at || l.stage === "won").length,
     won: won.length,
     wonValue: won.reduce((s, l) => s + (l.value ?? 0), 0),
-    lost: leads.filter((l) => inRange(l.lost_at, r)).length,
+    lost: leadsIn.filter((l) => l.stage === "lost").length,
   };
 }
 const isOpen = (l: Lead) => l.stage !== "won" && l.stage !== "lost";
