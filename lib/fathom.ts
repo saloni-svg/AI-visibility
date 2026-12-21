@@ -3,10 +3,11 @@ import { db } from "./supabase";
 import type { Profile } from "./users";
 import type { FathomMeeting, SharedMeeting, TranscriptLine } from "./fathom-shared";
 
-// Fathom (meeting recorder). Each person connects their own Fathom account with OAuth (Agency ›
-// Meetings) and sees the meetings Fathom lets them see: ones they recorded or that were shared with
-// them in Fathom. They can share a meeting with account managers; sharing saves a copy of its
-// summary and transcript, so the account manager can read it without a Fathom login.
+// Fathom (meeting recorder). Owners and account managers connect their own Fathom account with OAuth
+// (Agency › Meetings). An account manager sees only their own meetings; the owner sees everyone's
+// (their own and every connected account manager's) and can filter by who took the meeting.
+// A meeting can be shared with any team member; sharing saves a copy of its summary and transcript,
+// which those people read in Agency › Meeting details (no Fathom login needed).
 // Setup: register an OAuth app at fathom.video/marketplace_applications/new with redirect URI
 // <app>/fathom/callback, then set FATHOM_CLIENT_ID and FATHOM_CLIENT_SECRET.
 
@@ -125,6 +126,8 @@ export async function listFathomMeetings(userId: string, cursor: string | null):
     recorded_by: m.recorded_by?.name ?? m.recorded_by?.email ?? null,
     url: iso(m.share_url) ?? iso(m.url),
     shared_with: sharedMap.get(Number(m.recording_id)) ?? [],
+    owner_id: userId,
+    owner_name: "",
   }));
   return { meetings, next: data?.next_cursor ?? null };
 }
@@ -146,26 +149,81 @@ export async function fathomRecording(userId: string, recordingId: number) {
   return { summary: (s?.summary?.markdown_formatted as string | null) ?? null, transcript: transcriptOf(t) };
 }
 
-// Account managers someone can share a meeting with (not themselves).
-export async function accountManagers(excludeId?: string) {
-  const { data } = await db().from("profiles").select("id, email, full_name").eq("role", "account_manager").order("full_name");
-  return (data ?? []).filter((p) => p.id !== excludeId).map((p) => ({ id: p.id as string, name: (p.full_name as string)?.trim() || String(p.email).split("@")[0] }));
+export const canUseMeetings = (me: Pick<Profile, "role">) => me.role === "owner" || me.role === "account_manager";
+const isOwner = (me: Pick<Profile, "role">) => me.role === "owner";
+const nameOf = (p: { full_name?: string | null; email: string }) => p.full_name?.trim() || String(p.email).split("@")[0];
+
+// Everyone a meeting can be shared with (the whole team), with their role.
+export async function teamToShareWith() {
+  const { data } = await db().from("profiles").select("id, email, full_name, role").order("full_name");
+  return (data ?? []).map((p) => ({ id: p.id as string, name: nameOf(p as { full_name: string | null; email: string }), role: p.role as string }));
 }
 
-// Shares (or re-shares) a meeting with the chosen account managers, saving its summary and
-// transcript as they are now. No one chosen: stops sharing and removes the saved copy.
-export async function shareFathomMeeting(me: Profile, meeting: Omit<FathomMeeting, "shared_with">, to: string[]) {
-  const allowed = new Set((await accountManagers(me.id)).map((a) => a.id));
+// People whose meetings this person may open: an account manager only themselves; the owner every
+// owner and account manager who connected Fathom.
+export async function meetingPeople(me: Profile): Promise<{ id: string; name: string; connected: boolean }[]> {
+  if (!canUseMeetings(me)) return [];
+  if (!isOwner(me)) return [{ id: me.id, name: nameOf(me), connected: true }];
+  const [{ data: people }, { data: conns }] = await Promise.all([
+    db().from("profiles").select("id, email, full_name, role").in("role", ["owner", "account_manager"]),
+    db().from("fathom_connections").select("user_id"),
+  ]);
+  const on = new Set((conns ?? []).map((c) => c.user_id as string));
+  return (people ?? []).map((p) => ({ id: p.id as string, name: (p.id === me.id ? "Me" : nameOf(p as { full_name: string | null; email: string })), connected: on.has(p.id as string) }))
+    .sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id) || a.name.localeCompare(b.name));
+}
+
+// Checks that `me` may open the meetings of `of` (their Fathom account).
+async function mayOpen(me: Profile, of: string) {
+  if (!canUseMeetings(me)) throw new Error("Only the owner and account managers can open Meetings.");
+  if (of === me.id) return;
+  if (!isOwner(me) || !(await meetingPeople(me)).some((p) => p.id === of && p.connected)) throw new Error("You can only open your own meetings.");
+}
+
+// Meetings of several people at once (the owner's "Everyone" view), newest first. cursors: where each
+// person's list continues (only those people are loaded); none: the first page of each.
+export async function listMeetingsFor(me: Profile, ids: string[], cursors: Record<string, string> | null) {
+  const people = await meetingPeople(me);
+  const names = new Map(people.map((p) => [p.id, p.name]));
+  const want = (cursors ? Object.keys(cursors) : ids).filter((id) => people.some((p) => p.id === id && p.connected));
+  const next: Record<string, string> = {};
+  const errors: string[] = [];
+  const lists = await Promise.all(want.map(async (id) => {
+    try {
+      const r = await listFathomMeetings(id, cursors?.[id] ?? null);
+      if (r.next) next[id] = r.next;
+      return r.meetings.map((m) => ({ ...m, owner_id: id, owner_name: names.get(id) ?? "" }));
+    } catch (e) {
+      errors.push(`${names.get(id) ?? "Someone"}: ${(e as Error).message}`);
+      return [];
+    }
+  }));
+  const meetings = lists.flat().sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
+  return { meetings, next: Object.keys(next).length ? next : null, errors };
+}
+
+// A meeting's summary and transcript, live from the Fathom account of the person who took it.
+export async function meetingRecording(me: Profile, of: string, recordingId: number) {
+  await mayOpen(me, of);
+  return fathomRecording(of, recordingId);
+}
+
+// Shares (or re-shares) a meeting with the chosen team members, saving its summary and transcript as
+// they are now. No one chosen: stops sharing and removes the saved copy. `of`: whose Fathom meeting it
+// is (the person themselves, or anyone's for the owner).
+export async function shareFathomMeeting(me: Profile, of: string, meeting: Omit<FathomMeeting, "shared_with" | "owner_id" | "owner_name">, to: string[]) {
+  await mayOpen(me, of);
+  const allowed = new Set((await teamToShareWith()).map((a) => a.id).filter((id) => id !== of));
   const ids = [...new Set(to)].filter((id) => allowed.has(id));
-  if (to.length && !ids.length) throw new Error("Choose an account manager.");
+  if (to.length && !ids.length) throw new Error("Choose who to share it with.");
   if (!ids.length) {
-    const { error } = await db().from("fathom_meetings").delete().eq("owner_id", me.id).eq("recording_id", meeting.recording_id);
+    const { error } = await db().from("fathom_meetings").delete().eq("owner_id", of).eq("recording_id", meeting.recording_id);
     if (missingTable(error)) throw new Error(MISSING);
     return [];
   }
-  const rec = await fathomRecording(me.id, meeting.recording_id); // also proves this person can see the meeting
+  const rec = await fathomRecording(of, meeting.recording_id); // also proves the meeting is in that Fathom account
   const { error } = await db().from("fathom_meetings").upsert({
-    owner_id: me.id, recording_id: meeting.recording_id,
+    owner_id: of, recording_id: meeting.recording_id,
     title: String(meeting.title || "Untitled meeting").slice(0, 300),
     started_at: meeting.started_at, ended_at: meeting.ended_at,
     invitees: (meeting.invitees ?? []).slice(0, 50), fathom_url: meeting.url && /^https:\/\//.test(meeting.url) ? meeting.url : null,
@@ -184,7 +242,7 @@ export async function sharedWithMe(me: Profile): Promise<SharedMeeting[]> {
   if (error) return [];
   const owners = [...new Set((data ?? []).map((m) => m.owner_id as string))];
   const { data: people } = owners.length ? await db().from("profiles").select("id, email, full_name").in("id", owners) : { data: [] };
-  const name = new Map((people ?? []).map((p) => [p.id, (p.full_name as string)?.trim() || String(p.email).split("@")[0]]));
+  const name = new Map((people ?? []).map((p) => [p.id, nameOf(p as { full_name: string | null; email: string })]));
   return (data ?? []).map((m) => ({ ...(m as Omit<SharedMeeting, "shared_by">), shared_by: name.get(m.owner_id) ?? "Someone" }));
 }
 
@@ -192,6 +250,6 @@ export async function sharedWithMe(me: Profile): Promise<SharedMeeting[]> {
 // person who shared it.
 export async function sharedMeetingDetail(me: Profile, id: string) {
   const { data } = await db().from("fathom_meetings").select("owner_id, shared_with, summary, transcript").eq("id", id).maybeSingle();
-  if (!data || (data.owner_id !== me.id && !((data.shared_with as string[]) ?? []).includes(me.id))) throw new Error("This meeting isn't shared with you.");
+  if (!data || (data.owner_id !== me.id && !isOwner(me) && !((data.shared_with as string[]) ?? []).includes(me.id))) throw new Error("This meeting isn't shared with you.");
   return { summary: (data.summary as string | null) ?? null, transcript: (data.transcript as TranscriptLine[]) ?? [] };
 }

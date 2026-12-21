@@ -2,12 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import type { FathomMeeting, Invitee, SharedMeeting, TranscriptLine } from "@/lib/fathom-shared";
+import type { FathomMeeting, Invitee, Person, SharedMeeting, TranscriptLine } from "@/lib/fathom-shared";
 import Icon from "./Icon";
-import { disconnectMyFathom, loadMeeting, loadMyMeetings, shareMeeting } from "../(dashboard)/agency/meetings/actions";
+import { disconnectMyFathom, loadMeeting, loadMeetings, shareMeeting } from "../(dashboard)/agency/meetings/actions";
 
-type Manager = { id: string; name: string };
 type Flash = { ok: boolean; text: string } | null;
+type Opened = { title: string; started: string | null; ended: string | null; url: string | null; ref: { recording_id: number; of: string } | { id: string }; by?: string };
 
 const STALE = "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again.";
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
@@ -29,127 +29,138 @@ const people = (list: Invitee[]) => {
   const names = list.map((i) => i.name).filter(Boolean);
   return names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
 };
+const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", account_manager: "Account manager", user: "Team member" };
 
-export default function Meetings({ connected, configured, managers, shared, isManager, flash }: { connected: boolean; configured: boolean; managers: Manager[]; shared: SharedMeeting[]; isManager: boolean; flash: Flash }) {
+// Agency › Meetings (owner and account managers). Account managers: their own Fathom meetings.
+// Owner: everyone's, with a "Taken by" filter.
+export default function Meetings({ meId, connected, configured, owner, people: who, team, flash }: { meId: string; connected: boolean; configured: boolean; owner: boolean; people: Person[]; team: Person[]; flash: Flash }) {
   const router = useRouter();
-  const showShared = isManager || shared.length > 0;
-  const [tab, setTab] = useState<"mine" | "shared">(isManager && !connected && shared.length ? "shared" : "mine");
   const [msg, setMsg] = useState<Flash>(flash);
-  const [open, setOpen] = useState<{ title: string; started: string | null; ended: string | null; url: string | null; ref: { recording_id: number } | { id: string }; by?: string } | null>(null);
+  const [open, setOpen] = useState<Opened | null>(null);
+  const [by, setBy] = useState<string>(owner ? "all" : meId);
+  const [meetings, setMeetings] = useState<FathomMeeting[]>([]);
+  const [next, setNext] = useState<Record<string, string> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, start] = useTransition();
 
   // Drop ?fathom=… from the address so a reload doesn't show the message again.
   useEffect(() => { if (flash) router.replace("/agency/meetings", { scroll: false }); }, [flash, router]);
 
-  return (
-    <>
-      {msg && <p className={`mt-flash ${msg.ok ? "is-ok" : "is-error"}`} role="status">{msg.text} <button type="button" className="link-btn" onClick={() => setMsg(null)}>Dismiss</button></p>}
-      {showShared && (
-        <div className="mt-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "mine"} className={tab === "mine" ? "is-on" : ""} onClick={() => setTab("mine")}>My meetings</button>
-          <button type="button" role="tab" aria-selected={tab === "shared"} className={tab === "shared" ? "is-on" : ""} onClick={() => setTab("shared")}>Shared with me{shared.length ? <span className="mt-count">{shared.length}</span> : null}</button>
-        </div>
-      )}
-      {tab === "mine"
-        ? <MyMeetings connected={connected} configured={configured} managers={managers} onOpen={(m) => setOpen({ title: m.title, started: m.started_at, ended: m.ended_at, url: m.url, ref: { recording_id: m.recording_id } })} onMsg={setMsg} />
-        : <SharedList shared={shared} onOpen={(m) => setOpen({ title: m.title, started: m.started_at, ended: m.ended_at, url: m.fathom_url, ref: { id: m.id }, by: m.shared_by })} />}
-      {open && <MeetingView meeting={open} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
-function MyMeetings({ connected, configured, managers, onOpen, onMsg }: { connected: boolean; configured: boolean; managers: Manager[]; onOpen: (m: FathomMeeting) => void; onMsg: (m: Flash) => void }) {
-  const router = useRouter();
-  const [meetings, setMeetings] = useState<FathomMeeting[]>([]);
-  const [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(connected);
-  const [error, setError] = useState("");
-  const [busy, start] = useTransition();
-
-  const load = useCallback(async (cursor: string | null) => {
+  const connectedIds = who.filter((p) => p.connected).map((p) => p.id);
+  const ids = by === "all" ? connectedIds : connectedIds.filter((id) => id === by);
+  const key = ids.join(",");
+  const load = useCallback(async (list: string[], cursors: Record<string, string> | null) => {
+    if (!list.length && !cursors) { setMeetings([]); setNext(null); return; }
     setLoading(true);
-    setError("");
-    const r = await safe(() => loadMyMeetings(cursor));
+    setErrors([]);
+    const r = await safe(() => loadMeetings(list, cursors));
     setLoading(false);
-    if ("error" in r) return setError(r.error);
-    setMeetings((x) => (cursor ? [...x, ...r.meetings] : r.meetings));
+    if ("error" in r) return setErrors([r.error]);
+    setMeetings((x) => (cursors ? [...x, ...r.meetings] : r.meetings));
     setNext(r.next);
+    setErrors(r.errors);
   }, []);
-  useEffect(() => { if (connected) load(null); }, [connected, load]);
-
-  if (!configured && !connected) {
-    return (
-      <section className="card empty-state">
-        <h2>Fathom isn&apos;t set up yet</h2>
-        <p className="note">The owner needs to add RyzeIQ as an app in Fathom first. Once that&apos;s done, a Connect Fathom button shows here.</p>
-      </section>
-    );
-  }
-  if (!connected) {
-    return (
-      <section className="card empty-state mt-connect">
-        <h2>Connect your Fathom account</h2>
-        <p className="note">See your meeting recordings here and share any meeting with an account manager. You only see meetings you recorded or that were shared with you in Fathom.</p>
-        <a className="btn-primary" href="/fathom/connect">Connect Fathom</a>
-      </section>
-    );
-  }
+  useEffect(() => { load(key ? key.split(",") : [], null); }, [key, load]);
 
   function disconnect() {
     if (!confirm("Disconnect Fathom? Meetings you already shared stay shared.")) return;
     start(async () => {
       const r = await safe(() => disconnectMyFathom());
-      if ("error" in r) return onMsg({ ok: false, text: r.error });
+      if ("error" in r) return setMsg({ ok: false, text: r.error });
       router.refresh();
     });
   }
 
-  return (
-    <section className="card mt-list">
-      <div className="mt-list-head">
-        <span className="mt-status"><Icon name="check" size={14} /> Connected to Fathom</span>
-        <span>
-          <button type="button" className="link-btn" onClick={() => load(null)} disabled={loading}>Refresh</button>
-          <button type="button" className="link-btn" onClick={disconnect} disabled={busy}>Disconnect</button>
-        </span>
-      </div>
-      {error && <p className="mt-error" role="alert">{error}</p>}
-      {!loading && !error && !meetings.length && <p className="note mt-empty">No meetings in your Fathom yet.</p>}
-      <ul className="mt-rows">
-        {meetings.map((m) => (
-          <MeetingRow key={m.recording_id} m={m} managers={managers} onOpen={() => onOpen(m)}
-            onShared={(ids, text) => { setMeetings((x) => x.map((y) => (y.recording_id === m.recording_id ? { ...y, shared_with: ids } : y))); onMsg({ ok: true, text }); }}
-            onError={(text) => onMsg({ ok: false, text })} />
-        ))}
-      </ul>
-      {loading && <p className="note mt-empty">Loading your meetings…</p>}
-      {next && !loading && <button type="button" className="btn-secondary mt-more" onClick={() => load(next)}>Load more</button>}
+  const notSetUp = !configured && !connected;
+  const connectCard = (
+    <section className="card empty-state mt-connect">
+      <h2>Connect your Fathom account</h2>
+      <p className="note">See your meeting recordings here and share any meeting with people on the team.</p>
+      <a className="btn-primary" href="/fathom/connect">Connect Fathom</a>
     </section>
+  );
+
+  return (
+    <>
+      {msg && <p className={`mt-flash ${msg.ok ? "is-ok" : "is-error"}`} role="status">{msg.text} <button type="button" className="link-btn" onClick={() => setMsg(null)}>Dismiss</button></p>}
+      {notSetUp ? (
+        <section className="card empty-state">
+          <h2>Fathom isn&apos;t set up yet</h2>
+          <p className="note">Add FATHOM_CLIENT_ID and FATHOM_CLIENT_SECRET to the environment. Then a Connect Fathom button shows here.</p>
+        </section>
+      ) : !owner && !connected ? connectCard : (
+        <section className="card mt-list">
+          <div className="mt-list-head">
+            {owner ? (
+              <label className="mt-filter">Taken by
+                <select value={by} onChange={(e) => setBy(e.target.value)}>
+                  <option value="all">Everyone</option>
+                  {who.map((p) => <option key={p.id} value={p.id} disabled={!p.connected}>{p.name}{p.connected ? "" : " (Fathom not connected)"}</option>)}
+                </select>
+              </label>
+            ) : <span className="mt-status"><Icon name="check" size={14} /> Connected to Fathom</span>}
+            <span>
+              <button type="button" className="link-btn" onClick={() => load(ids, null)} disabled={loading}>Refresh</button>
+              {connected
+                ? <button type="button" className="link-btn" onClick={disconnect} disabled={busy}>Disconnect my Fathom</button>
+                : <a className="link-btn mt-connect-link" href="/fathom/connect">Connect my Fathom</a>}
+            </span>
+          </div>
+          {errors.map((e) => <p key={e} className="mt-error" role="alert">{e}</p>)}
+          {!loading && !errors.length && !meetings.length && <p className="note mt-empty">{ids.length ? "No meetings yet." : "No one has connected Fathom yet. Account managers connect it from their own Meetings page."}</p>}
+          <ul className="mt-rows">
+            {meetings.map((m) => (
+              <MeetingRow key={`${m.owner_id}-${m.recording_id}`} m={m} team={team} showOwner={owner}
+                onOpen={() => setOpen({ title: m.title, started: m.started_at, ended: m.ended_at, url: m.url, ref: { recording_id: m.recording_id, of: m.owner_id }, by: owner && m.owner_id !== meId ? m.owner_name : undefined })}
+                onShared={(ids2, text) => { setMeetings((x) => x.map((y) => (y.owner_id === m.owner_id && y.recording_id === m.recording_id ? { ...y, shared_with: ids2 } : y))); setMsg({ ok: true, text }); }}
+                onError={(text) => setMsg({ ok: false, text })} />
+            ))}
+          </ul>
+          {loading && <p className="note mt-empty">Loading meetings…</p>}
+          {next && !loading && <button type="button" className="btn-secondary mt-more" onClick={() => load([], next)}>Load more</button>}
+        </section>
+      )}
+      {open && <MeetingView meeting={open} onClose={() => setOpen(null)} />}
+    </>
   );
 }
 
-function MeetingRow({ m, managers, onOpen, onShared, onError }: { m: FathomMeeting; managers: Manager[]; onOpen: () => void; onShared: (ids: string[], text: string) => void; onError: (text: string) => void }) {
-  const names = new Map(managers.map((a) => [a.id, a.name]));
+// Agency › Meeting details: meetings shared with me.
+export function MeetingDetails({ shared }: { shared: SharedMeeting[] }) {
+  const [open, setOpen] = useState<Opened | null>(null);
+  return (
+    <>
+      <SharedList shared={shared} onOpen={(m) => setOpen({ title: m.title, started: m.started_at, ended: m.ended_at, url: m.fathom_url, ref: { id: m.id }, by: m.shared_by })} />
+      {open && <MeetingView meeting={open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+function MeetingRow({ m, team, showOwner, onOpen, onShared, onError }: { m: FathomMeeting; team: Person[]; showOwner: boolean; onOpen: () => void; onShared: (ids: string[], text: string) => void; onError: (text: string) => void }) {
+  const names = new Map(team.map((a) => [a.id, a.name]));
   const sharedNames = m.shared_with.map((id) => names.get(id)).filter(Boolean) as string[];
   return (
     <li className="mt-row">
       <div className="mt-main">
         <button type="button" className="mt-title" onClick={onOpen}>{m.title}</button>
-        <span className="mt-meta">{[when(m.started_at), length(m.started_at, m.ended_at)].filter(Boolean).join(" · ")}</span>
+        <span className="mt-meta">{[showOwner ? `Taken by ${m.owner_name}` : "", when(m.started_at), length(m.started_at, m.ended_at)].filter(Boolean).join(" · ")}</span>
         {m.invitees.length > 0 && <span className="mt-meta">{people(m.invitees)}</span>}
       </div>
       <div className="mt-actions">
         {sharedNames.length > 0 && <span className="mt-chip" title={`Shared with ${sharedNames.join(", ")}`}>Shared with {sharedNames.join(", ")}</span>}
         <button type="button" className="btn-secondary" onClick={onOpen}>View</button>
-        <SharePicker m={m} managers={managers} onShared={onShared} onError={onError} />
+        <SharePicker m={m} team={team.filter((t) => t.id !== m.owner_id)} onShared={onShared} onError={onError} />
       </div>
     </li>
   );
 }
 
-// "Share" dropdown: tick account managers, then Share. Unticking everyone stops sharing.
-function SharePicker({ m, managers, onShared, onError }: { m: FathomMeeting; managers: Manager[]; onShared: (ids: string[], text: string) => void; onError: (text: string) => void }) {
+// "Share" dropdown: tick team members, then Share. Unticking everyone stops sharing.
+function SharePicker({ m, team, onShared, onError }: { m: FathomMeeting; team: Person[]; onShared: (ids: string[], text: string) => void; onError: (text: string) => void }) {
   const box = useRef<HTMLDetailsElement>(null);
   const [picked, setPicked] = useState<string[]>(m.shared_with);
+  const [find, setFind] = useState("");
   const [busy, start] = useTransition();
   useEffect(() => {
     const close = (e: MouseEvent) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false; };
@@ -157,38 +168,39 @@ function SharePicker({ m, managers, onShared, onError }: { m: FathomMeeting; man
     return () => document.removeEventListener("mousedown", close);
   }, []);
   const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  const q = find.trim().toLowerCase();
+  const shown = q ? team.filter((t) => t.name.toLowerCase().includes(q)) : team;
   function save(ids: string[]) {
     start(async () => {
-      const { shared_with: _, ...meeting } = m;
-      const r = await safe(() => shareMeeting(meeting, ids));
+      const { shared_with: _s, owner_id, owner_name: _n, ...meeting } = m;
+      const r = await safe(() => shareMeeting(owner_id, meeting, ids));
       if ("error" in r) return onError(r.error);
       if (box.current) box.current.open = false;
       setPicked(r.shared_with);
-      const who = managers.filter((a) => r.shared_with.includes(a.id)).map((a) => a.name).join(", ");
-      onShared(r.shared_with, r.shared_with.length ? `"${m.title}" shared with ${who}.` : `Stopped sharing "${m.title}".`);
+      const who = team.filter((a) => r.shared_with.includes(a.id)).map((a) => a.name).join(", ");
+      onShared(r.shared_with, r.shared_with.length ? `"${m.title}" shared with ${who}. They'll find it in Meeting details.` : `Stopped sharing "${m.title}".`);
     });
   }
   return (
     <details className="mt-share" ref={box}>
       <summary className="btn-primary">{busy ? "Sharing…" : m.shared_with.length ? "Shared ✓" : "Share"}</summary>
       <div className="mt-share-box">
-        {managers.length ? (
-          <>
-            <p className="mt-share-title">Share with account managers</p>
-            {managers.map((a) => (
-              <label key={a.id} className="mt-share-opt">
-                <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} /> {a.name}
-              </label>
-            ))}
-            <p className="mt-share-note">They&apos;ll see the key summary and full transcript.</p>
-            <div className="mt-share-foot">
-              {m.shared_with.length > 0 && <button type="button" className="link-btn" disabled={busy} onClick={() => save([])}>Stop sharing</button>}
-              <button type="button" className="btn-primary" disabled={busy || !picked.length} onClick={() => save(picked)}>{busy ? "Sharing…" : m.shared_with.length ? "Update" : "Share"}</button>
-            </div>
-          </>
-        ) : (
-          <p className="mt-share-note">No account managers yet. The owner can set someone&apos;s role to Account manager in Profile › Users.</p>
-        )}
+        <p className="mt-share-title">Share with</p>
+        {team.length > 8 && <input className="mt-find" type="search" placeholder="Search people" value={find} onChange={(e) => setFind(e.target.value)} />}
+        <div className="mt-share-list">
+          {shown.map((a) => (
+            <label key={a.id} className="mt-share-opt">
+              <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} /> <span>{a.name}</span>
+              {a.role && <span className="mt-share-role">{ROLE[a.role] ?? a.role}</span>}
+            </label>
+          ))}
+          {!shown.length && <p className="mt-share-note">No one matches.</p>}
+        </div>
+        <p className="mt-share-note">They&apos;ll see the key summary and full transcript in Meeting details.</p>
+        <div className="mt-share-foot">
+          {m.shared_with.length > 0 && <button type="button" className="link-btn" disabled={busy} onClick={() => save([])}>Stop sharing</button>}
+          <button type="button" className="btn-primary" disabled={busy || !picked.length} onClick={() => save(picked)}>{busy ? "Sharing…" : m.shared_with.length ? "Update" : "Share"}</button>
+        </div>
       </div>
     </details>
   );
@@ -199,7 +211,7 @@ function SharedList({ shared, onOpen }: { shared: SharedMeeting[]; onOpen: (m: S
     return (
       <section className="card empty-state">
         <h2>Nothing shared with you yet</h2>
-        <p className="note">When someone shares a Fathom meeting with you, it shows up here with its summary and transcript.</p>
+        <p className="note">When someone shares a meeting with you, it shows up here with its key summary and transcript.</p>
       </section>
     );
   }
@@ -224,7 +236,7 @@ function SharedList({ shared, onOpen }: { shared: SharedMeeting[]; onOpen: (m: S
   );
 }
 
-function MeetingView({ meeting, onClose }: { meeting: { title: string; started: string | null; ended: string | null; url: string | null; ref: { recording_id: number } | { id: string }; by?: string }; onClose: () => void }) {
+function MeetingView({ meeting, onClose }: { meeting: Opened; onClose: () => void }) {
   const [view, setView] = useState<"summary" | "transcript">("summary");
   const [data, setData] = useState<{ summary: string | null; transcript: TranscriptLine[] } | null>(null);
   const [error, setError] = useState("");
@@ -259,7 +271,7 @@ function MeetingView({ meeting, onClose }: { meeting: { title: string; started: 
         <div className="ag-form-head">
           <div className="mt-view-head">
             <h2>{meeting.title}</h2>
-            <span className="mt-meta">{[when(meeting.started), length(meeting.started, meeting.ended), meeting.by ? `Shared by ${meeting.by}` : ""].filter(Boolean).join(" · ")}</span>
+            <span className="mt-meta">{[when(meeting.started), length(meeting.started, meeting.ended), meeting.by ? ("id" in meeting.ref ? `Shared by ${meeting.by}` : `Taken by ${meeting.by}`) : ""].filter(Boolean).join(" · ")}</span>
           </div>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>

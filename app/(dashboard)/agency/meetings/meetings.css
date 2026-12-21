@@ -63,3 +63,13 @@
   .mt-actions { flex-wrap: wrap; }
   .mt-share-box { left: 0; right: auto; }
 }
+
+/* Owner: "Taken by" filter; share list with roles */
+.mt-filter { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+.mt-filter select { height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); font: inherit; font-weight: 400; }
+.mt-connect-link { margin-left: 16px; text-decoration: none; }
+.mt-share-box { width: 300px; }
+.mt-share-list { display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
+.mt-share-opt span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-share-role { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.mt-share-box .mt-find { height: 32px; font-size: 13px; }

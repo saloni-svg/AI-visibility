@@ -42,7 +42,7 @@ const ACTIVITIES: Record<string, string> = {
 // Pages, for "Opened …" entries in the activity log.
 export const PAGE_NAMES: Record<string, string> = {
   "/": "Visibility overview", "/competitors": "Competitor research", "/changes": "Change explainer", "/prompts": "Prompt research",
-  "/keywords": "Keyword overview", "/agency": "Agency dashboard", "/agency/clients": "Client overview", "/agency/meetings": "Meetings", "/agency/leads": "Lead intelligence", "/monthly-reports": "Monthly reports", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
+  "/keywords": "Keyword overview", "/agency": "Agency dashboard", "/agency/clients": "Client overview", "/agency/meetings": "Meetings", "/agency/meeting-details": "Meeting details", "/agency/leads": "Lead intelligence", "/monthly-reports": "Monthly reports", "/domain": "Domain overview", "/seo": "SEO agent", "/agent": "Content agent", "/fixes": "Page fixes", "/positions": "Position tracking",
   "/audit": "Site audit", "/reviews": "Review management", "/tracking": "Prompt tracking", "/analyze": "Analysis", "/profile": "Profile",
 };
 

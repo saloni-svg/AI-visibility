@@ -15,12 +15,14 @@ function area(path: string): Area {
   if (path.startsWith("/agency/clients")) return "clients";
   if (path.startsWith("/agency/tasks")) return "tasks";
   if (path.startsWith("/agency/sales")) return "sales";
-  if (path.startsWith("/profile") || path.startsWith("/agency/meetings")) return "open"; // Meetings: everyone (their own Fathom)
+  if (path.startsWith("/profile") || path.startsWith("/agency/meeting-details")) return "open"; // Meeting details: meetings shared with me
   return "marketing"; // Lead intelligence, Monthly reports, AI, SEO, Brand, Agents, Monitor
 }
 
 export function canOpen(w: Who, path: string): boolean {
   const a = area(path);
+  // Meetings (Fathom): the owner (everyone's meetings) and account managers (their own) only.
+  if (path.startsWith("/agency/meetings")) return w.role === "owner" || w.role === "account_manager";
   if (a === "clients") return w.role === "account_manager" || isManager(w); // owners and admins: every client
   // Account managers: Monthly reports and Lead intelligence, for their own clients only.
   if (w.role === "account_manager" && (path.startsWith("/monthly-reports") || path.startsWith("/agency/leads"))) return true;

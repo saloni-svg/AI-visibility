@@ -1,19 +1,21 @@
 import "../agency.css";
 import "./meetings.css";
 import { redirect } from "next/navigation";
-import { accountManagers, fathomStatus, hasFathom, sharedWithMe } from "@/lib/fathom";
+import { fathomStatus, hasFathom, meetingPeople, teamToShareWith } from "@/lib/fathom";
 import { currentProfile } from "@/lib/users";
 import { guarded } from "@/lib/access-guard";
 import Meetings from "../../../components/Meetings";
 
 export const dynamic = "force-dynamic";
 
-// Each person's own Fathom meetings, and the meetings others shared with them.
+// Fathom meetings. Account managers: their own. Owner: everyone's, filtered by who took the meeting.
 async function MeetingsPage({ searchParams }: { searchParams: Promise<{ fathom?: string; fathom_error?: string }> }) {
   const me = await currentProfile();
   if (!me) redirect("/login");
   const sp = await searchParams;
-  const [status, managers, shared] = await Promise.all([fathomStatus(me.id), accountManagers(me.id), sharedWithMe(me)]);
+  const status = await fathomStatus(me.id);
+  const [people, team] = status === "missing" ? [[], []] : await Promise.all([meetingPeople(me), teamToShareWith()]);
+  const owner = me.role === "owner";
 
   return (
     <main className="dash ag-page">
@@ -21,7 +23,9 @@ async function MeetingsPage({ searchParams }: { searchParams: Promise<{ fathom?:
         <div>
           <p className="crumbs">Home <span aria-hidden="true">›</span> Agency <span aria-hidden="true">›</span> Meetings</p>
           <h1>Meetings</h1>
-          <p className="subtitle">Your Fathom meeting recordings. Share a meeting with an account manager and they get its key summary and full transcript.</p>
+          <p className="subtitle">{owner
+            ? "Fathom meetings from you and every account manager who connected Fathom. Share a meeting and the people you pick see its key summary and transcript in Meeting details."
+            : "Your Fathom meeting recordings. Share a meeting and the people you pick see its key summary and transcript in Meeting details."}</p>
         </div>
       </header>
       {status === "missing" ? (
@@ -31,8 +35,10 @@ async function MeetingsPage({ searchParams }: { searchParams: Promise<{ fathom?:
         </section>
       ) : (
         <Meetings
-          connected={status.connected} configured={hasFathom()} managers={managers} shared={shared}
-          isManager={me.role === "account_manager"} flash={sp.fathom === "connected" ? { ok: true, text: "Fathom connected." } : sp.fathom_error ? { ok: false, text: sp.fathom_error } : null}
+          meId={me.id} connected={status.connected} configured={hasFathom()} owner={owner}
+          people={people.map((p) => (p.id === me.id ? { ...p, connected: status.connected } : p))}
+          team={team.filter((t) => t.id !== me.id)}
+          flash={sp.fathom === "connected" ? { ok: true, text: "Fathom connected." } : sp.fathom_error ? { ok: false, text: sp.fathom_error } : null}
         />
       )}
     </main>

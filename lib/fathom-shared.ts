@@ -9,8 +9,11 @@ export type FathomMeeting = {
   invitees: Invitee[];
   recorded_by: string | null;
   url: string | null;
-  shared_with: string[]; // account managers it's shared with
+  shared_with: string[]; // team members it's shared with
+  owner_id: string; // whose Fathom account it's from (who took the meeting)
+  owner_name: string;
 };
+export type Person = { id: string; name: string; role?: string; connected?: boolean };
 export type SharedMeeting = {
   id: string;
   owner_id: string;
