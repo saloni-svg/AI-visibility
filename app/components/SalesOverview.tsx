@@ -14,7 +14,6 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const fmtCustom = (v: string) => new Date(`${v}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 type Range = { from: Date; to: Date } | null; // to is exclusive
 
-// Custom dates: compared with the same number of days just before them.
 function rangeOf(p: Period, custom: Custom, now = new Date()): { cur: Range; prev: Range; prevLabel: string } {
   const y = now.getFullYear(), m = now.getMonth();
   if (p === "custom") {
@@ -87,10 +86,11 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
   }, [currency]);
 
   // Dates depend on today, so the numbers are worked out in the browser after the page loads.
-  const { cur, prev, prevLabel } = rangeOf(period, custom);
+  // Everything on the page is for the chosen period only (leads received in it, or the step done in it).
+  const { cur } = rangeOf(period, custom);
   const now = counts(leads, cur);
-  const before = period === "all" ? null : counts(leads, prev);
-  const open = leads.filter(isOpen);
+  const inPeriod = leads.filter((l) => inRange(l.received_on, cur));
+  const open = inPeriod.filter(isOpen);
   const pipeline = open.reduce((s, l) => s + (l.value ?? 0), 0);
   const expected = open.reduce((s, l) => s + (l.value ?? 0) * STAGE_CHANCE[l.stage as keyof typeof STAGE_CHANCE], 0);
   const conversion = pct(now.won, now.leads);
@@ -109,13 +109,13 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
     .map((p) => {
       const mine = leads.filter((l) => l.owner === p.id);
       const c = counts(mine, cur);
-      const openMine = mine.filter(isOpen);
+      const openMine = mine.filter((l) => isOpen(l) && inRange(l.received_on, cur));
       return { ...p, ...c, conversion: pct(c.won, c.leads), pipeline: openMine.reduce((s, l) => s + (l.value ?? 0), 0), any: mine.length };
     })
     .filter((p) => p.any && (isManager || p.id === meId))
     .sort((a, b) => b.wonValue - a.wonValue || b.won - a.won || b.leads - a.leads);
 
-  const shown = leads.filter((l) =>
+  const shown = inPeriod.filter((l) =>
     (stageFilter === "all" || (stageFilter === "open" ? isOpen(l) : l.stage === stageFilter)) && (person === "all" || l.owner === person));
 
   function moveStage(l: Lead, stage: LeadStage) {
@@ -138,13 +138,6 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
       router.refresh();
     });
   }
-
-  const Change = ({ a, b }: { a: number; b: number | undefined }) => {
-    if (b === undefined) return <p className="note ag-kpi-sub">All leads so far</p>;
-    if (a === b) return <p className="note ag-kpi-sub">Same as {prevLabel}</p>;
-    const up = a > b;
-    return <p className={`ag-kpi-sub sl-change ${up ? "is-up" : "is-down"}`}>{up ? "▲" : "▼"} {Math.abs(a - b)} vs {prevLabel} ({b})</p>;
-  };
 
   return (
     <>
@@ -169,15 +162,15 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
         <>
           <section className="sl-kpis" aria-label="Are we growing?">
             {([
-              ["New leads received", now.leads, before?.leads],
-              ["Sales calls completed", now.calls, before?.calls],
-              ["Proposals sent", now.proposals, before?.proposals],
-              ["Proposals accepted", now.won, before?.won],
-            ] as const).map(([label, a, b]) => (
+              ["New leads received", now.leads],
+              ["Sales calls completed", now.calls],
+              ["Proposals sent", now.proposals],
+              ["Proposals accepted", now.won],
+            ] as const).map(([label, a]) => (
               <div key={label} className="card ag-kpi sl-kpi">
                 <span className="ag-kpi-label">{label}</span>
                 <span className="ag-kpi-value">{a}</span>
-                <Change a={a} b={b} />
+                <p className="note ag-kpi-sub">{periodLabel}</p>
               </div>
             ))}
           </section>
@@ -191,7 +184,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
             <div className="card ag-kpi sl-kpi">
               <span className="ag-kpi-label">Pipeline value</span>
               <span className="ag-kpi-value">{money(pipeline)}</span>
-              <p className="note ag-kpi-sub">{open.length} open lead{open.length === 1 ? "" : "s"} (not yet won or lost)</p>
+              <p className="note ag-kpi-sub">{open.length} open lead{open.length === 1 ? "" : "s"} (not yet won or lost) · {periodLabel}</p>
             </div>
             <div className="card ag-kpi sl-kpi">
               <span className="ag-kpi-label">Expected revenue</span>
@@ -201,7 +194,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
             <div className="card ag-kpi sl-kpi ag-kpi-good">
               <span className="ag-kpi-label">Revenue won</span>
               <span className="ag-kpi-value">{money(now.wonValue)}</span>
-              <p className="note ag-kpi-sub">{periodLabel}{before ? ` · ${money(before.wonValue)} ${prevLabel}` : ""}</p>
+              <p className="note ag-kpi-sub">{periodLabel}</p>
             </div>
           </section>
 
@@ -224,7 +217,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
             </div>
             <div className="card ag-panel">
               <h2>Pipeline by stage</h2>
-              <p className="note">Open leads right now</p>
+              <p className="note">Open leads received · {periodLabel}</p>
               <ul className="sl-stages">
                 {(["new", "call_done", "proposal_sent"] as const).map((s) => {
                   const ls = open.filter((l) => l.stage === s);
@@ -267,7 +260,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
 
       <section className="card ag-list">
         <div className="tt-filters">
-          <h2 className="tt-list-title">Leads <span className="muted">({shown.length})</span></h2>
+          <h2 className="tt-list-title">Leads <span className="muted">({shown.length}) · {periodLabel}</span></h2>
           <label>Stage
             <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value as LeadStage | "all" | "open")}>
               <option value="all">All stages</option>
@@ -287,7 +280,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
         {shown.length === 0 ? (
           <div className="ag-empty">
             <h3>{leads.length ? "No leads match these filters" : "No leads yet"}</h3>
-            <p className="note">{leads.length ? "Try another stage or person." : "Add every new enquiry as a lead, then move it along: call done, proposal sent, won or lost. The numbers above fill in from here."}</p>
+            <p className="note">{leads.length ? "Try another period, stage or person." : "Add every new enquiry as a lead, then move it along: call done, proposal sent, won or lost. The numbers above fill in from here."}</p>
           </div>
         ) : (
           <div className="ag-table-wrap">
