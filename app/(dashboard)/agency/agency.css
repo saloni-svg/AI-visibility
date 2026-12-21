@@ -349,3 +349,7 @@ html body .tt-table { min-width: 0; }
 .ag-share-foot { display: flex; justify-content: flex-end; }
 .ag-share-notice { color: var(--good, #157347); font-size: 14px; margin: 0; }
 .ag-table-wrap:has(.ag-share[open]) { overflow: visible; } /* let the Share box show past the table edge */
+/* Sales overview: custom dates */
+.sl-period { flex-wrap: wrap; }
+.sl-dates { display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.sl-dates input { height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 14px; }

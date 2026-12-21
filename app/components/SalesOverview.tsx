@@ -7,12 +7,23 @@ import { changeLeadStage, deleteLead, saveLead } from "../(dashboard)/agency/sal
 import Icon from "./Icon";
 
 // ---- periods ----
-type Period = "month" | "last_month" | "quarter" | "year" | "all";
-const PERIODS: Record<Period, string> = { month: "This month", last_month: "Last month", quarter: "Last 3 months", year: "This year", all: "All time" };
+type Period = "month" | "last_month" | "quarter" | "year" | "all" | "custom";
+const PERIODS: Record<Period, string> = { month: "This month", last_month: "Last month", quarter: "Last 3 months", year: "This year", all: "All time", custom: "Custom dates" };
+type Custom = { from: string; to: string }; // yyyy-mm-dd, both days included
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmtCustom = (v: string) => new Date(`${v}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 type Range = { from: Date; to: Date } | null; // to is exclusive
 
-function rangeOf(p: Period, now = new Date()): { cur: Range; prev: Range; prevLabel: string } {
+// Custom dates: compared with the same number of days just before them.
+function rangeOf(p: Period, custom: Custom, now = new Date()): { cur: Range; prev: Range; prevLabel: string } {
   const y = now.getFullYear(), m = now.getMonth();
+  if (p === "custom") {
+    const from = new Date(`${custom.from}T00:00:00`), to = new Date(`${custom.to}T00:00:00`);
+    to.setDate(to.getDate() + 1);
+    const days = Math.round((to.getTime() - from.getTime()) / 86_400_000);
+    const pFrom = new Date(from); pFrom.setDate(pFrom.getDate() - days);
+    return { cur: { from, to }, prev: { from: pFrom, to: from }, prevLabel: `the ${days} day${days === 1 ? "" : "s"} before` };
+  }
   const M = (yy: number, mm: number) => new Date(yy, mm, 1);
   if (p === "month") return { cur: { from: M(y, m), to: M(y, m + 1) }, prev: { from: M(y, m - 1), to: M(y, m) }, prevLabel: "last month" };
   if (p === "last_month") return { cur: { from: M(y, m - 1), to: M(y, m) }, prev: { from: M(y, m - 2), to: M(y, m - 1) }, prevLabel: "the month before" };
@@ -48,6 +59,18 @@ async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
 export default function SalesOverview({ leads, team, meId, isManager, currency }: { leads: Lead[]; team: TeamMember[]; meId: string; isManager: boolean; currency: string }) {
   const router = useRouter();
   const [period, setPeriod] = useState<Period>("month");
+  // Custom dates start as this month so far.
+  const [custom, setCustom] = useState<Custom>(() => { const d = new Date(); return { from: isoDay(new Date(d.getFullYear(), d.getMonth(), 1)), to: isoDay(d) }; });
+  const periodLabel = period === "custom" ? `${fmtCustom(custom.from)} – ${fmtCustom(custom.to)}` : PERIODS[period];
+  const setDates = (k: keyof Custom, v: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    setCustom((c) => {
+      const n = { ...c, [k]: v };
+      // Keep From on or before To.
+      if (n.from > n.to) { if (k === "from") n.to = n.from; else n.from = n.to; }
+      return n;
+    });
+  };
   const [stageFilter, setStageFilter] = useState<LeadStage | "all" | "open">("all");
   const [person, setPerson] = useState("all");
   const [editing, setEditing] = useState<Lead | "new" | null>(null);
@@ -64,7 +87,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
   }, [currency]);
 
   // Dates depend on today, so the numbers are worked out in the browser after the page loads.
-  const { cur, prev, prevLabel } = rangeOf(period);
+  const { cur, prev, prevLabel } = rangeOf(period, custom);
   const now = counts(leads, cur);
   const before = period === "all" ? null : counts(leads, prev);
   const open = leads.filter(isOpen);
@@ -130,6 +153,13 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
           <select value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
             {(Object.keys(PERIODS) as Period[]).map((p) => <option key={p} value={p}>{PERIODS[p]}</option>)}
           </select>
+          {period === "custom" && (
+            <span className="sl-dates">
+              <input type="date" aria-label="From" value={custom.from} max={custom.to} onChange={(e) => setDates("from", e.target.value)} />
+              <span>to</span>
+              <input type="date" aria-label="To" value={custom.to} min={custom.from} onChange={(e) => setDates("to", e.target.value)} />
+            </span>
+          )}
         </label>
         <button type="button" className="btn-primary" onClick={() => { setNotice(null); setEditing("new"); }}>+ Add lead</button>
       </div>
@@ -171,7 +201,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
             <div className="card ag-kpi sl-kpi ag-kpi-good">
               <span className="ag-kpi-label">Revenue won</span>
               <span className="ag-kpi-value">{money(now.wonValue)}</span>
-              <p className="note ag-kpi-sub">{PERIODS[period]}{before ? ` · ${money(before.wonValue)} ${prevLabel}` : ""}</p>
+              <p className="note ag-kpi-sub">{periodLabel}{before ? ` · ${money(before.wonValue)} ${prevLabel}` : ""}</p>
             </div>
           </section>
 
@@ -213,7 +243,7 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
 
           {people.length > 0 && (
             <section className="card ag-list">
-              <div className="tt-filters"><h2 className="tt-list-title">{isManager ? "Sales team performance" : "Your performance"} <span className="muted">· {PERIODS[period]}</span></h2></div>
+              <div className="tt-filters"><h2 className="tt-list-title">{isManager ? "Sales team performance" : "Your performance"} <span className="muted">· {periodLabel}</span></h2></div>
               <div className="ag-table-wrap">
                 <table className="ag-table sl-table">
                   <thead><tr><th>Salesperson</th><th>New leads</th><th>Calls</th><th>Proposals</th><th>Won</th><th>Conversion</th><th>Revenue won</th><th>Open pipeline</th></tr></thead>
