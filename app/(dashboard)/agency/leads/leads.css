@@ -241,3 +241,31 @@ html[data-theme="dark"] .li-table tr.li-gbp-row td { background: rgba(80, 130, 2
 .li-feed > ul > li { flex: 1; align-items: center; }
 .li-feed > ul > li > .li-cdot { align-self: center; }
 .li-table .li-remove { white-space: nowrap; }
+
+/* Lead growth (replaces "Needs attention now") */
+.li-growth { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.li-growth .li-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.li-growth h2 { margin: 0; font-size: 16px; }
+.li-growth-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.li-growth-top > b { font: 700 30px/1 var(--font-display); }
+.li-growth-top > span { display: grid; gap: 2px; font-size: 12.5px; }
+.li-growth-trend { font-weight: 600; }
+.li-growth-trend.is-good { color: var(--good, #157347); }
+.li-growth-trend.is-bad { color: var(--bad, #b42318); }
+.li-growth-trend.is-flat { color: var(--text-secondary); }
+.li-growth-chart { flex: 1; min-height: 160px; display: flex; align-items: stretch; gap: 3px; padding-top: 6px; }
+.li-growth-col { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; }
+.li-growth-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 4px 4px 0 0; overflow: hidden; }
+.li-growth-bar span { display: block; width: 100%; min-height: 2px; }
+.li-growth-col:hover .li-growth-bar { filter: brightness(1.1); }
+.li-growth-x { font-size: 10.5px; color: var(--text-muted); text-align: center; white-space: nowrap; height: 13px; border-top: 1px solid var(--grid); padding-top: 3px; box-sizing: content-box; }
+.li-g-online { background: #5b5bd6; }
+.li-g-calls { background: #e8622c; }
+.li-growth-legend { display: flex; gap: 14px; margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
+.li-growth-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+/* Source problems (were in "Needs attention now") */
+.li-problems { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.li-problems li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--bad-soft, #fdecec); border: 1px solid #f5c2c0; }
+.li-problems li div { display: grid; gap: 2px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.li-problems li b { color: var(--bad, #b42318); }

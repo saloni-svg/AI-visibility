@@ -231,22 +231,42 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }
 
   // The dark box's summary: where leads come from, how good they are, calls answered, busiest day.
-  const glance = useMemo<[string, string][]>(() => {
-    const by = new Map<Channel, number>();
-    for (const l of inPeriod) by.set(l.channel, (by.get(l.channel) ?? 0) + 1);
-    const top = [...by].sort((a, b) => b[1] - a[1])[0];
-    const marked = inPeriod.filter((l) => l.quality).length, good = inPeriod.filter((l) => l.quality === "qualified").length;
-    const calls = inPeriod.filter(isCall), answered = calls.filter((l) => callInfo(l).status === "Received").length;
-    const days = [0, 0, 0, 0, 0, 0, 0];
-    for (const l of inPeriod) days[new Date(l.received_at).getDay()]++;
-    const busiest = Math.max(...days);
-    return [
-      ["Top source", top ? `${CHANNELS[top[0]].label} · ${top[1]} lead${top[1] > 1 ? "s" : ""}` : "–"],
-      ["Qualified", marked ? `${Math.round((good / marked) * 100)}% of ${marked} marked` : "None marked yet"],
-      ["Calls answered", calls.length ? `${answered} of ${calls.length}` : "No tracked calls"],
-      ["Busiest day", busiest ? ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][days.indexOf(busiest)] : "–"],
-    ];
-  }, [inPeriod]);
+  // Lead growth chart: leads per day (this / last month), per week (90 days) or per month (all time),
+  // online and calls stacked.
+  const growth = useMemo(() => {
+    if (!now) return null;
+    const end = Number.isFinite(range.to) ? range.to : now;
+    const start = range.from || (all.length ? Date.parse(all[all.length - 1].received_at) : now);
+    type B = { label: string; tip: string; from: number; to: number; online: number; calls: number };
+    const out: B[] = [];
+    const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleDateString("en-GB", o);
+    if (period === "month" || period === "last_month") {
+      for (let d = new Date(start); +d < end; d.setDate(d.getDate() + 1)) {
+        const a = +d, b = +new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+        out.push({ label: String(d.getDate()), tip: fmt(a, { day: "numeric", month: "short" }), from: a, to: b, online: 0, calls: 0 });
+      }
+    } else if (period === "d90") {
+      for (let a = start; a < end; a += 7 * DAY) out.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, end), online: 0, calls: 0 });
+    } else {
+      const s0 = new Date(start), e0 = new Date(end);
+      let d = new Date(Math.max(+new Date(s0.getFullYear(), s0.getMonth(), 1), +new Date(e0.getFullYear(), e0.getMonth() - 23, 1)));
+      for (; +d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        const a = +d, b = +new Date(d.getFullYear(), d.getMonth() + 1, 1);
+        out.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: b, online: 0, calls: 0 });
+      }
+    }
+    for (const l of inPeriod) {
+      const t = Date.parse(l.received_at);
+      const b = out.find((x) => t >= x.from && t < x.to);
+      if (b) { if (isCall(l)) b.calls++; else b.online++; }
+    }
+    const peak = Math.max(1, ...out.map((b) => b.online + b.calls));
+    const every = Math.max(1, Math.ceil(out.length / 12)); // at most ~12 labels under the bars
+    const best = out.reduce<B | null>((m, b) => (!m || b.online + b.calls > m.online + m.calls ? b : m), null);
+    return { bars: out, peak, every, best: best && best.online + best.calls ? best : null, unit: period === "d90" ? "week" : period === "all" ? "month" : "day" };
+  }, [now, range, period, all, inPeriod]);
+  const trend = change(inPeriod.length, prev.length, range.label);
+  const problems = alerts.filter((a) => a.tone === "bad");
 
   // The top cards: this period's online and call leads (Business Profile calls are daily counts from Google).
   const counts = useMemo(() => {
@@ -284,23 +304,43 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         <Kpi label="Qualified leads" value={String(counts.qualified)} sub={`${counts.unqualified} unqualified · ${counts.online + counts.calls - counts.gbpCalls - counts.qualified - counts.unqualified} not marked yet`} tone="good" />
       </div>
 
+      {problems.length > 0 && (
+        <ul className="li-problems">
+          {problems.map((a, i) => (
+            <li key={i}><div><b>{a.title}</b><span>{a.detail}</span></div>{a.action && <button type="button" className="btn-secondary btn-small" onClick={a.action.run}>{a.action.label}</button>}</li>
+          ))}
+        </ul>
+      )}
+
       <div className="li-row">
-        <section className="li-speed">
-          <h2>Needs attention now</h2>
-          {alerts.length ? (
-            <ul className="li-alerts">
-              {alerts.map((a, i) => (
-                <li key={i} className={`li-alert li-alert-${a.tone}`}>
-                  <div><b>{a.title}</b><span>{a.detail}</span></div>
-                  {a.action && <button type="button" onClick={a.action.run}>{a.action.label}</button>}
-                </li>
-              ))}
-            </ul>
-          ) : <p className="li-allgood">All clear: every source is sending and every lead is marked.</p>}
-          <h3 className="li-glance-title">{PERIODS[period]} at a glance</h3>
-          <dl className="li-glance">
-            {glance.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-          </dl>
+        <section className="card li-growth">
+          <div className="li-sec-head">
+            <h2>Lead growth</h2>
+            <span className="note">{PERIODS[period]} · leads per {growth?.unit ?? "day"}</span>
+          </div>
+          <div className="li-growth-top">
+            <b>{inPeriod.length}</b>
+            <span>
+              {trend.text && <span className={`li-growth-trend is-${trend.tone}`}>{trend.text}</span>}
+              {growth?.best && <span className="note">Best {growth.unit}: {growth.best.tip} ({growth.best.online + growth.best.calls})</span>}
+            </span>
+          </div>
+          {growth && growth.bars.length > 0 ? (
+            <>
+              <div className="li-growth-chart" role="img" aria-label={growth.bars.map((b) => `${b.tip}: ${b.online + b.calls}`).join("; ")}>
+                {growth.bars.map((b, i) => (
+                  <div key={b.from} className="li-growth-col" title={`${b.tip}: ${b.online + b.calls} lead${b.online + b.calls === 1 ? "" : "s"}${b.calls ? ` (${b.online} online, ${b.calls} calls)` : ""}`}>
+                    <div className="li-growth-bar">
+                      {b.calls > 0 && <span className="li-g-calls" style={{ height: `${(b.calls / growth.peak) * 100}%` }} />}
+                      {b.online > 0 && <span className="li-g-online" style={{ height: `${(b.online / growth.peak) * 100}%` }} />}
+                    </div>
+                    <span className="li-growth-x">{i % growth.every === 0 ? b.label : ""}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="li-growth-legend"><span><i className="li-g-online" /> Online leads</span><span><i className="li-g-calls" /> Calls</span></p>
+            </>
+          ) : <p className="note">No leads in this period yet.</p>}
         </section>
 
         <section className="card li-feed">
