@@ -278,3 +278,27 @@ html body .li-growth { padding: 16px 18px 12px; }
 .li-gl-key-cur, .li-gl-key-prev { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: 3px; border-radius: 0 !important; }
 .li-gl-key-cur { border-top: 2.5px solid #5b5bd6; }
 .li-gl-key-prev { border-top: 2px dashed var(--text-muted); }
+
+/* Lead intelligence › Client access */
+.ca-card { padding: 0; }
+.ca-head { padding: 18px 20px 6px; }
+.ca-head h2 { margin: 0 0 4px; font-size: 16px; }
+.ca-head .note { margin: 0; max-width: 760px; }
+.ca-head a { color: inherit; font-weight: 600; }
+.ca-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 12px 20px 16px; border-bottom: 1px solid var(--grid); }
+.ca-form .ag-field { flex: 1; min-width: 200px; }
+.ca-form .btn-primary { height: 40px; margin: 0; padding: 0 18px; }
+.ca-pad { margin: 10px 20px 0; }
+.ca-given { margin: 14px 20px 0; padding: 12px 14px; border-radius: 12px; background: var(--good-soft, #e8f6ee); border: 1px solid #bfe3cc; display: grid; gap: 8px; }
+.ca-given p { margin: 0; font-size: 14px; }
+.ca-given pre { margin: 0; padding: 10px 12px; background: var(--surface, #fff); border-radius: 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-given .btn-secondary { justify-self: start; margin: 0; }
+.ca-list { list-style: none; margin: 0; padding: 0; }
+.ca-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--grid); }
+.ca-list li:first-child { border-top: 0; }
+.ca-list li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ca-actions { display: inline-flex; gap: 8px; flex-shrink: 0; }
+.ca-actions .btn-secondary { margin: 0; }
+.ca-remove { color: var(--bad, #b42318); }
+.ca-empty { display: block !important; }
+.li-stage-pick { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; margin: 4px 0 6px; } .li-stage-pick select { width: auto; min-width: 160px; }

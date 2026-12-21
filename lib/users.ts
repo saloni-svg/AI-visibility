@@ -13,13 +13,14 @@ import { listDepartments } from "./departments";
 // Nobody can change an email from the app. The main owner is OWNER_EMAIL in .env (default
 // salonidigitalryze@gmail.com): always an owner, can't be removed. Owners can make others owners too.
 
-export type Role = "owner" | "admin" | "account_manager" | "user";
+// "client": a client's own login for the Client dashboard (made in Lead intelligence › Client access).
+export type Role = "owner" | "admin" | "account_manager" | "user" | "client";
 export const ROLES: Role[] = ["owner", "admin", "account_manager", "user"];
 // Users and account managers: the people admins can manage.
 export const isStaff = (r: Role) => r === "user" || r === "account_manager";
 export type Profile = {
   id: string; email: string; full_name: string | null; phone: string | null; company: string | null; job_title: string | null;
-  role: Role; department?: Department | null; client_ids?: string[] | null; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
+  role: Role; department?: Department | null; client_ids?: string[] | null; li_client_id?: string | null; created_at: string; updated_at: string; last_seen_at: string | null; created_by: string | null;
 };
 export type ProfileFields = Pick<Profile, "full_name" | "phone" | "company" | "job_title">;
 
@@ -94,8 +95,9 @@ export async function listUsers(me: Profile) {
     ]);
     counts.set(p.id, { activity: a.count ?? 0, queries: q.count ?? 0, last: (l.data?.[0]?.created_at as string) ?? null });
   }));
-  const order: Record<Role, number> = { owner: 0, admin: 1, account_manager: 2, user: 3 };
-  return ((all ?? []) as Profile[]).map((p) => ({ ...p, last_sign_in_at: signIns.get(p.id) ?? null, logs: counts.get(p.id) ?? { activity: 0, queries: 0, last: null } }))
+  const order: Record<Role, number> = { owner: 0, admin: 1, account_manager: 2, user: 3, client: 4 };
+  // Client logins are managed in Lead intelligence › Client access, not here.
+  return ((all ?? []) as Profile[]).filter((p) => p.role !== "client").map((p) => ({ ...p, last_sign_in_at: signIns.get(p.id) ?? null, logs: counts.get(p.id) ?? { activity: 0, queries: 0, last: null } }))
     .sort((a, b) => order[a.role] - order[b.role] || a.email.localeCompare(b.email));
 }
 
@@ -112,7 +114,7 @@ export async function updateProfile(me: Profile, id: string, fields: Partial<Pro
   return { email: target.email };
 }
 
-const tempPassword = () => `${randomBytes(9).toString("base64url")}#7a`;
+export const tempPassword = () => `${randomBytes(9).toString("base64url")}#7a`;
 
 export async function createUser(me: Profile, input: { email: string; role: Role; full_name?: string; job_title?: string; department?: string | null }) {
   need(canManageUsers(me));

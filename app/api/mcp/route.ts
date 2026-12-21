@@ -25,7 +25,8 @@ async function caller(req: Request) {
   const access = open<Access>("access", token);
   if (!access) return null;
   const { data } = await db().from("profiles").select("id, email, role").eq("id", access.uid).maybeSingle();
-  return data as { id: string; email: string; role: string } | null;
+  if (!data || data.role === "client") return null; // client logins can't use the Claude connector
+  return data as { id: string; email: string; role: string };
 }
 
 function unauthorized(req: Request) {

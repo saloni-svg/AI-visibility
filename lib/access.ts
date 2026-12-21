@@ -20,6 +20,9 @@ function area(path: string): Area {
 }
 
 export function canOpen(w: Who, path: string): boolean {
+  // Client logins: only their Client dashboard. Staff never open it.
+  if (w.role === "client") return path.startsWith("/client-dashboard");
+  if (path.startsWith("/client-dashboard")) return false;
   const a = area(path);
   // Meetings (Fathom): the owner (everyone's meetings) and account managers (their own) only.
   if (path.startsWith("/agency/meetings")) return w.role === "owner" || w.role === "account_manager";
@@ -37,4 +40,4 @@ export function canOpen(w: Who, path: string): boolean {
 
 // Where someone starts when they open the portal or sign in (and lands on a page they can't see):
 // owners and admins the Agency dashboard, everyone else Client overview.
-export const homeFor = (w: Who) => (isManager(w) ? "/agency" : "/agency/clients");
+export const homeFor = (w: Who) => (w.role === "client" ? "/client-dashboard" : isManager(w) ? "/agency" : "/agency/clients");

@@ -52,7 +52,8 @@ function callInfo(l: LiLead) {
   };
 }
 
-export default function LeadIntelClient({ client, initial, daily, team, meId, canManage }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean }) {
+// clientView: the client's own Client dashboard (no adding or removing leads, no source set-up).
+export default function LeadIntelClient({ client, initial, daily, team, meId, canManage, clientView = false }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean; clientView?: boolean }) {
   const [leads, setLeads] = useState<Map<string, LiLead>>(() => new Map(initial.map((l) => [l.id, l])));
   const [live, setLive] = useState<Live>(client);
   const [checked, setChecked] = useState<number | null>(null);
@@ -294,14 +295,15 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             {Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add lead</button>
+        {!clientView && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add lead</button>}
       </div>
       {notice && <p className="field-error" role="alert">{notice}</p>}
 
       {!all.length && (
         <section className="card li-empty">
-          <p><b>No leads yet.</b> Connect where {client.name}&apos;s leads come from: the website snippet, GoHighLevel or monday.com, Google Ads lead forms, call tracking.</p>
-          <Link href={`/agency/leads/${client.id}/sources`} className="btn-primary">Set up lead sources →</Link>
+          {clientView ? <p><b>No leads yet.</b> New leads show up here as soon as they come in.</p>
+            : <p><b>No leads yet.</b> Connect where {client.name}&apos;s leads come from: the website snippet, GoHighLevel or monday.com, Google Ads lead forms, call tracking.</p>}
+          {!clientView && <Link href={`/agency/leads/${client.id}/sources`} className="btn-primary">Set up lead sources →</Link>}
         </section>
       )}
 
@@ -313,7 +315,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         <Kpi label="Qualified leads" value={String(counts.qualified)} sub={`${counts.unqualified} unqualified · ${counts.online + counts.calls - counts.gbpCalls - counts.qualified - counts.unqualified} not marked yet`} tone="good" />
       </div>
 
-      {problems.length > 0 && (
+      {problems.length > 0 && !clientView && (
         <ul className="li-problems">
           {problems.map((a, i) => (
             <li key={i}><div><b>{a.title}</b><span>{a.detail}</span></div>{a.action && <button type="button" className="btn-secondary btn-small" onClick={a.action.run}>{a.action.label}</button>}</li>
@@ -555,6 +557,13 @@ function LeadView({ lead: l, owner, canManage, onClose, onChanged, onRemoved }: 
         </div>
         <div className="ag-form-body">
           {l.message && <blockquote className="li-quote">{l.message}</blockquote>}
+          {!fromCrm(l) && (
+            <label className="li-stage-pick">Stage
+              <select className="li-input" value={l.status} disabled={busy} onChange={(e) => run(() => changeLiLead(l.id, { status: e.target.value as LiStatus }), onChanged)}>
+                {(Object.keys(LI_STATUS) as LiStatus[]).map((k) => <option key={k} value={k}>{LI_STATUS[k]}</option>)}
+              </select>
+            </label>
+          )}
           <dl className="li-facts">
             {facts.filter(([, v]) => v).map(([k, v]) => (
               <div key={k}><dt>{k}</dt><dd>{k === "Page" && v ? <a href={v} target="_blank" rel="noreferrer">{v}</a> : k === "Email" ? <a href={`mailto:${v}`}>{v}</a> : k === "Phone" ? <a href={`tel:${v}`}>{v}</a> : v}</dd></div>

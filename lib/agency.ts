@@ -56,7 +56,7 @@ export async function listClients(): Promise<{ clients: AgencyClient[]; ready: b
 
 export async function teamMembers(): Promise<TeamMember[]> {
   // select("*"): works before and after migration 0022 (department).
-  const { data } = await db().from("profiles").select("*").order("email");
+  const { data } = await db().from("profiles").select("*").neq("role", "client").order("email"); // the team: never client logins
   return (data ?? []).map((p) => ({ id: p.id, email: p.email, role: p.role, department: p.department ?? null, name: p.full_name?.trim() || p.email.split("@")[0] }));
 }
 

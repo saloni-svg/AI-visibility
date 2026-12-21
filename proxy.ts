@@ -20,6 +20,9 @@ async function whoIs(id: string): Promise<Who | null> {
 // Pages that follow department access (lib/access.ts). Not APIs, sign-in, Google sign-in or share links.
 const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/fathom/", "/share/", "/login", "/signup"];
 
+// Where client logins may go (their dashboard, the sign-in link, read-only share links).
+const CLIENT_PATHS = ["/client-dashboard", "/auth/", "/share/"];
+
 // Runs before every page: refreshes the Supabase login session and sends
 // signed-out visitors to /login. Signed-in visitors skip the login pages.
 // /share/ = read-only report links (checked by their signature in app/share/[token]).
@@ -97,6 +100,11 @@ export async function proxy(request: NextRequest) {
     const who = await whoIs(user.id).catch(() => null);
     const home = who ? homeFor(who) : "/";
     if (path !== "/" || home !== "/") redirectTo = new URL(home, request.url);
+  } else if (user && !CLIENT_PATHS.some((p) => path.startsWith(p)) && (await whoIs(user.id).catch(() => null))?.role === "client") {
+    // Client logins: only their Client dashboard. Pages send them there; anything else (form
+    // actions, APIs, Google/Fathom sign-in) is refused.
+    if (request.method !== "GET") return new NextResponse("Not allowed.", { status: 403 });
+    redirectTo = new URL("/client-dashboard", request.url);
   } else if (user && request.method === "GET" && !SKIP_ACCESS.some((p) => path.startsWith(p))) {
     // Departments see only their part of RyzeIQ: every page load and in-app move is checked here.
     const who = await whoIs(user.id).catch(() => null);

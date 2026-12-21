@@ -17,7 +17,7 @@ export const isManager = (me: Pick<Profile, "role">) => me.role === "owner" || m
 
 // Everyone's department, by user id.
 async function departments(): Promise<Map<string, Department | null>> {
-  const { data } = await db().from("profiles").select("*");
+  const { data } = await db().from("profiles").select("*").neq("role", "client");
   return new Map((data ?? []).map((p) => [p.id as string, (p.department ?? null) as Department | null]));
 }
 

@@ -160,7 +160,7 @@ const nameOf = (p: { full_name?: string | null; email: string }) => p.full_name?
 
 // Everyone a meeting can be shared with (the whole team), with their role.
 export async function teamToShareWith() {
-  const { data } = await db().from("profiles").select("id, email, full_name, role").order("full_name");
+  const { data } = await db().from("profiles").select("id, email, full_name, role").neq("role", "client").order("full_name");
   return (data ?? []).map((p) => ({ id: p.id as string, name: nameOf(p as { full_name: string | null; email: string }), role: p.role as string }));
 }
 

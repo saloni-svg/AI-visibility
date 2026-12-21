@@ -26,7 +26,10 @@ const toClient = (r: Row): LiClient => {
   return { ...rest, callrail: cr ? { company_name: cr.company_name, webhook: cr.webhook } : null, name: a?.name ?? "Removed client", website: a?.website ?? null, team: a?.team ?? [] };
 };
 // Account managers also see the clients ticked for them in Profile › Users.
-const canSee = (me: Profile, c: Pick<LiClient, "team" | "client_id">) => isManager(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.client_id);
+// Client logins (Client dashboard) see only their own Lead intelligence client.
+const canSee = (me: Profile, c: Pick<LiClient, "id" | "team" | "client_id">) =>
+  me.role === "client" ? !!me.li_client_id && c.id === me.li_client_id
+    : isManager(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.client_id);
 
 // Supabase returns at most 1,000 rows a request: read in pages.
 async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, cap = 50_000): Promise<T[]> {
@@ -179,6 +182,7 @@ export async function syncCrm(c: Pick<LiClient, "id" | "crm_account" | "synced_a
 }
 
 export async function syncNow(me: Profile, id: string) {
+  if (me.role === "client") throw new Error("Not available.");
   const c = await getLiClient(me, id);
   if (!c.crm_account) throw new Error("Choose a GoHighLevel sub-account or monday.com board first.");
   await syncCrm(c, true);
@@ -196,6 +200,8 @@ async function leadFor(me: Profile, leadId: string): Promise<LiLead> {
 
 export async function updateLiLead(me: Profile, leadId: string, patch: { status?: LiStatus; owner?: string | null; contacted?: boolean; value?: number | null; quality?: LiQuality | null }) {
   const l = await leadFor(me, leadId);
+  // Client logins mark quality and stage only (not who handles it or its value).
+  if (me.role === "client" && (patch.owner !== undefined || patch.value !== undefined)) throw new Error("Not available.");
   const now = new Date().toISOString();
   const p: Record<string, unknown> = { updated_at: now };
   if (patch.status !== undefined) {
@@ -228,6 +234,7 @@ export async function removeLiLead(me: Profile, leadId: string) {
 }
 
 export async function addManualLead(me: Profile, id: string, raw: { name?: string; email?: string; phone?: string; channel?: string; message?: string; received_at?: string; owner?: string | null; value?: number | null }) {
+  if (me.role === "client") throw new Error("Not available.");
   await getLiClient(me, id);
   const name = text(raw.name, 160), email = text(raw.email, 160), phone = text(raw.phone, 40);
   if (!name && !email && !phone) throw new Error("Enter the lead's name, email or phone.");

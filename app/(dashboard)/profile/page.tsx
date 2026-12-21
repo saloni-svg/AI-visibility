@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
 const ROLE_TEXT = {
+  client: "Client: sees only their own Client dashboard.",
   owner: "Owner: manages users and roles, edits anyone's details, sees everyone's activity and query logs.",
   admin: "Admin: uses the whole app; edits their own details and those of users.",
   account_manager: "Account manager: sees Agency › Client overview for the clients chosen for them, plus what their department can open.",
@@ -180,7 +181,7 @@ async function Users({ me, manage }: { me: Profile; manage: boolean }) {
     <section className="card panel">
       <div className="panel-head"><div className="panel-title"><h2>Users</h2><p className="note">{manage ? "Everyone with access: owners, admins, account managers and users. Open anyone's details, activity log or query log. Owners add users and choose their role; owners remove admins and users, admins remove users, and nobody can remove an owner. Emails can't be changed." : "As an admin you can open, edit and remove users. Adding users, roles and admins are up to the owner. Owners can't be removed."}</p></div></div>
       <div className="panel-body">
-        <UsersAdmin meId={me.id} manage={manage} departments={departments} clients={clients.map((c) => ({ id: c.id, name: c.name })).sort((a, b) => a.name.localeCompare(b.name))} users={users.map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role, client_ids: u.client_ids ?? [], created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
+        <UsersAdmin meId={me.id} manage={manage} departments={departments} clients={clients.map((c) => ({ id: c.id, name: c.name })).sort((a, b) => a.name.localeCompare(b.name))} users={users.filter((u) => u.role !== "client").map((u) => ({ id: u.id, email: u.email, full_name: u.full_name, job_title: u.job_title, department: u.department ?? null, role: u.role as Exclude<typeof u.role, "client">, client_ids: u.client_ids ?? [], created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, logs: u.logs }))} />
       </div>
     </section>
   );

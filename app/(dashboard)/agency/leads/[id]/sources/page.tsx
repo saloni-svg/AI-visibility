@@ -41,7 +41,7 @@ async function LeadSourcesPage({ params }: { params: Promise<{ id: string }> }) 
   const connected = [client.snippet_seen_at, client.crm_account, client.ads_account || stats.via.google_ads_form, client.gbp_location, client.callrail || stats.channel.phone, stats.via.webhook].filter(Boolean).length;
   return (
     <main className="dash ag-page li-page li-top">
-      <LeadIntelHeader client={client} tab="sources" connected={connected} />
+      <LeadIntelHeader client={client} tab="sources" connected={connected} access={["owner", "admin", "account_manager"].includes(me.role)} />
       <LeadIntelSources client={client} secret={client.secret ?? null} origin={origin} options={options.list} optionErrors={options.errors} stats={stats} canManage={manager} gbpAccounts={gbpAccounts} />
     </main>
   );

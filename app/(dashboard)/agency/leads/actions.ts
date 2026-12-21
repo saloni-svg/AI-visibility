@@ -10,12 +10,17 @@ import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads
 import type { LiQuality, LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
+import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
 
+// Client logins (Client dashboard) may only read their leads and spend, and mark a lead's quality
+// and stage; every other action here is refused for them.
+const CLIENT_OK = new Set(["leadUpdates", "leadSpend", "updateClientLead"]);
 async function me(action?: string, detail?: unknown) {
   const profile = await currentProfile();
   if (!profile) throw new Error("Your session ended. Log in again.");
+  if (profile.role === "client" && !CLIENT_OK.has(action ?? "")) throw new Error("Not available.");
   if (action) await logAction({ id: profile.id, email: profile.email }, action, detail);
   return profile;
 }
@@ -47,7 +52,7 @@ export async function removeLeadClient(id: string, name: string): Promise<Result
 
 // Polled by the open page every few seconds (not logged).
 export async function leadUpdates(id: string, since: string) {
-  try { return { ok: true as const, ...(await pollLeads(await me(), id, since)) }; } catch (e) { return fail(e); }
+  try { return { ok: true as const, ...(await pollLeads(await me("leadUpdates"), id, since)) }; } catch (e) { return fail(e); }
 }
 
 export async function syncLeadsNow(id: string): Promise<Result> {
@@ -78,7 +83,7 @@ export async function sendTestLead(id: string): Promise<Result> {
 
 export async function leadSpend(id: string, from: string, to: string) {
   try {
-    const c = await getLiClient(await me(), id);
+    const c = await getLiClient(await me("leadSpend"), id);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Bad dates.");
     return { ok: true as const, ...(await adSpend(c, from, to)) };
   } catch (e) { return fail(e); }
@@ -181,6 +186,30 @@ export async function emailSnippet(id: string, to: string): Promise<Result> {
       html: `<p>Hi,</p><p>${escapeHtml(steps[0])}</p><pre style="background:#f3f1ec;padding:12px;border-radius:8px;white-space:pre-wrap">${escapeHtml(snippet)}</pre>${steps.slice(2).map((x) => `<p>${escapeHtml(x)}</p>`).join("")}<p>Thank you,<br>${escapeHtml(from)}</p>`,
     });
     if (!r.sent) throw new Error(r.error ?? "The email couldn't be sent.");
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+
+// ---- Client access (Client dashboard logins) ----
+export async function addClientAccess(id: string, input: { email: string; name?: string }): Promise<Result<{ email: string; password: string }>> {
+  try {
+    const r = await addClientLogin(await me("addClientLogin", { id, email: input.email }), id, input);
+    revalidatePath(`/agency/leads/${id}/access`);
+    return { ok: true, email: r.email, password: r.password };
+  } catch (e) { return fail(e); }
+}
+
+export async function resetClientAccess(loginId: string): Promise<Result<{ email: string; password: string }>> {
+  try {
+    const r = await resetClientPassword(await me("resetClientLogin", { loginId }), loginId);
+    return { ok: true, ...r };
+  } catch (e) { return fail(e); }
+}
+
+export async function removeClientAccess(id: string, loginId: string): Promise<Result> {
+  try {
+    await removeClientLogin(await me("removeClientLogin", { loginId }), loginId);
+    revalidatePath(`/agency/leads/${id}/access`);
     return { ok: true };
   } catch (e) { return fail(e); }
 }

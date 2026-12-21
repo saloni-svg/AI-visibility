@@ -27,7 +27,7 @@ async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
   }
   return (
     <main className="dash ag-page li-page li-top">
-      <LeadIntelHeader client={data.client} tab="overview" />
+      <LeadIntelHeader client={data.client} tab="overview" access={["owner", "admin", "account_manager"].includes(me.role)} />
       <LeadIntelClient client={data.client} initial={data.leads} daily={data.daily} team={data.team.map((t) => ({ id: t.id, name: t.name }))} meId={me.id} canManage={canManageLi(me)} />
     </main>
   );
