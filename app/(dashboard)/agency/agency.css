@@ -334,3 +334,18 @@ html body .tt-table { min-width: 0; }
 .tt-files li { min-width: 0; }
 .tt-files .tt-file-open { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .tt-files .tt-file-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Client overview › Share a client with team members */
+.ag-row-actions { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.ag-share { position: relative; text-align: left; }
+.ag-share > summary { list-style: none; cursor: pointer; white-space: nowrap; }
+.ag-share > summary::-webkit-details-marker { display: none; }
+.ag-share-box { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 270px; padding: 12px; display: grid; gap: 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16); font-weight: 400; }
+.ag-share-title { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.ag-share-find { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; background: var(--surface); color: var(--text-primary); }
+.ag-share-list { display: grid; gap: 6px; max-height: 240px; overflow-y: auto; font-size: 14px; }
+.ag-share-list label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.ag-share-note { margin: 2px 0 0; font-size: 12px; }
+.ag-share-foot { display: flex; justify-content: flex-end; }
+.ag-share-notice { color: var(--good, #157347); font-size: 14px; margin: 0; }
+.ag-table-wrap:has(.ag-share[open]) { overflow: visible; } /* let the Share box show past the table edge */

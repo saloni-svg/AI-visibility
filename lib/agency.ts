@@ -9,11 +9,40 @@ import { CLIENT_STATUS, HEALTH, OLD_HEALTH, type AgencyClient, type ClientInput,
 
 export const canAddClients = (me: Profile) => me.role === "owner" || me.role === "admin";
 export const canEditClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) =>
-  canAddClients(me) || c.team.includes(me.id) || (me.client_ids ?? []).includes(c.id);
-// Client overview: someone's own clients, the ones ticked for them in Profile › Users plus the ones
-// they're on the team of. Same rule for owners, admins and account managers.
-export const isMyClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) => (me.client_ids ?? []).includes(c.id) || c.team.includes(me.id);
+  canAddClients(me) || c.team.includes(me.id) || (me.role !== "user" && (me.client_ids ?? []).includes(c.id));
+// Client overview: someone's own clients. Owners, admins and account managers: the ones ticked for
+// them in Profile › Users plus the ones they're on the team of. Team members (role "user"): only the
+// clients an account manager (or owner/admin) shared with them, view only.
+export const isMyClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) =>
+  (me.client_ids ?? []).includes(c.id) || (me.role !== "user" && c.team.includes(me.id));
 export const clientsFor = (me: Profile, clients: AgencyClient[]) => clients.filter((c) => isMyClient(me, c));
+// Who can share a client with team members: owners and admins any client, account managers their own.
+export const canShareClient = (me: Profile, c: Pick<AgencyClient, "id" | "team">) =>
+  canAddClients(me) || (me.role === "account_manager" && isMyClient(me, c));
+
+// Team members (role "user") a client can be shared with, and the clients already shared with each.
+export async function shareTargets(): Promise<{ id: string; name: string; client_ids: string[] }[]> {
+  const { data } = await db().from("profiles").select("*").eq("role", "user").order("full_name");
+  return (data ?? []).map((p) => ({ id: p.id as string, name: (p.full_name as string)?.trim() || String(p.email).split("@")[0], client_ids: (p.client_ids as string[] | null) ?? [] }));
+}
+
+// Shares a client with exactly these team members (unticked ones lose it). Returns who has it now.
+export async function shareClientWith(me: Profile, clientId: string, userIds: string[]) {
+  const { data: c } = await db().from("agency_clients").select("id, name, team").eq("id", clientId).maybeSingle();
+  if (!c) throw new Error("Client not found.");
+  if (!canShareClient(me, { id: c.id as string, team: (c.team as string[]) ?? [] })) throw new Error("You can only share your own clients.");
+  const want = new Set(userIds);
+  const people = await shareTargets();
+  for (const p of people) {
+    const has = p.client_ids.includes(clientId);
+    if (has === want.has(p.id)) continue;
+    const client_ids = has ? p.client_ids.filter((x) => x !== clientId) : [...p.client_ids, clientId];
+    const { error } = await db().from("profiles").update({ client_ids, updated_at: new Date().toISOString() }).eq("id", p.id).eq("role", "user");
+    if (error) throw new Error(/client_ids/.test(error.message) ? "Run supabase/migrations/0034_account_managers.sql in the Supabase SQL editor first." : error.message);
+  }
+  return { name: c.name as string, ids: people.filter((p) => want.has(p.id)).map((p) => p.id) };
+}
+
 // Monthly reports and Lead intelligence: account managers only get their own clients.
 export const onlyMine = (me: Profile) => me.role === "account_manager";
 

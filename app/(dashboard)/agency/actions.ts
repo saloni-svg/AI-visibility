@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { agencyAdvisor, cleanInput, createClient, deleteClient, setClientHealth, teamMembers, updateClient, type AdvisorReport, type AgencyClient, type ClientInput, type Health } from "@/lib/agency";
+import { agencyAdvisor, cleanInput, createClient, deleteClient, setClientHealth, shareClientWith, teamMembers, updateClient, type AdvisorReport, type AgencyClient, type ClientInput, type Health } from "@/lib/agency";
 import { currentProfile } from "@/lib/users";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -35,6 +35,18 @@ export async function changeClientHealth(id: string, health: Health): Promise<Re
     revalidatePath("/agency");
     revalidatePath("/agency/clients");
     return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// Client overview › Share: the team members who see this client (view only).
+export async function shareClient(id: string, userIds: string[]): Promise<Result<{ ids: string[] }>> {
+  try {
+    const profile = await me("shareClient", { id, people: Array.isArray(userIds) ? userIds.length : 0 });
+    const r = await shareClientWith(profile, String(id), Array.isArray(userIds) ? userIds.map(String) : []);
+    revalidatePath("/agency/clients");
+    return { ok: true, ids: r.ids };
   } catch (e) {
     return fail(e);
   }

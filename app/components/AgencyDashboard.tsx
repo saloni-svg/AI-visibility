@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CLIENT_STATUS, HEALTH, SERVICES, type AgencyClient, type ClientInput, type ClientStatus, type Health, type TeamMember } from "@/lib/agency-shared";
-import { changeClientHealth, removeClient, saveClient } from "../(dashboard)/agency/actions";
+import { changeClientHealth, removeClient, saveClient, shareClient } from "../(dashboard)/agency/actions";
 import AgencyInsights from "./AgencyInsights";
 import Icon from "./Icon";
 import { HBars, StackRows } from "./MiniCharts";
@@ -27,7 +27,11 @@ const EMPTY: ClientInput = {
   status: "active", health: "healthy", services: [], team: [], start_date: null, end_date: null, notes: null,
 };
 
-export default function AgencyDashboard({ clients, team, meId, canAdd, editIds = [], mine = false }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean; editIds?: string[]; mine?: boolean }) {
+type ShareTarget = { id: string; name: string; client_ids: string[] };
+
+// viewOnly: team members in Client overview (clients shared with them; no editing).
+// shareWith / shareIds: Client overview › Share (team members to share with; clients I may share).
+export default function AgencyDashboard({ clients, team, meId, canAdd, editIds = [], mine = false, viewOnly = false, shareWith = [], shareIds = [] }: { clients: AgencyClient[]; team: TeamMember[]; meId: string; canAdd: boolean; editIds?: string[]; mine?: boolean; viewOnly?: boolean; shareWith?: ShareTarget[]; shareIds?: string[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState<AgencyClient | "new" | null>(null);
   const [q, setQ] = useState("");
@@ -38,7 +42,10 @@ export default function AgencyDashboard({ clients, team, meId, canAdd, editIds =
   const [error, setError] = useState("");
   const [, start] = useTransition();
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
-  const canEdit = (c: AgencyClient) => canAdd || c.team.includes(meId) || editIds.includes(c.id);
+  const canEdit = (c: AgencyClient) => !viewOnly && (canAdd || c.team.includes(meId) || editIds.includes(c.id));
+  const [targets, setTargets] = useState<ShareTarget[]>(shareWith);
+  const [notice, setNotice] = useState("");
+  useEffect(() => setTargets(shareWith), [shareWith]);
 
   // ---- numbers ----
   const active = clients.filter((c) => c.status === "active");
@@ -123,6 +130,7 @@ export default function AgencyDashboard({ clients, team, meId, canAdd, editIds =
           </select>
         </div>
         {error && <p className="field-error ag-pad" role="alert">{error}</p>}
+        {notice && <p className="ag-pad ag-share-notice" role="status">{notice} <button type="button" className="link-btn" onClick={() => setNotice("")}>Dismiss</button></p>}
 
         {clients.length === 0 ? (
           <div className="ag-empty">
@@ -171,7 +179,15 @@ export default function AgencyDashboard({ clients, team, meId, canAdd, editIds =
                           <span className={`ag-left ${left < 0 ? "is-over" : left <= 30 ? "is-soon" : ""}`}>{left < 0 ? `Ended ${-left} days ago` : left === 0 ? "Ends today" : `${left} days left`}</span>
                         )}
                       </td>
-                      <td className="ag-actions">{canEdit(c) && <button type="button" className="btn-secondary btn-small" onClick={() => setEditing(c)}>Edit</button>}</td>
+                      <td className="ag-actions">
+                        <span className="ag-row-actions">
+                          {shareIds.includes(c.id) && (
+                            <ClientShare client={c} targets={targets} onError={setError}
+                              onDone={(ids, text) => { setTargets((x) => x.map((p) => ({ ...p, client_ids: ids.includes(p.id) ? [...new Set([...p.client_ids, c.id])] : p.client_ids.filter((id) => id !== c.id) }))); setNotice(text); }} />
+                          )}
+                          {canEdit(c) && <button type="button" className="btn-secondary btn-small" onClick={() => setEditing(c)}>Edit</button>}
+                        </span>
+                      </td>
                     </tr>
                   );
                 })}
@@ -191,6 +207,53 @@ export default function AgencyDashboard({ clients, team, meId, canAdd, editIds =
         />
       )}
     </>
+  );
+}
+
+// "Share" on a client: tick the team members who should see it in their Client overview.
+function ClientShare({ client, targets, onDone, onError }: { client: AgencyClient; targets: ShareTarget[]; onDone: (ids: string[], text: string) => void; onError: (text: string) => void }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  const current = targets.filter((p) => p.client_ids.includes(client.id)).map((p) => p.id);
+  const [picked, setPicked] = useState<string[]>(current);
+  const [find, setFind] = useState("");
+  const [busy, start] = useTransition();
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false; };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  const q = find.trim().toLowerCase();
+  const shown = q ? targets.filter((p) => p.name.toLowerCase().includes(q)) : targets;
+  const changed = picked.length !== current.length || picked.some((id) => !current.includes(id));
+  function save() {
+    start(async () => {
+      const r = await safe(() => shareClient(client.id, picked));
+      if ("error" in r) return onError(r.error);
+      if (box.current) box.current.open = false;
+      const names = targets.filter((p) => r.ids.includes(p.id)).map((p) => p.name);
+      onDone(r.ids, names.length ? `${client.name} is now shared with ${names.join(", ")}.` : `${client.name} is no longer shared with anyone.`);
+    });
+  }
+  return (
+    <details className="ag-share" ref={box} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) setPicked(current); }}>
+      <summary className="btn-secondary btn-small">{current.length ? `Shared (${current.length})` : "Share"}</summary>
+      <div className="ag-share-box">
+        <p className="ag-share-title">Share {client.name} with</p>
+        {targets.length > 8 && <input className="ag-share-find" type="search" placeholder="Search people" value={find} onChange={(e) => setFind(e.target.value)} />}
+        <div className="ag-share-list">
+          {shown.map((p) => (
+            <label key={p.id}>
+              <input type="checkbox" checked={picked.includes(p.id)} onChange={() => setPicked((x) => (x.includes(p.id) ? x.filter((y) => y !== p.id) : [...x, p.id]))} /> {p.name}
+            </label>
+          ))}
+          {!targets.length && <p className="note">No team members yet.</p>}
+        </div>
+        <p className="note ag-share-note">They&apos;ll see this client in their Client overview (view only).</p>
+        <div className="ag-share-foot">
+          <button type="button" className="btn-primary btn-small" disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+      </div>
+    </details>
   );
 }
 

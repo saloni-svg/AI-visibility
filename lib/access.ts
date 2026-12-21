@@ -2,10 +2,10 @@
 //   Marketing:  everything except the Agency dashboard and Sales overview
 //   Sales:      Task management and Sales overview
 //   Others (Designing, Development, any new department, or none): Task management only
+//   Everyone: Client overview (team members see only the clients shared with them)
 // Profile and sign-in pages are open to everyone. Used by the left menu and by the dashboard
 // layout (which sends anyone else to their own start page).
 export type Who = { role?: string | null; department?: string | null };
-// Account managers also open Client overview (only the clients chosen for them).
 
 const isManager = (w: Who) => w.role === "owner" || w.role === "admin";
 type Area = "dashboard" | "clients" | "tasks" | "sales" | "open" | "marketing";
@@ -25,7 +25,7 @@ export function canOpen(w: Who, path: string): boolean {
   if (path.startsWith("/agency/meetings")) return w.role === "owner" || w.role === "account_manager";
   // Meeting details: meetings shared with me. Account managers see those under Meetings › All instead.
   if (path.startsWith("/agency/meeting-details")) return w.role !== "account_manager";
-  if (a === "clients") return w.role === "account_manager" || isManager(w); // owners and admins: every client
+  if (a === "clients") return true; // Client overview: everyone (team members see only clients shared with them)
   // Account managers: Monthly reports and Lead intelligence, for their own clients only.
   if (w.role === "account_manager" && (path.startsWith("/monthly-reports") || path.startsWith("/agency/leads"))) return true;
   if (isManager(w)) return true;
@@ -36,7 +36,5 @@ export function canOpen(w: Who, path: string): boolean {
 }
 
 // Where someone starts when they open the portal or sign in (and lands on a page they can't see):
-// owners and admins the Agency dashboard, account managers Client overview, Marketing the
-// Visibility overview, everyone else Task management.
-export const homeFor = (w: Who) =>
-  isManager(w) ? "/agency" : w.role === "account_manager" ? "/agency/clients" : canOpen(w, "/") ? "/" : "/agency/tasks";
+// owners and admins the Agency dashboard, everyone else Client overview.
+export const homeFor = (w: Who) => (isManager(w) ? "/agency" : "/agency/clients");
