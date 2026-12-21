@@ -18,15 +18,15 @@ async function whoIs(id: string): Promise<Who | null> {
   return who;
 }
 // Pages that follow department access (lib/access.ts). Not APIs, sign-in, Google sign-in or share links.
-const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/fathom/", "/share/", "/login", "/signup"];
+const SKIP_ACCESS = ["/api/", "/auth/", "/google/", "/fathom/", "/share/", "/login", "/signup", "/forgot-password", "/reset-password"];
 
 // Where client logins may go (their dashboard, the sign-in link, read-only share links).
-const CLIENT_PATHS = ["/client-dashboard", "/auth/", "/share/"];
+const CLIENT_PATHS = ["/client-dashboard", "/auth/", "/share/", "/reset-password"];
 
 // Runs before every page: refreshes the Supabase login session and sends
 // signed-out visitors to /login. Signed-in visitors skip the login pages.
 // /share/ = read-only report links (checked by their signature in app/share/[token]).
-const PUBLIC_PATHS = ["/login", "/signup", "/auth/", "/share/"];
+const PUBLIC_PATHS = ["/login", "/signup", "/auth/", "/share/", "/forgot-password", "/reset-password"];
 
 // Claude connector: Claude connects to the site's own address (https://portal.digitalryze.com).
 // Its requests to "/" are JSON-RPC POSTs (pages' own form actions carry a Next-Action header and

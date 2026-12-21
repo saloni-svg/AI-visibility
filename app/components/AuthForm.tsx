@@ -52,6 +52,7 @@ export default function AuthForm({ mode, next, initialError }: { mode: "signin" 
               </button>
             </span>
           </label>
+          {isSignIn && <Link href="/forgot-password" className="auth-forgot">Forgot password?</Link>}
           {!isSignIn && (
             <label className="field">
               <span>Confirm password</span>

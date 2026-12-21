@@ -36,7 +36,7 @@ const ACTIVITIES: Record<string, string> = {
   deleteTrackingCampaign: "Deleted prompt tracking campaign", snapshotWebsiteNow: "Saved website snapshot",
   createReportLink: "Created share link", updateSeoAction: "Updated SEO plan action", saveSeoSources: "Changed Windsor.ai accounts",
   signIn: "Signed in", signOut: "Signed out", signInFailed: "Failed sign-in",
-  updateProfile: "Updated profile details", changePassword: "Changed password",
+  updateProfile: "Updated profile details", changePassword: "Changed password", passwordResetAsked: "Asked for a password reset email", passwordReset: "Set a new password from the reset email",
   createUser: "Added user", setUserRole: "Changed user role", removeUser: "Removed user", resetUserPassword: "Reset user password",
 };
 // Pages, for "Opened …" entries in the activity log.

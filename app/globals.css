@@ -274,6 +274,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .auth-message { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); }
 .auth-message .check { background: var(--accent); color: var(--on-accent); }
 .auth-message p { margin: 0; }
+.auth-forgot { justify-self: end; margin-top: -6px; font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.auth-forgot:hover { text-decoration: underline; }
 .auth-switch { margin: 24px 0 0; text-align: center; color: var(--text-secondary); }
 .auth-switch a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .auth-switch a:hover { text-decoration: underline; }
