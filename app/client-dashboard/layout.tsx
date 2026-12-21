@@ -2,7 +2,7 @@ import "../(dashboard)/agency/agency.css";
 import "../(dashboard)/agency/leads/leads.css";
 import "./client-dashboard.css";
 import { redirect } from "next/navigation";
-import { db } from "@/lib/supabase";
+import { getLiClient } from "@/lib/lead-intel";
 import { currentProfile } from "@/lib/users";
 import ClientDashboardBar from "../components/ClientDashboardBar";
 
@@ -13,13 +13,11 @@ export default async function ClientDashboardLayout({ children }: { children: Re
   const me = await currentProfile();
   if (!me) redirect("/login?next=/client-dashboard");
   if (me.role !== "client") redirect("/agency/leads"); // staff use Lead intelligence
-  const { data: client } = me.li_client_id
-    ? await db().from("li_clients").select("name, website").eq("id", me.li_client_id).maybeSingle()
-    : { data: null };
-  const title = (client?.name as string | undefined) ?? "Lead dashboard";
+  const client = me.li_client_id ? await getLiClient(me, me.li_client_id).catch(() => null) : null;
+  const title = client?.name || "Client dashboard";
   return (
     <div className="cd-page">
-      <ClientDashboardBar title={title} sub={(client?.website as string | null) ?? undefined} initials={initials(title)} who={me.full_name?.trim() || me.email} />
+      <ClientDashboardBar title={title} sub={client?.website || undefined} initials={initials(title)} who={me.full_name?.trim() || me.email} />
       <main className="cd-main">{children}</main>
     </div>
   );

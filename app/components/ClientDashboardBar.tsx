@@ -12,7 +12,7 @@ export default function ClientDashboardBar({ title, sub, initials, who }: { titl
     <header className="cd-bar">
       <div className="cd-brand">
         <span className="li-avatar" aria-hidden="true">{initials}</span>
-        <div><b>{title}</b><span>{sub ? `${sub} · ` : ""}Lead dashboard</span></div>
+        <div><b>{title}</b><span>{sub ? `${sub} · ` : ""}Client dashboard</span></div>
       </div>
       <nav className="cd-tabs" aria-label="Client dashboard">
         {tabs.map((t) => <Link key={t.href} href={t.href} className={path === t.href ? "on" : ""} aria-current={path === t.href ? "page" : undefined}>{t.label}</Link>)}

@@ -4,7 +4,7 @@ import { currentProfile } from "@/lib/users";
 import LeadIntelClient from "../components/LeadIntelClient";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Lead dashboard · RyzeIQ" };
+export const metadata = { title: "Client dashboard · RyzeIQ" };
 
 const Notice = ({ title, text }: { title: string; text: string }) => (
   <section className="card empty-state"><h2>{title}</h2><p className="note">{text}</p></section>
