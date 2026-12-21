@@ -117,6 +117,9 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
     })
     .filter((p) => p.any && (isManager || p.id === meId))
     .sort((a, b) => b.wonValue - a.wonValue || b.won - a.won || b.leads - a.leads);
+  // Star performer: most revenue won in the chosen period (everyone tied at the top; none if ₹0).
+  const topRevenue = people[0]?.wonValue ?? 0;
+  const isStar = (p: { wonValue: number }) => topRevenue > 0 && p.wonValue === topRevenue;
 
   const shown = inPeriod.filter((l) =>
     (stageFilter === "all" || (stageFilter === "open" ? isOpen(l) : l.stage === stageFilter)) && (person === "all" || l.owner === person));
@@ -245,8 +248,8 @@ export default function SalesOverview({ leads, team, meId, isManager, currency }
                   <thead><tr><th>Salesperson</th><th>New leads</th><th>Calls</th><th>Proposals</th><th>Won</th><th>Conversion</th><th>Revenue won</th><th>Open pipeline</th></tr></thead>
                   <tbody>
                     {people.map((p) => (
-                      <tr key={p.id}>
-                        <td><span className="tt-who"><span className="ag-avatar ag-avatar-sm">{initials(p.name)}</span>{p.name}</span></td>
+                      <tr key={p.id} className={isStar(p) ? "sl-star-row" : undefined}>
+                        <td><span className="tt-who"><span className="ag-avatar ag-avatar-sm">{initials(p.name)}</span>{p.name}{isStar(p) && <span className="sl-star" title={`Most revenue won · ${periodLabel}`}>★ Star performer</span>}</span></td>
                         <td>{p.leads}</td><td>{p.calls}</td><td>{p.proposals}</td><td>{p.won}</td>
                         <td>{p.conversion === null ? "–" : `${p.conversion}%`}</td>
                         <td><b>{money(p.wonValue)}</b></td>
