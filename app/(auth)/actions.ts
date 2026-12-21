@@ -26,7 +26,8 @@ export async function signIn(_prev: AuthState, form: FormData): Promise<AuthStat
     return { error: friendly(error.message), email };
   }
   await writeLog({ id: data.user.id, email: data.user.email ?? email }, "signIn", { email });
-  redirect(safeNext(form.get("next")));
+  // No page asked for: the person's start page (/start, see proxy.ts).
+  redirect(form.get("next") ? safeNext(form.get("next")) : "/start");
 }
 
 export async function signUp(_prev: AuthState, form: FormData): Promise<AuthState> {

@@ -35,5 +35,8 @@ export function canOpen(w: Who, path: string): boolean {
   return w.department === "marketing";
 }
 
-// Where someone lands when they open a page they can't see (or the home page).
-export const homeFor = (w: Who) => (canOpen(w, "/") ? "/" : "/agency/tasks");
+// Where someone starts when they open the portal or sign in (and lands on a page they can't see):
+// owners and admins the Agency dashboard, account managers Client overview, Marketing the
+// Visibility overview, everyone else Task management.
+export const homeFor = (w: Who) =>
+  isManager(w) ? "/agency" : w.role === "account_manager" ? "/agency/clients" : canOpen(w, "/") ? "/" : "/agency/tasks";

@@ -46,6 +46,13 @@ function claudeConnector(request: NextRequest): NextResponse | null {
   return null;
 }
 
+// The portal's address opened in the browser (not a move inside RyzeIQ, such as "+ New analysis").
+function openedFresh(request: NextRequest) {
+  const h = request.headers;
+  return request.method === "GET" && !request.nextUrl.search && h.get("sec-fetch-mode") === "navigate"
+    && h.get("sec-fetch-site") !== "same-origin" && !h.has("rsc") && !h.has("next-router-state-tree");
+}
+
 export async function proxy(request: NextRequest) {
   const connector = claudeConnector(request);
   if (connector) return connector;
@@ -85,8 +92,11 @@ export async function proxy(request: NextRequest) {
     redirectTo = new URL("/login", request.url);
     const target = path + request.nextUrl.search;
     if (target !== "/") redirectTo.searchParams.set("next", target);
-  } else if (user && (path === "/login" || path === "/signup")) {
-    redirectTo = new URL("/", request.url);
+  } else if (user && (path === "/login" || path === "/signup" || path === "/start" || (path === "/" && openedFresh(request)))) {
+    // Opening the portal (typed address, bookmark, link from elsewhere) or just signed in: start page.
+    const who = await whoIs(user.id).catch(() => null);
+    const home = who ? homeFor(who) : "/";
+    if (path !== "/" || home !== "/") redirectTo = new URL(home, request.url);
   } else if (user && request.method === "GET" && !SKIP_ACCESS.some((p) => path.startsWith(p))) {
     // Departments see only their part of RyzeIQ: every page load and in-app move is checked here.
     const who = await whoIs(user.id).catch(() => null);
