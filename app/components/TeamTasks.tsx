@@ -133,8 +133,8 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                 </span>
                 <span className="tt-stats">
                   <span><b>{p.open}</b>Open</span>
-                  <span className={p.late ? "is-late" : ""}><b>{p.late}</b>Late</span>
-                  <span><b>{p.done}</b>Done</span>
+                  <span className={`tt-stat-late${p.late ? " is-late" : ""}`}><b>{p.late}</b>Late</span>
+                  <span className="tt-stat-done"><b>{p.done}</b>Done</span>
                 </span>
                 <span className="tt-person-clients" title={p.handles.join(", ")}>
                   {p.handles.length ? <>{p.handles.slice(0, 2).join(", ")}{p.handles.length > 2 && <span className="muted"> +{p.handles.length - 2} more</span>}</> : <span className="muted">No clients yet</span>}
