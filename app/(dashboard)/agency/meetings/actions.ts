@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { canUseMeetings, disconnectFathom, listMeetingsFor, meetingRecording, shareFathomMeeting, sharedMeetingDetail } from "@/lib/fathom";
+import { addPeopleToShared, canUseMeetings, disconnectFathom, listMeetingsFor, meetingRecording, shareFathomMeeting, sharedMeetingDetail } from "@/lib/fathom";
 import type { FathomMeeting, TranscriptLine } from "@/lib/fathom-shared";
 import { currentProfile } from "@/lib/users";
 
@@ -43,6 +43,19 @@ export async function shareMeeting(of: string, meeting: Omit<FathomMeeting, "sha
   try {
     const profile = await me(to.length ? "shareFathomMeeting" : "unshareFathomMeeting", { title: meeting.title });
     const shared_with = await shareFathomMeeting(profile, String(of), meeting, Array.isArray(to) ? to.map(String) : []);
+    revalidatePath("/agency/meetings");
+    revalidatePath("/agency/meeting-details");
+    return { ok: true, shared_with };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// Shares a meeting that was shared with me with more people.
+export async function shareSavedMeeting(id: string, to: string[]): Promise<Result<{ shared_with: string[] }>> {
+  try {
+    const profile = await me("shareFathomMeeting", { id });
+    const shared_with = await addPeopleToShared(profile, String(id), Array.isArray(to) ? to.map(String) : []);
     revalidatePath("/agency/meetings");
     revalidatePath("/agency/meeting-details");
     return { ok: true, shared_with };

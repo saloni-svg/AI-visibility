@@ -23,6 +23,8 @@ export function canOpen(w: Who, path: string): boolean {
   const a = area(path);
   // Meetings (Fathom): the owner (everyone's meetings) and account managers (their own) only.
   if (path.startsWith("/agency/meetings")) return w.role === "owner" || w.role === "account_manager";
+  // Meeting details: meetings shared with me. Account managers see those under Meetings › All instead.
+  if (path.startsWith("/agency/meeting-details")) return w.role !== "account_manager";
   if (a === "clients") return w.role === "account_manager" || isManager(w); // owners and admins: every client
   // Account managers: Monthly reports and Lead intelligence, for their own clients only.
   if (w.role === "account_manager" && (path.startsWith("/monthly-reports") || path.startsWith("/agency/leads"))) return true;

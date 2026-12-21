@@ -234,6 +234,21 @@ export async function shareFathomMeeting(me: Profile, of: string, meeting: Omit<
   return ids;
 }
 
+// Shares a meeting that was shared with me with more people. Only adds: the people it was already
+// shared with stay. (The person who took it and the owner can change the list from their own view.)
+export async function addPeopleToShared(me: Profile, id: string, to: string[]) {
+  const { data } = await db().from("fathom_meetings").select("owner_id, shared_with").eq("id", id).maybeSingle();
+  const current = ((data?.shared_with as string[]) ?? []);
+  if (!data || (!current.includes(me.id) && data.owner_id !== me.id && !isOwner(me))) throw new Error("This meeting isn't shared with you.");
+  const allowed = new Set((await teamToShareWith()).map((a) => a.id).filter((x) => x !== data.owner_id));
+  const add = [...new Set(to)].filter((x) => allowed.has(x) && !current.includes(x));
+  if (!add.length) throw new Error("Choose who to share it with.");
+  const shared_with = [...current, ...add];
+  const { error } = await db().from("fathom_meetings").update({ shared_with }).eq("id", id);
+  if (error) throw error;
+  return shared_with;
+}
+
 const LIST_COLS = "id, owner_id, recording_id, title, started_at, ended_at, invitees, fathom_url, shared_with, shared_at";
 
 // Meetings shared with this person (newest first), with who shared them.
