@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/activity";
-import { addPeopleToShared, canUseMeetings, disconnectFathom, listMeetingsFor, meetingRecording, shareFathomMeeting, sharedMeetingDetail } from "@/lib/fathom";
+import { addPeopleToShared, canUseMeetings, disconnectFathom, hideFathomMeeting, listMeetingsFor, meetingRecording, shareFathomMeeting, sharedMeetingDetail } from "@/lib/fathom";
 import type { FathomMeeting, TranscriptLine } from "@/lib/fathom-shared";
 import { currentProfile } from "@/lib/users";
 
@@ -59,6 +59,19 @@ export async function shareSavedMeeting(id: string, to: string[]): Promise<Resul
     revalidatePath("/agency/meetings");
     revalidatePath("/agency/meeting-details");
     return { ok: true, shared_with };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// Meetings › Delete: removes the meeting from RyzeIQ (not from Fathom).
+export async function deleteMeeting(of: string, recordingId: number, title: string): Promise<Result> {
+  try {
+    const profile = await me("deleteFathomMeeting", { title });
+    await hideFathomMeeting(profile, String(of), Number(recordingId));
+    revalidatePath("/agency/meetings");
+    revalidatePath("/agency/meeting-details");
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }

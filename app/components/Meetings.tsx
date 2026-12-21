@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { FathomMeeting, Invitee, Person, SharedMeeting, TranscriptLine } from "@/lib/fathom-shared";
 import Icon from "./Icon";
-import { disconnectMyFathom, loadMeeting, loadMeetings, shareMeeting, shareSavedMeeting } from "../(dashboard)/agency/meetings/actions";
+import { deleteMeeting, disconnectMyFathom, loadMeeting, loadMeetings, shareMeeting, shareSavedMeeting } from "../(dashboard)/agency/meetings/actions";
 
 type Flash = { ok: boolean; text: string } | null;
 type Opened = { title: string; started: string | null; ended: string | null; url: string | null; ref: { recording_id: number; of: string } | { id: string }; by?: string };
@@ -143,7 +143,8 @@ export default function Meetings({ meId, connected, configured, owner, people: w
                       <MeetingRow key={`${r.m.owner_id}-${r.m.recording_id}`} m={r.m} team={team} showOwner={owner}
                         onOpen={() => setOpen({ title: r.m.title, started: r.m.started_at, ended: r.m.ended_at, url: r.m.url, ref: { recording_id: r.m.recording_id, of: r.m.owner_id }, by: owner && r.m.owner_id !== meId ? r.m.owner_name : undefined })}
                         onShared={(ids2, text) => { const m = r.m; setMeetings((x) => x.map((y) => (y.owner_id === m.owner_id && y.recording_id === m.recording_id ? { ...y, shared_with: ids2 } : y))); setMsg({ ok: true, text }); }}
-                        onError={(text) => setMsg({ ok: false, text })} />
+                        onError={(text) => setMsg({ ok: false, text })}
+                        onDeleted={(text) => { const m = r.m; setMeetings((x) => x.filter((y) => !(y.owner_id === m.owner_id && y.recording_id === m.recording_id))); setMsg({ ok: true, text }); }} />
                     ) : (
                       <SharedRow key={r.m.id} m={r.m} team={team.filter((t) => t.id !== r.m.owner_id)}
                         onOpen={() => setOpen({ title: r.m.title, started: r.m.started_at, ended: r.m.ended_at, url: r.m.fathom_url, ref: { id: r.m.id }, by: r.m.shared_by })}
@@ -175,7 +176,16 @@ export function MeetingDetails({ shared }: { shared: SharedMeeting[] }) {
   );
 }
 
-function MeetingRow({ m, team, showOwner, onOpen, onShared, onError }: { m: FathomMeeting; team: Person[]; showOwner: boolean; onOpen: () => void; onShared: (ids: string[], text: string) => void; onError: (text: string) => void }) {
+function MeetingRow({ m, team, showOwner, onOpen, onShared, onError, onDeleted }: { m: FathomMeeting; team: Person[]; showOwner: boolean; onOpen: () => void; onShared: (ids: string[], text: string) => void; onError: (text: string) => void; onDeleted: (text: string) => void }) {
+  const [deleting, startDelete] = useTransition();
+  function remove() {
+    if (!confirm(`Delete "${m.title}" from RyzeIQ?${m.shared_with.length ? " The people it's shared with will lose it too." : ""} The recording stays in Fathom.`)) return;
+    startDelete(async () => {
+      const r = await safe(() => deleteMeeting(m.owner_id, m.recording_id, m.title));
+      if ("error" in r) return onError(r.error);
+      onDeleted(`Deleted "${m.title}".`);
+    });
+  }
   const names = new Map(team.map((a) => [a.id, a.name]));
   const sharedNames = m.shared_with.map((id) => names.get(id)).filter(Boolean) as string[];
   return (
@@ -190,6 +200,7 @@ function MeetingRow({ m, team, showOwner, onOpen, onShared, onError }: { m: Fath
         <button type="button" className="btn-secondary" onClick={onOpen}>View</button>
         <SharePicker m={m} team={team.filter((t) => t.id !== m.owner_id)} onShared={onShared} onError={onError}
           saveTo={(ids) => { const { shared_with: _s, owner_id, owner_name: _n, ...meeting } = m; return shareMeeting(owner_id, meeting, ids); }} />
+        <button type="button" className="btn-secondary mt-delete" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete"}</button>
       </div>
     </li>
   );

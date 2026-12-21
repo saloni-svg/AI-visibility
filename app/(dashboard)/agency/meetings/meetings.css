@@ -73,3 +73,5 @@
 .mt-share-opt span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-share-role { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
 .mt-share-box .mt-find { height: 32px; font-size: 13px; }
+.mt-actions .mt-delete { color: var(--bad, #b42318); }
+.mt-actions .mt-delete:hover { border-color: var(--bad, #b42318); background: var(--bad-soft, #fdecec); }

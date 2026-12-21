@@ -111,7 +111,12 @@ const iso = (v: unknown) => (typeof v === "string" && v ? v : null);
 export async function listFathomMeetings(userId: string, cursor: string | null): Promise<{ meetings: FathomMeeting[]; next: string | null }> {
   const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   const data = await fathom(userId, `/meetings${q}`);
-  const items: any[] = Array.isArray(data?.items) ? data.items : [];
+  // Meetings deleted from RyzeIQ (Meetings › Delete) are left out.
+  const all: any[] = Array.isArray(data?.items) ? data.items : [];
+  const allIds = all.map((m) => Number(m.recording_id)).filter(Number.isFinite);
+  const { data: gone } = allIds.length ? await db().from("fathom_hidden").select("recording_id").eq("owner_id", userId).in("recording_id", allIds) : { data: [] };
+  const hidden = new Set((gone ?? []).map((g) => Number(g.recording_id)));
+  const items = all.filter((m) => !hidden.has(Number(m.recording_id)));
   const ids = items.map((m) => Number(m.recording_id)).filter(Number.isFinite);
   const { data: shared } = ids.length
     ? await db().from("fathom_meetings").select("recording_id, shared_with").eq("owner_id", userId).in("recording_id", ids)
@@ -247,6 +252,17 @@ export async function addPeopleToShared(me: Profile, id: string, to: string[]) {
   const { error } = await db().from("fathom_meetings").update({ shared_with }).eq("id", id);
   if (error) throw error;
   return shared_with;
+}
+
+// Deletes a meeting from RyzeIQ: it no longer shows in Meetings for anyone, and its shared copy
+// (summary and transcript) is removed. The recording itself stays in Fathom.
+export async function hideFathomMeeting(me: Profile, of: string, recordingId: number) {
+  await mayOpen(me, of);
+  if (!Number.isSafeInteger(recordingId) || recordingId <= 0) throw new Error("Unknown meeting.");
+  const { error } = await db().from("fathom_hidden").upsert({ owner_id: of, recording_id: recordingId, hidden_by: me.id });
+  if (missingTable(error)) throw new Error("Run supabase/migrations/0037_fathom_hidden.sql in the Supabase SQL editor first.");
+  if (error) throw error;
+  await db().from("fathom_meetings").delete().eq("owner_id", of).eq("recording_id", recordingId);
 }
 
 const LIST_COLS = "id, owner_id, recording_id, title, started_at, ended_at, invitees, fathom_url, shared_with, shared_at";
