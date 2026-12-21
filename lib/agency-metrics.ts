@@ -21,7 +21,7 @@ export type PeriodStats = {
   activeAtStart: number; activeNow: number; newClients: number; churned: number;
   churnRate: number | null; retentionRate: number | null; netGrowth: number; growthRate: number | null;
   newNames: string[]; churnedNames: string[];
-  // Clients we worked with during the period: average months from start to end (still with us: to today).
+  // Clients we had when the period began: average months from start to end (still with us: to today).
   avgLifetimeMonths: number | null; lifetimeClients: number;
   // Clients that ended in the period: how long they stayed.
   endedLifetimeMonths: number | null;
@@ -46,8 +46,8 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
   const ended = clients.filter((c) => { const d = churnOf(c); return !!d && d > from && d <= today; });
   const activeAtStart = clients.filter((c) => activeOn(c, from)).length;
   const activeNow = clients.filter((c) => activeOn(c, today)).length;
-  // With us at some point in the period: started by its end, and not ended before it began.
-  const during = clients.filter((c) => startOf(c) <= today && (!churnOf(c) || churnOf(c)! > from));
+  // Same group as churn and retention: the clients we already had when the period began.
+  const during = clients.filter((c) => activeOn(c, from));
   const lifetime = (c: AgencyClient) => months(startOf(c), churnOf(c) && churnOf(c)! <= today ? churnOf(c)! : today);
   return {
     days, from, to: today, activeAtStart, activeNow, newClients: started.length, churned: ended.length,
