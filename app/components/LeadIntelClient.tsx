@@ -268,7 +268,8 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       if (pday != null) prun += pday;
       return { ...p, day, total: future ? null : run, prevTotal: pday != null ? prun : null };
     });
-    const hasPrev = rows.some((r) => r.prevTotal != null) && !!range.label;
+    // No comparison line when the period before had no leads (it would just lie flat on zero).
+    const hasPrev = !!range.label && rows.some((r) => (r.prevTotal ?? 0) > 0);
     const peak = Math.max(1, ...rows.map((r) => Math.max(r.total ?? 0, hasPrev ? r.prevTotal ?? 0 : 0)));
     const best = rows.reduce<(typeof rows)[number] | null>((m, r) => (r.day > (m?.day ?? 0) ? r : m), null);
     return { rows, hasPrev, peak, unit, best, every: Math.max(1, Math.ceil(rows.length / 8)) };
@@ -635,7 +636,17 @@ function AddLead({ clientId, team, onClose, onDone }: { clientId: string; team: 
 type GrowthRow = { label: string; tip: string; day: number; total: number | null; prevTotal: number | null };
 function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean; peak: number; unit: string; every: number }; prevName: string }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 600, H = 200, L = 30, R = 12, T = 10, B = 24;
+  // Drawn at the box's real size (no stretching), so it fills the card without blank space.
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 600, h: 200 });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.max(200, Math.round(e.contentRect.width)), h: Math.max(140, Math.round(e.contentRect.height)) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const W = size.w, H = size.h, L = 26, R = 8, T = 8, B = 20;
   const n = g.rows.length;
   const step = Math.max(1, Math.ceil(g.peak / 4));
   const top = step * 4;
@@ -653,15 +664,16 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
     setHover(Math.max(0, Math.min(n - 1, Math.round((px / (W - L - R)) * (n - 1)))));
   }
   return (
-    <div className="li-gl">
-      <svg viewBox={`0 0 ${W} ${H}`} className="li-gl-svg" role="img" aria-label={g.rows.filter((r) => r.total != null).map((r) => `${r.tip}: ${r.total} so far`).join("; ")}>
+    <>
+    <div className="li-gl" ref={box}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="li-gl-svg" role="img" aria-label={g.rows.filter((r) => r.total != null).map((r) => `${r.tip}: ${r.total} so far`).join("; ")}>
         {[0, 1, 2, 3, 4].map((k) => (
           <g key={k}>
             <line x1={L} x2={W - R} y1={y(k * step)} y2={y(k * step)} className="li-gl-grid" />
             <text x={L - 6} y={y(k * step) + 3.5} className="li-gl-ytext" textAnchor="end">{k * step}</text>
           </g>
         ))}
-        {g.rows.map((r, i) => (i % g.every === 0 || i === n - 1) && <text key={i} x={x(i)} y={H - 6} className="li-gl-xtext" textAnchor="middle">{r.label}</text>)}
+        {g.rows.map((r, i) => (i % g.every === 0 || i === n - 1) && <text key={i} x={x(i)} y={H - 5} className="li-gl-xtext" textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{r.label}</text>)}
         {area && <path d={area} className="li-gl-area" />}
         {g.hasPrev && <path d={`M${path(prev)}`} className="li-gl-prev" />}
         {curLine && <path d={`M${curLine}`} className="li-gl-cur" />}
@@ -676,17 +688,18 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
         <rect x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" onMouseMove={move} onMouseLeave={() => setHover(null)} />
       </svg>
       {h && (
-        <div className="li-gl-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
+        <div className="li-gl-tip" style={{ left: `clamp(70px, ${x(hover!)}px, calc(100% - 70px))` }}>
           <b>{h.tip}</b>
           {h.total != null ? <span>{h.day} new · <b>{h.total}</b> so far</span> : <span className="note">Still to come</span>}
           {g.hasPrev && h.prevTotal != null && <span className="note">{prevName}: {h.prevTotal} by this point</span>}
         </div>
       )}
+    </div>
       <p className="li-growth-legend">
         <span><i className="li-gl-key-cur" /> This period (total so far)</span>
         {g.hasPrev && <span><i className="li-gl-key-prev" /> {prevName.replace(/^./, (c) => c.toUpperCase())}</span>}
       </p>
-    </div>
+    </>
   );
 }
 
