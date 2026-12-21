@@ -96,7 +96,14 @@ export default function Meetings({ meId, connected, configured, owner, people: w
               <label className="mt-filter">Taken by
                 <select value={by} onChange={(e) => setBy(e.target.value)}>
                   <option value="all">Everyone</option>
-                  {who.map((p) => <option key={p.id} value={p.id} disabled={!p.connected}>{p.name}{p.connected ? "" : " (Fathom not connected)"}</option>)}
+                  {([["owner", "Owner"], ["account_manager", "Account managers"]] as const).map(([role, label]) => {
+                    const list = who.filter((p) => p.role === role);
+                    return list.length ? (
+                      <optgroup key={role} label={label}>
+                        {list.map((p) => <option key={p.id} value={p.id} disabled={!p.connected}>{p.name}{p.id === meId ? " (you)" : ""}{p.connected ? "" : " (Fathom not connected)"}</option>)}
+                      </optgroup>
+                    ) : null;
+                  })}
                 </select>
               </label>
             ) : <span className="mt-status"><Icon name="check" size={14} /> Connected to Fathom</span>}

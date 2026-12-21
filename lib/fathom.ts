@@ -161,15 +161,15 @@ export async function teamToShareWith() {
 
 // People whose meetings this person may open: an account manager only themselves; the owner every
 // owner and account manager who connected Fathom.
-export async function meetingPeople(me: Profile): Promise<{ id: string; name: string; connected: boolean }[]> {
+export async function meetingPeople(me: Profile): Promise<{ id: string; name: string; role: string; connected: boolean }[]> {
   if (!canUseMeetings(me)) return [];
-  if (!isOwner(me)) return [{ id: me.id, name: nameOf(me), connected: true }];
+  if (!isOwner(me)) return [{ id: me.id, name: nameOf(me), role: me.role, connected: true }];
   const [{ data: people }, { data: conns }] = await Promise.all([
     db().from("profiles").select("id, email, full_name, role").in("role", ["owner", "account_manager"]),
     db().from("fathom_connections").select("user_id"),
   ]);
   const on = new Set((conns ?? []).map((c) => c.user_id as string));
-  return (people ?? []).map((p) => ({ id: p.id as string, name: (p.id === me.id ? "Me" : nameOf(p as { full_name: string | null; email: string })), connected: on.has(p.id as string) }))
+  return (people ?? []).map((p) => ({ id: p.id as string, name: nameOf(p as { full_name: string | null; email: string }), role: p.role as string, connected: on.has(p.id as string) }))
     .sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id) || a.name.localeCompare(b.name));
 }
 
