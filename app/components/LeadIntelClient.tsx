@@ -231,40 +231,48 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }
 
   // The dark box's summary: where leads come from, how good they are, calls answered, busiest day.
-  // Lead growth chart: leads per day (this / last month), per week (90 days) or per month (all time),
-  // online and calls stacked.
+  // Lead growth: running total of leads through the period (per day; per week for 90 days; per month
+  // for all time), with the period before as a dashed line at the same point, to see if we're ahead.
   const growth = useMemo(() => {
     if (!now) return null;
-    const end = Number.isFinite(range.to) ? range.to : now;
-    const start = range.from || (all.length ? Date.parse(all[all.length - 1].received_at) : now);
-    type B = { label: string; tip: string; from: number; to: number; online: number; calls: number };
-    const out: B[] = [];
+    type P = { label: string; tip: string; from: number; to: number; pFrom: number | null; pTo: number | null };
+    const pts: P[] = [];
     const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleDateString("en-GB", o);
+    let unit = "day";
     if (period === "month" || period === "last_month") {
-      for (let d = new Date(start); +d < end; d.setDate(d.getDate() + 1)) {
-        const a = +d, b = +new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-        out.push({ label: String(d.getDate()), tip: fmt(a, { day: "numeric", month: "short" }), from: a, to: b, online: 0, calls: 0 });
+      const first = new Date(range.from), y = first.getFullYear(), mo = first.getMonth();
+      const days = new Date(y, mo + 1, 0).getDate(), prevDays = new Date(y, mo, 0).getDate();
+      for (let d = 1; d <= days; d++) {
+        const a = +new Date(y, mo, d), b = +new Date(y, mo, d + 1);
+        pts.push({ label: String(d), tip: fmt(a, { day: "numeric", month: "short" }), from: a, to: b,
+          pFrom: d <= prevDays ? +new Date(y, mo - 1, d) : null, pTo: d <= prevDays ? +new Date(y, mo - 1, d + 1) : null });
       }
     } else if (period === "d90") {
-      for (let a = start; a < end; a += 7 * DAY) out.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, end), online: 0, calls: 0 });
+      unit = "week";
+      for (let a = range.from; a < now; a += 7 * DAY) pts.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, now + 1), pFrom: a - 90 * DAY, pTo: Math.min(a + 7 * DAY, now + 1) - 90 * DAY });
     } else {
-      const s0 = new Date(start), e0 = new Date(end);
-      let d = new Date(Math.max(+new Date(s0.getFullYear(), s0.getMonth(), 1), +new Date(e0.getFullYear(), e0.getMonth() - 23, 1)));
-      for (; +d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-        const a = +d, b = +new Date(d.getFullYear(), d.getMonth() + 1, 1);
-        out.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: b, online: 0, calls: 0 });
+      unit = "month";
+      const oldest = all.length ? new Date(all[all.length - 1].received_at) : new Date(now), e0 = new Date(now);
+      for (let d = new Date(Math.max(+new Date(oldest.getFullYear(), oldest.getMonth(), 1), +new Date(e0.getFullYear(), e0.getMonth() - 23, 1))); +d <= now; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        const a = +d;
+        pts.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: +new Date(d.getFullYear(), d.getMonth() + 1, 1), pFrom: null, pTo: null });
       }
     }
-    for (const l of inPeriod) {
-      const t = Date.parse(l.received_at);
-      const b = out.find((x) => t >= x.from && t < x.to);
-      if (b) { if (isCall(l)) b.calls++; else b.online++; }
-    }
-    const peak = Math.max(1, ...out.map((b) => b.online + b.calls));
-    const every = Math.max(1, Math.ceil(out.length / 12)); // at most ~12 labels under the bars
-    const best = out.reduce<B | null>((m, b) => (!m || b.online + b.calls > m.online + m.calls ? b : m), null);
-    return { bars: out, peak, every, best: best && best.online + best.calls ? best : null, unit: period === "d90" ? "week" : period === "all" ? "month" : "day" };
-  }, [now, range, period, all, inPeriod]);
+    const count = (a: number, b: number) => all.filter((l) => { const t = Date.parse(l.received_at); return t >= a && t < b; }).length;
+    let run = 0, prun = 0;
+    const rows = pts.map((p) => {
+      const future = p.from > now;
+      const day = future ? 0 : count(p.from, p.to);
+      run += day;
+      const pday = p.pFrom != null && p.pTo != null ? count(p.pFrom, p.pTo) : null;
+      if (pday != null) prun += pday;
+      return { ...p, day, total: future ? null : run, prevTotal: pday != null ? prun : null };
+    });
+    const hasPrev = rows.some((r) => r.prevTotal != null) && !!range.label;
+    const peak = Math.max(1, ...rows.map((r) => Math.max(r.total ?? 0, hasPrev ? r.prevTotal ?? 0 : 0)));
+    const best = rows.reduce<(typeof rows)[number] | null>((m, r) => (r.day > (m?.day ?? 0) ? r : m), null);
+    return { rows, hasPrev, peak, unit, best, every: Math.max(1, Math.ceil(rows.length / 8)) };
+  }, [now, range, period, all]);
   const trend = change(inPeriod.length, prev.length, range.label);
   const problems = alerts.filter((a) => a.tone === "bad");
 
@@ -316,31 +324,16 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         <section className="card li-growth">
           <div className="li-sec-head">
             <h2>Lead growth</h2>
-            <span className="note">{PERIODS[period]} · leads per {growth?.unit ?? "day"}</span>
+            <span className="note">{PERIODS[period]} · total so far, {growth?.unit === "day" ? "day by day" : `${growth?.unit ?? "day"} by ${growth?.unit ?? "day"}`}</span>
           </div>
           <div className="li-growth-top">
             <b>{inPeriod.length}</b>
             <span>
               {trend.text && <span className={`li-growth-trend is-${trend.tone}`}>{trend.text}</span>}
-              {growth?.best && <span className="note">Best {growth.unit}: {growth.best.tip} ({growth.best.online + growth.best.calls})</span>}
+              {growth?.best && <span className="note">Best {growth.unit}: {growth.best.tip} ({growth.best.day} lead{growth.best.day === 1 ? "" : "s"})</span>}
             </span>
           </div>
-          {growth && growth.bars.length > 0 ? (
-            <>
-              <div className="li-growth-chart" role="img" aria-label={growth.bars.map((b) => `${b.tip}: ${b.online + b.calls}`).join("; ")}>
-                {growth.bars.map((b, i) => (
-                  <div key={b.from} className="li-growth-col" title={`${b.tip}: ${b.online + b.calls} lead${b.online + b.calls === 1 ? "" : "s"}${b.calls ? ` (${b.online} online, ${b.calls} calls)` : ""}`}>
-                    <div className="li-growth-bar">
-                      {b.calls > 0 && <span className="li-g-calls" style={{ height: `${(b.calls / growth.peak) * 100}%` }} />}
-                      {b.online > 0 && <span className="li-g-online" style={{ height: `${(b.online / growth.peak) * 100}%` }} />}
-                    </div>
-                    <span className="li-growth-x">{i % growth.every === 0 ? b.label : ""}</span>
-                  </div>
-                ))}
-              </div>
-              <p className="li-growth-legend"><span><i className="li-g-online" /> Online leads</span><span><i className="li-g-calls" /> Calls</span></p>
-            </>
-          ) : <p className="note">No leads in this period yet.</p>}
+          {growth && growth.rows.length > 1 ? <GrowthLine g={growth} prevName={range.label} /> : <p className="note">No leads in this period yet.</p>}
         </section>
 
         <section className="card li-feed">
@@ -636,3 +629,64 @@ function AddLead({ clientId, team, onClose, onDone }: { clientId: string; team: 
     </div>
   );
 }
+
+// Lead growth line: running total (solid) and the period before at the same point (dashed), with a
+// hover line that shows that day's leads and both totals.
+type GrowthRow = { label: string; tip: string; day: number; total: number | null; prevTotal: number | null };
+function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean; peak: number; unit: string; every: number }; prevName: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 600, H = 200, L = 30, R = 12, T = 10, B = 24;
+  const n = g.rows.length;
+  const step = Math.max(1, Math.ceil(g.peak / 4));
+  const top = step * 4;
+  const x = (i: number) => L + (i / Math.max(1, n - 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - v / top) * (H - T - B);
+  const path = (vals: (number | null)[]) => vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean).join(" L");
+  const cur = g.rows.map((r) => r.total), prev = g.rows.map((r) => r.prevTotal);
+  const lastCur = cur.reduce<number>((m, v, i) => (v != null ? i : m), 0);
+  const curLine = path(cur);
+  const area = curLine ? `M${x(0)},${y(0)} L${curLine} L${x(lastCur)},${y(0)} Z` : "";
+  const h = hover != null ? g.rows[hover] : null;
+  function move(e: React.MouseEvent<SVGRectElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * (W - L - R);
+    setHover(Math.max(0, Math.min(n - 1, Math.round((px / (W - L - R)) * (n - 1)))));
+  }
+  return (
+    <div className="li-gl">
+      <svg viewBox={`0 0 ${W} ${H}`} className="li-gl-svg" role="img" aria-label={g.rows.filter((r) => r.total != null).map((r) => `${r.tip}: ${r.total} so far`).join("; ")}>
+        {[0, 1, 2, 3, 4].map((k) => (
+          <g key={k}>
+            <line x1={L} x2={W - R} y1={y(k * step)} y2={y(k * step)} className="li-gl-grid" />
+            <text x={L - 6} y={y(k * step) + 3.5} className="li-gl-ytext" textAnchor="end">{k * step}</text>
+          </g>
+        ))}
+        {g.rows.map((r, i) => (i % g.every === 0 || i === n - 1) && <text key={i} x={x(i)} y={H - 6} className="li-gl-xtext" textAnchor="middle">{r.label}</text>)}
+        {area && <path d={area} className="li-gl-area" />}
+        {g.hasPrev && <path d={`M${path(prev)}`} className="li-gl-prev" />}
+        {curLine && <path d={`M${curLine}`} className="li-gl-cur" />}
+        {cur[lastCur] != null && <circle cx={x(lastCur)} cy={y(cur[lastCur]!)} r={4.5} className="li-gl-dot" />}
+        {h && (
+          <g>
+            <line x1={x(hover!)} x2={x(hover!)} y1={T} y2={H - B} className="li-gl-cross" />
+            {h.total != null && <circle cx={x(hover!)} cy={y(h.total)} r={4.5} className="li-gl-dot" />}
+            {g.hasPrev && h.prevTotal != null && <circle cx={x(hover!)} cy={y(h.prevTotal)} r={4} className="li-gl-pdot" />}
+          </g>
+        )}
+        <rect x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" onMouseMove={move} onMouseLeave={() => setHover(null)} />
+      </svg>
+      {h && (
+        <div className="li-gl-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
+          <b>{h.tip}</b>
+          {h.total != null ? <span>{h.day} new · <b>{h.total}</b> so far</span> : <span className="note">Still to come</span>}
+          {g.hasPrev && h.prevTotal != null && <span className="note">{prevName}: {h.prevTotal} by this point</span>}
+        </div>
+      )}
+      <p className="li-growth-legend">
+        <span><i className="li-gl-key-cur" /> This period (total so far)</span>
+        {g.hasPrev && <span><i className="li-gl-key-prev" /> {prevName.replace(/^./, (c) => c.toUpperCase())}</span>}
+      </p>
+    </div>
+  );
+}
+

@@ -269,3 +269,20 @@ html[data-theme="dark"] .li-table tr.li-gbp-row td { background: rgba(80, 130, 2
 .li-problems li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--bad-soft, #fdecec); border: 1px solid #f5c2c0; }
 .li-problems li div { display: grid; gap: 2px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .li-problems li b { color: var(--bad, #b42318); }
+
+/* Lead growth: line chart */
+html body .li-growth { padding: 18px 20px 14px; }
+.li-gl { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+.li-gl-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.li-gl-grid { stroke: var(--grid); stroke-width: 1; }
+.li-gl-ytext, .li-gl-xtext { font-size: 10px; fill: var(--text-muted); }
+.li-gl-area { fill: #5b5bd6; opacity: 0.1; }
+.li-gl-cur { fill: none; stroke: #5b5bd6; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.li-gl-prev { fill: none; stroke: var(--text-muted); stroke-width: 1.75; stroke-dasharray: 5 4; stroke-linejoin: round; }
+.li-gl-dot { fill: #5b5bd6; stroke: var(--surface, #fff); stroke-width: 2; }
+.li-gl-pdot { fill: var(--text-muted); stroke: var(--surface, #fff); stroke-width: 2; }
+.li-gl-cross { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.li-gl-tip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12); padding: 8px 10px; font-size: 12px; display: grid; gap: 2px; white-space: nowrap; z-index: 5; }
+.li-gl-key-cur, .li-gl-key-prev { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: 3px; border-radius: 0 !important; }
+.li-gl-key-cur { border-top: 2.5px solid #5b5bd6; }
+.li-gl-key-prev { border-top: 2px dashed var(--text-muted); }
