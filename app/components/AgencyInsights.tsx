@@ -51,7 +51,9 @@ export default function AgencyInsights({ clients, mine = false }: { clients: Age
           <Metric label="Retention rate" value={pct(p.retentionRate)} sub={p.newClients ? "100% minus churn rate" : "No new clients in the period"} />
           <Metric label="Net growth" value={`${p.netGrowth > 0 ? "+" : ""}${p.netGrowth}`} sub={p.growthRate == null ? `${p.activeNow} active now` : `${pct(p.growthRate)} · ${p.activeNow} active now`} tone={p.netGrowth < 0 ? "bad" : p.netGrowth > 0 ? "good" : undefined} />
           <Metric label="Avg. client lifetime" value={p.avgLifetimeMonths != null ? `${p.avgLifetimeMonths} mo` : "–"}
-            sub={`Of the ${p.lifetimeClients} clients we had in the period, start to end date or today${p.endedLifetimeMonths != null ? ` · ended ones stayed ${p.endedLifetimeMonths} mo` : ""}`} />
+            sub={p.avgLifetimeMonths != null
+              ? `1 ÷ ${pct(p.churnRate)} churn × ${PERIODS.find((x) => x.key === period)!.label}${p.avgLifetimeMonths >= 24 ? ` · about ${Math.round(p.avgLifetimeMonths / 12 * 10) / 10} years` : ""}`
+              : p.newClients ? "No clients churned in the period" : "No new clients in the period"} />
         </div>
         <div className="ag-months" role="img" aria-label="New and churned clients per month, last 12 months">
           {m.monthly.map((r) => (

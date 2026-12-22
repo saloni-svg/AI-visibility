@@ -61,7 +61,10 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
     netGrowth: started.length - ended.length,
     growthRate: activeAtStart ? (activeNow - activeAtStart) / activeAtStart : null,
     newNames: started.map((c) => c.name), churnedNames: ended.map((c) => c.name),
-    avgLifetimeMonths: avgOf(during.map(lifetime)), lifetimeClients: during.length,
+    // Avg. client lifetime = 1 ÷ churn rate, in periods, turned into months: (new ÷ churned) × the
+    // period's length. No churned clients in the period: no estimate.
+    avgLifetimeMonths: started.length && ended.length ? Math.round((started.length / ended.length) * Math.round(days / 30.44) * 10) / 10 : null,
+    lifetimeClients: during.length,
     endedLifetimeMonths: avgOf(ended.map(lifetime)),
   };
 }
