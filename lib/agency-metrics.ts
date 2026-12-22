@@ -55,8 +55,9 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
   return {
     days, from, to: today, activeAtStart, activeNow, newClients: started.length, churned: ended.length,
     servedClients: during.length,
-    churnRate: during.length ? ended.length / during.length : null,
-    retentionRate: during.length ? 1 - ended.length / during.length : null,
+    // Churn rate = clients lost ÷ new clients won in the period (retention is the rest).
+    churnRate: started.length ? ended.length / started.length : null,
+    retentionRate: started.length ? Math.max(0, 1 - ended.length / started.length) : null,
     netGrowth: started.length - ended.length,
     growthRate: activeAtStart ? (activeNow - activeAtStart) / activeAtStart : null,
     newNames: started.map((c) => c.name), churnedNames: ended.map((c) => c.name),
