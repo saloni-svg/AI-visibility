@@ -29,6 +29,7 @@ export const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { label: "SEO agent", href: (d) => `/seo?domain=${d}`, match: "/seo" },
       { label: "Content agent", href: (d) => `/agent?domain=${d}`, match: "/agent" },
+      { label: "AI voice agent", href: () => "/voice-agent", match: "/voice-agent", always: true },
     ],
   },
   {

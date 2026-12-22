@@ -28,6 +28,8 @@ export function canOpen(w: Who, path: string): boolean {
   if (path.startsWith("/agency/meetings")) return w.role === "owner" || w.role === "account_manager";
   // Meeting details: meetings shared with me. Not for account managers (Meetings › All) or the owner (sees every meeting in Meetings).
   if (path.startsWith("/agency/meeting-details")) return w.role !== "account_manager" && w.role !== "owner";
+  // AI voice agent (Vapi calls): owners, admins and account managers.
+  if (path.startsWith("/voice-agent")) return isManager(w) || w.role === "account_manager";
   if (a === "clients") return true; // Client overview: everyone (team members see only clients shared with them)
   // Account managers: Monthly reports and Lead intelligence, for their own clients only.
   if (w.role === "account_manager" && (path.startsWith("/monthly-reports") || path.startsWith("/agency/leads"))) return true;
