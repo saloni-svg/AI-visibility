@@ -51,6 +51,7 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
   // Churn, retention and lifetime: every client we had during the period, the ones we started it
   // with plus the ones that joined (a client can join and leave in the same period).
   const during = clients.filter((c) => activeOn(c, from) || (startOf(c) > from && startOf(c) <= today));
+  const cohort = [...new Set([...started, ...ended])];
   const lifetime = (c: AgencyClient) => months(startOf(c), churnOf(c) && churnOf(c)! <= today ? churnOf(c)! : today);
   return {
     days, from, to: today, activeAtStart, activeNow, newClients: started.length, churned: ended.length,
@@ -61,10 +62,10 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
     netGrowth: started.length - ended.length,
     growthRate: activeAtStart ? (activeNow - activeAtStart) / activeAtStart : null,
     newNames: started.map((c) => c.name), churnedNames: ended.map((c) => c.name),
-    // Avg. client lifetime = 1 ÷ churn rate, in periods, turned into months: (new ÷ churned) × the
-    // period's length. No churned clients in the period: no estimate.
-    avgLifetimeMonths: started.length && ended.length ? Math.round((started.length / ended.length) * Math.round(days / 30.44) * 10) / 10 : null,
-    lifetimeClients: during.length,
+    // Avg. client lifetime: how long the period's new and churned clients actually stayed, from their
+    // start date to their end date (still with us: to today).
+    avgLifetimeMonths: avgOf(cohort.map(lifetime)),
+    lifetimeClients: cohort.length,
     endedLifetimeMonths: avgOf(ended.map(lifetime)),
   };
 }
