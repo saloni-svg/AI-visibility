@@ -232,8 +232,8 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }
 
   // The dark box's summary: where leads come from, how good they are, calls answered, busiest day.
-  // Lead growth: running total of leads through the period (per day; per week for 90 days; per month
-  // for all time), with the period before as a dashed line at the same point, to see if we're ahead.
+  // Lead growth: new leads in each day (this/last month), week (90 days), or month / year (all time),
+  // with the period before as a dashed line at the same point.
   const growth = useMemo(() => {
     if (!now) return null;
     type P = { label: string; tip: string; from: number; to: number; pFrom: number | null; pTo: number | null };
@@ -252,22 +252,27 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       unit = "week";
       for (let a = range.from; a < now; a += 7 * DAY) pts.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, now + 1), pFrom: a - 90 * DAY, pTo: Math.min(a + 7 * DAY, now + 1) - 90 * DAY });
     } else {
-      unit = "month";
+      // All time: the last 12 months, month by month; once leads go back more than 12 months, year by year.
       const oldest = all.length ? new Date(all[all.length - 1].received_at) : new Date(now), e0 = new Date(now);
-      for (let d = new Date(Math.max(+new Date(oldest.getFullYear(), oldest.getMonth(), 1), +new Date(e0.getFullYear(), e0.getMonth() - 23, 1))); +d <= now; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-        const a = +d;
-        pts.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: +new Date(d.getFullYear(), d.getMonth() + 1, 1), pFrom: null, pTo: null });
+      const span = (e0.getFullYear() - oldest.getFullYear()) * 12 + e0.getMonth() - oldest.getMonth() + 1;
+      if (span <= 12) {
+        unit = "month";
+        for (let k = 11; k >= 0; k--) {
+          const d = new Date(e0.getFullYear(), e0.getMonth() - k, 1), a = +d;
+          pts.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: +new Date(d.getFullYear(), d.getMonth() + 1, 1), pFrom: null, pTo: null });
+        }
+      } else {
+        unit = "year";
+        for (let yr = oldest.getFullYear(); yr <= e0.getFullYear(); yr++)
+          pts.push({ label: String(yr), tip: String(yr), from: +new Date(yr, 0, 1), to: +new Date(yr + 1, 0, 1), pFrom: null, pTo: null });
       }
     }
     const count = (a: number, b: number) => all.filter((l) => { const t = Date.parse(l.received_at); return t >= a && t < b; }).length;
-    let run = 0, prun = 0;
     const rows = pts.map((p) => {
       const future = p.from > now;
       const day = future ? 0 : count(p.from, p.to);
-      run += day;
       const pday = p.pFrom != null && p.pTo != null ? count(p.pFrom, p.pTo) : null;
-      if (pday != null) prun += pday;
-      return { ...p, day, total: future ? null : run, prevTotal: pday != null ? prun : null };
+      return { ...p, day, total: future ? null : day, prevTotal: pday };
     });
     // No comparison line when the period before had no leads (it would just lie flat on zero).
     const hasPrev = !!range.label && rows.some((r) => (r.prevTotal ?? 0) > 0);
@@ -327,7 +332,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         <section className="card li-growth">
           <div className="li-sec-head">
             <h2>Lead growth</h2>
-            <span className="note">{PERIODS[period]} · total so far, {growth?.unit === "day" ? "day by day" : `${growth?.unit ?? "day"} by ${growth?.unit ?? "day"}`}</span>
+            <span className="note">{PERIODS[period]} · leads per {growth?.unit ?? "day"}</span>
           </div>
           <div className="li-growth-top">
             <b>{inPeriod.length}</b>
@@ -640,8 +645,8 @@ function AddLead({ clientId, team, onClose, onDone }: { clientId: string; team: 
   );
 }
 
-// Lead growth line: running total (solid) and the period before at the same point (dashed), with a
-// hover line that shows that day's leads and both totals.
+// Lead growth line: leads in each day / week / month / year (solid, with a dot per point) and the
+// period before at the same point (dashed), with a hover line that shows both.
 type GrowthRow = { label: string; tip: string; day: number; total: number | null; prevTotal: number | null };
 function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean; peak: number; unit: string; every: number }; prevName: string }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -675,7 +680,7 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
   return (
     <>
     <div className="li-gl" ref={box}>
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="li-gl-svg" role="img" aria-label={g.rows.filter((r) => r.total != null).map((r) => `${r.tip}: ${r.total} so far`).join("; ")}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="li-gl-svg" role="img" aria-label={g.rows.filter((r) => r.total != null).map((r) => `${r.tip}: ${r.total}`).join("; ")}>
         {[0, 1, 2, 3, 4].map((k) => (
           <g key={k}>
             <line x1={L} x2={W - R} y1={y(k * step)} y2={y(k * step)} className="li-gl-grid" />
@@ -686,7 +691,7 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
         {area && <path d={area} className="li-gl-area" />}
         {g.hasPrev && <path d={`M${path(prev)}`} className="li-gl-prev" />}
         {curLine && <path d={`M${curLine}`} className="li-gl-cur" />}
-        {cur[lastCur] != null && <circle cx={x(lastCur)} cy={y(cur[lastCur]!)} r={4.5} className="li-gl-dot" />}
+        {cur.map((v, i) => v != null && <circle key={i} cx={x(i)} cy={y(v)} r={n > 40 ? 2.5 : 3.5} className="li-gl-pt" />)}
         {h && (
           <g>
             <line x1={x(hover!)} x2={x(hover!)} y1={T} y2={H - B} className="li-gl-cross" />
@@ -699,13 +704,13 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
       {h && (
         <div className="li-gl-tip" style={{ left: `clamp(70px, ${x(hover!)}px, calc(100% - 70px))` }}>
           <b>{h.tip}</b>
-          {h.total != null ? <span>{h.day} new · <b>{h.total}</b> so far</span> : <span className="note">Still to come</span>}
-          {g.hasPrev && h.prevTotal != null && <span className="note">{prevName}: {h.prevTotal} by this point</span>}
+          {h.total != null ? <span><b>{h.total}</b> lead{h.total === 1 ? "" : "s"}</span> : <span className="note">Still to come</span>}
+          {g.hasPrev && h.prevTotal != null && <span className="note">{prevName.replace(/^./, (c) => c.toUpperCase())}: {h.prevTotal}</span>}
         </div>
       )}
     </div>
       <p className="li-growth-legend">
-        <span><i className="li-gl-key-cur" /> This period (total so far)</span>
+        <span><i className="li-gl-key-cur" /> Leads per {g.unit}</span>
         {g.hasPrev && <span><i className="li-gl-key-prev" /> {prevName.replace(/^./, (c) => c.toUpperCase())}</span>}
       </p>
     </>
