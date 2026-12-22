@@ -2,7 +2,7 @@ import { db } from "./supabase";
 import { listDepartments } from "./departments";
 import type { Profile } from "./users";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
-import { deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
+import { deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, assigneesOf, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
 //   Owners and admins see every task (and can filter by department).
@@ -21,11 +21,12 @@ async function departments(): Promise<Map<string, Department | null>> {
   return new Map((data ?? []).map((p) => [p.id as string, (p.department ?? null) as Department | null]));
 }
 
-export function canSeeTask(me: Profile, t: Pick<AgencyTask, "assignee" | "created_by" | "department">, deptOf: Map<string, Department | null>) {
-  if (isManager(me) || t.assignee === me.id || t.created_by === me.id) return true;
+export function canSeeTask(me: Profile, t: Pick<AgencyTask, "assignee" | "assignees" | "created_by" | "department">, deptOf: Map<string, Department | null>) {
+  const people = assigneesOf(t);
+  if (isManager(me) || people.includes(me.id) || t.created_by === me.id) return true;
   const mine = me.department ?? null;
   if (!mine) return false;
-  return t.department === mine || (!!t.assignee && deptOf.get(t.assignee) === mine);
+  return t.department === mine || people.some((id) => deptOf.get(id) === mine);
 }
 export const canEditTask = (me: Profile) => isManager(me);
 export const canRemoveTask = (me: Profile) => isManager(me);
@@ -49,10 +50,12 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
   const title = text(raw.title, 200);
   if (!title) throw new Error("Write what needs to be done.");
   const uuid = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+  const assignees = [...new Set([...(Array.isArray(raw.assignees) ? raw.assignees : []), raw.assignee].map(uuid).filter((x): x is string => !!x))].slice(0, 30);
   return {
     title,
     client_id: uuid(raw.client_id),
-    assignee: uuid(raw.assignee),
+    assignee: assignees[0] ?? null,
+    assignees,
     department: typeof raw.department === "string" && /^[a-z0-9_]{1,40}$/.test(raw.department) ? raw.department : null,
     due_date: typeof raw.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.due_date) ? raw.due_date : null,
     notes: text(raw.notes, 2000),
@@ -63,6 +66,7 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
 
 // ---- Files (private storage bucket "task-files", migration 0028) ----
 const BUCKET = "task-files";
+const ASSIGNEES_SETUP = "Run supabase/migrations/0040_task_assignees.sql in the Supabase SQL editor to assign a task to more than one person.";
 const FILES_SETUP = "Run supabase/migrations/0028_task_files.sql in the Supabase SQL editor to attach files to tasks.";
 
 function cleanFiles(raw: unknown): TaskFile[] {
@@ -166,9 +170,15 @@ async function dropUnusedFiles(paths: string[]) {
 // Saving with files before migration 0028 was run: say what to do; without files, save as before.
 async function writeTask<T>(input: TaskInput, run: (row: Partial<TaskInput>) => PromiseLike<{ data: T | null; error: { message: string } | null }>) {
   let { data, error } = await run(input);
+  if (error && /assignees/.test(error.message)) {
+    // Migration 0040 not run yet: one person still saves as before.
+    if (input.assignees.length > 1) throw new Error(ASSIGNEES_SETUP);
+    const { assignees: _p, ...rest } = input;
+    ({ data, error } = await run(rest));
+  }
   if (error && /attachments/.test(error.message)) {
     if (input.attachments.length) throw new Error(FILES_SETUP);
-    const { attachments: _a, ...rest } = input;
+    const { attachments: _a, assignees: _p, ...rest } = input;
     ({ data, error } = await run(rest));
   }
   if (error) throw new Error(dbError(error.message));
@@ -185,7 +195,7 @@ async function addHistory(taskId: string, status: TaskStatus, note: string | nul
   await db().from("agency_task_history").insert({ task_id: taskId, status, note, changed_by: by });
 }
 
-// No department chosen: take the assigned person's department.
+// No department chosen: take the (first) assigned person's department.
 async function withDepartment(input: TaskInput): Promise<TaskInput> {
   if (input.department || !input.assignee) return input;
   return { ...input, department: (await departments()).get(input.assignee) ?? null };
@@ -199,10 +209,19 @@ async function visibleTask(me: Profile, id: string) {
 
 export type EmailOutcome = { to: string; sent: boolean; error?: string } | null;
 
+// Emails everyone in "who" (people newly given the task, not the person assigning it); one outcome for the form.
+async function emailAssignees(me: Profile, task: AgencyTask, who: string[]): Promise<EmailOutcome> {
+  const results = (await Promise.all(who.filter((id) => id !== me.id).map((id) => emailAssignee(me, task, id)))).filter((r): r is NonNullable<EmailOutcome> => !!r);
+  if (!results.length) return null;
+  const failed = results.filter((r) => !r.sent);
+  return failed.length
+    ? { to: failed.map((r) => r.to).join(", "), sent: false, error: failed[0].error }
+    : { to: results.map((r) => r.to).join(", "), sent: true };
+}
+
 // "A task was assigned to you": what, for which client, who assigned it, due date, notes, link.
-async function emailAssignee(me: Profile, task: AgencyTask): Promise<EmailOutcome> {
-  if (!task.assignee || task.assignee === me.id) return null;
-  const { data: person } = await db().from("profiles").select("email, full_name").eq("id", task.assignee).maybeSingle();
+async function emailAssignee(me: Profile, task: AgencyTask, personId: string): Promise<EmailOutcome> {
+  const { data: person } = await db().from("profiles").select("email, full_name").eq("id", personId).maybeSingle();
   if (!person?.email) return null;
   if (!emailReady()) return { to: person.email, sent: false, error: "Email isn't set up yet." };
   const client = task.client_id ? (await db().from("agency_clients").select("name").eq("id", task.client_id).maybeSingle()).data?.name ?? null : null;
@@ -237,7 +256,7 @@ export async function createTask(me: Profile, raw: TaskInput) {
   const task = await writeTask<AgencyTask>(input, (row) => db().from("agency_tasks")
     .insert({ ...row, status: "todo", status_at: now, status_by: me.id, created_by: me.id }).select("*").single());
   await addHistory(task.id, "todo", null, me.id);
-  return { task, email: await emailAssignee(me, task) };
+  return { task, email: await emailAssignees(me, task, assigneesOf(task)) };
 }
 
 export async function updateTask(me: Profile, id: string, raw: TaskInput) {
@@ -256,7 +275,8 @@ export async function updateTask(me: Profile, id: string, raw: TaskInput) {
   const kept = new Set(input.attachments.map((f) => f.path));
   await dropUnusedFiles((current.attachments ?? []).map((f) => f.path).filter((p) => !kept.has(p))).catch(() => null);
   // Given to someone new: email them.
-  return { task, email: task.assignee !== current.assignee ? await emailAssignee(me, task) : null };
+  const before = new Set(assigneesOf(current));
+  return { task, email: await emailAssignees(me, task, assigneesOf(task).filter((id) => !before.has(id))) };
 }
 
 export async function setTaskStatus(me: Profile, id: string, status: TaskStatus, note: string | null) {

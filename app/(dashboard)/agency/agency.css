@@ -360,3 +360,21 @@ html body .tt-table { min-width: 0; }
 html body .tt-stats .tt-stat-late { background: #fdecec; }
 html body .tt-stats .tt-stat-done { background: #e8f6ee; }
 html body .tt-stats .tt-stat-done b { color: #157347; }
+
+/* Task assigned to several people */
+.tt-people-list { display: inline-flex; flex-direction: column; gap: 6px; }
+.tt-assign { position: relative; }
+.tt-assign-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 5px 10px 5px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 400; text-align: left; cursor: pointer; }
+.tt-assign-btn > .muted { padding-left: 4px; }
+.tt-assign-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.tt-assign-caret { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+.tt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px 2px 2px; border-radius: 999px; background: var(--surface-muted, #f1f2f4); font-size: 13px; white-space: nowrap; }
+.tt-chip-x { color: var(--text-secondary); font-size: 11px; padding: 0 2px; cursor: pointer; }
+.tt-chip-x:hover { color: var(--text-primary); }
+.tt-assign-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: 280px; overflow: auto; margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+.tt-assign-list label { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; font-size: 14px; font-weight: 400; cursor: pointer; }
+.tt-assign-list label:hover, .tt-assign-list label.is-on { background: var(--surface-muted, #f1f2f4); }
+.tt-assign-list input { width: 16px; height: 16px; margin: 0; padding: 0; flex: none; accent-color: var(--brand); }
+.tt-assign-clear { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+.tt-assign-clear button { width: 100%; padding: 7px 8px; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; border-radius: 8px; }
+.tt-assign-clear button:hover { background: var(--surface-muted, #f1f2f4); color: var(--text-primary); }

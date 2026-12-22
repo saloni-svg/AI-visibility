@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { assigneesOf, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
 import { addNoteToTask, attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
@@ -75,18 +75,18 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
   // chosen department when one is picked).
   // The server only sends the tasks this person may see. "My tasks": the ones assigned to me.
-  const visible = mineOnly ? tasks.filter((t) => t.assignee === meId) : tasks;
+  const visible = mineOnly ? tasks.filter((t) => assigneesOf(t).includes(meId)) : tasks;
   const inDept = visible.filter((t) => !isManager || dept === "all" || t.department === dept);
   // Owners and admins see everyone; users see the people in their department (and themselves).
   const people = team
     .filter((p) => isManager || p.id === meId || (!!myDept && p.department === myDept))
     .filter((p) => !mineOnly || p.id === meId)
     .map((p) => {
-      const mine = inDept.filter((t) => t.assignee === p.id);
+      const mine = inDept.filter((t) => assigneesOf(t).includes(p.id));
       // Clients: the ones they're on the team for (Agency dashboard) plus the ones in their tasks.
       const handles = [...new Set([
         ...clients.filter((c) => c.team.includes(p.id)).map((c) => c.name),
-        ...tasks.filter((t) => t.assignee === p.id && t.client_id).map((t) => clientName.get(t.client_id!)).filter((n): n is string => !!n),
+        ...tasks.filter((t) => assigneesOf(t).includes(p.id) && t.client_id).map((t) => clientName.get(t.client_id!)).filter((n): n is string => !!n),
       ])].sort((a, b) => a.localeCompare(b));
       return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, done: mine.filter((t) => t.status === "done").length, total: mine.length, handles };
     })
@@ -94,10 +94,10 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   const shown = inDept.filter((t) =>
-    (member === "all" || t.assignee === member) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client))
+    (member === "all" || assigneesOf(t).includes(member)) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client))
     // Done tasks go to the bottom; otherwise keep the order they came in (by due date).
     .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
-  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || t.assignee === member) && (client === "all" || t.client_id === client) && t.status === s).length;
+  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || assigneesOf(t).includes(member)) && (client === "all" || t.client_id === client) && t.status === s).length;
 
   function removeTask(t: AgencyTask) {
     if (!confirm(`Remove the task "${t.title}"? This can't be undone.`)) return;
@@ -182,7 +182,6 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
               <thead><tr><th>Task</th><th>Client</th><th>Assigned to</th><th>Department</th><th>Due date</th><th>Status</th>{isManager && <th className="ag-actions">Actions</th>}</tr></thead>
               <tbody>
                 {shown.map((t) => {
-                  const who = t.assignee ? byId.get(t.assignee) : null;
                   const late = isLate(t);
                   return (
                     <tr key={t.id} className={t.status === "need_changes" ? "tt-row-changes" : undefined}>
@@ -192,7 +191,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                         {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
                       </td>
                       <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
-                      <td>{who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(who.id) }}>{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>}</td>
+                      <td><People ids={assigneesOf(t)} byId={byId} /></td>
                       <td>{t.department ? DEPARTMENTS[t.department] : <span className="muted">–</span>}</td>
                       <td className={late ? "tt-due-late" : ""}>{t.due_date ? `${fmtDay(t.due_date)}${late ? " · late" : ""}` : <span className="muted">–</span>}</td>
                       <td>
@@ -238,6 +237,64 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   );
 }
 
+// Everyone a task is assigned to, each with their avatar.
+function People({ ids, byId }: { ids: string[]; byId: Map<string, TeamMember> }) {
+  const list = ids.map((id) => byId.get(id)).filter((p): p is TeamMember => !!p);
+  if (!list.length) return <span className="muted">Not assigned</span>;
+  return (
+    <span className="tt-people-list">
+      {list.map((p) => <span key={p.id} className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(p.id) }}>{initials(p.name)}</span>{p.name}</span>)}
+    </span>
+  );
+}
+
+// "Assign to": pick one or more people. The chosen ones show as chips; the list opens below.
+function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { team: TeamMember[]; departments: Departments; value: string[]; onChange: (ids: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener("mousedown", out);
+    window.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("mousedown", out); window.removeEventListener("keydown", esc, true); };
+  }, [open]);
+  const byId = new Map(team.map((t) => [t.id, t]));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="tt-assign" ref={ref}>
+      <button type="button" className="tt-assign-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {value.length ? (
+          <span className="tt-assign-chips">
+            {value.map((id) => byId.get(id)).filter((p): p is TeamMember => !!p).map((p) => (
+              <span key={p.id} className="tt-chip">
+                <span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(p.id) }}>{initials(p.name)}</span>{p.name}
+                <span role="button" tabIndex={-1} className="tt-chip-x" aria-label={`Remove ${p.name}`} onClick={(e) => { e.stopPropagation(); toggle(p.id); }}>✕</span>
+              </span>
+            ))}
+          </span>
+        ) : <span className="muted">Not assigned</span>}
+        <span className="tt-assign-caret" aria-hidden>▾</span>
+      </button>
+      {open && (
+        <ul className="tt-assign-list" role="listbox" aria-multiselectable="true">
+          {team.map((t) => (
+            <li key={t.id}>
+              <label className={value.includes(t.id) ? "is-on" : ""}>
+                <input type="checkbox" checked={value.includes(t.id)} onChange={() => toggle(t.id)} />
+                <span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(t.id) }}>{initials(t.name)}</span>
+                <span>{t.name}{t.department ? <span className="muted"> ({DEPARTMENTS[t.department]})</span> : null}</span>
+              </label>
+            </li>
+          ))}
+          {value.length > 0 && <li className="tt-assign-clear"><button type="button" onClick={() => onChange([])}>Clear (not assigned)</button></li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -256,7 +313,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemove, onClose, onSaved }: { task: AgencyTask | null; from: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; departments: Departments; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
   const copy = !task && !!from;
   const [f, setF] = useState<TaskInput>({
-    title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null,
+    title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null, assignees: from ? assigneesOf(from) : [],
     department: from?.department ?? null, due_date: from?.due_date ?? null, notes: from?.notes ?? null,
     attachments: from?.attachments ?? [],
     known: task ? (task.attachments ?? []).map((x) => x.path) : [],
@@ -323,16 +380,12 @@ function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemo
             </select>
           </label>
           <div className="ag-grid">
-            <label className="ag-field">Assign to
-              <select value={f.assignee ?? ""} onChange={(e) => {
-                const id = e.target.value || null;
-                const d = id ? team.find((t) => t.id === id)?.department : null;
-                setF((x) => ({ ...x, assignee: id, department: x.department ?? d ?? null }));
-              }}>
-                <option value="">Not assigned</option>
-                {team.map((t) => <option key={t.id} value={t.id}>{t.name}{t.department ? ` (${DEPARTMENTS[t.department]})` : ""}</option>)}
-              </select>
-            </label>
+            <div className="ag-field">Assign to
+              <AssignPicker team={team} departments={DEPARTMENTS} value={f.assignees} onChange={(ids) => {
+                const d = ids.length ? team.find((t) => t.id === ids[0])?.department : null;
+                setF((x) => ({ ...x, assignees: ids, assignee: ids[0] ?? null, department: x.department ?? d ?? null }));
+              }} />
+            </div>
             <label className="ag-field">Department
               <select value={f.department ?? ""} onChange={(e) => set("department", (e.target.value || null) as Department | null)}>
                 <option value="">Choose…</option>
@@ -382,7 +435,7 @@ function StatusForm({ task, clientName, byId, onClose, onSaved }: { task: Agency
   const [history, setHistory] = useState<TaskHistory[] | null>(null);
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
-  const who = task.assignee ? byId.get(task.assignee)?.name : null;
+  const who = assigneesOf(task).map((id) => byId.get(id)?.name).filter(Boolean).join(", ") || null;
 
   useEffect(() => {
     safe(() => loadTaskHistory(task.id)).then((r) => setHistory("error" in r ? [] : r.history));
@@ -503,7 +556,6 @@ function TaskView({ departments: DEPARTMENTS, task, clientName, byId, isManager,
   const [history, setHistory] = useState<TaskHistory[] | null>(null);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState("");
-  const who = task.assignee ? byId.get(task.assignee) : null;
   const by = task.created_by ? byId.get(task.created_by)?.name : null;
   const late = isLate(task);
   useEffect(() => {
@@ -522,7 +574,7 @@ function TaskView({ departments: DEPARTMENTS, task, clientName, byId, isManager,
   }
   const rows: [string, React.ReactNode][] = [
     ["Client", clientName ?? <span className="muted">No client (internal)</span>],
-    ["Assigned to", who ? <span className="tt-who"><span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(who.id) }}>{initials(who.name)}</span>{who.name}</span> : <span className="muted">Not assigned</span>],
+    ["Assigned to", <People key="p" ids={assigneesOf(task)} byId={byId} />],
     ["Department", task.department ? DEPARTMENTS[task.department] : <span className="muted">–</span>],
     ["Due date", task.due_date ? <span className={late ? "tt-due-late" : ""}>{new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}{late ? " · late" : ""}</span> : <span className="muted">No due date</span>],
     ["Status", <span key="s"><span className={`tt-status tt-s-${task.status}`}>{TASK_STATUS[task.status]}</span> <small className="muted">{mounted ? `since ${fmtWhen(task.status_at)}` : ""}</small></span>],

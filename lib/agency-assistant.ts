@@ -1,5 +1,5 @@
 import { claudeChat, hasClaude } from "./claude";
-import { deptName, LEAD_STAGE, STAGE_CHANCE, TASK_STATUS } from "./agency-shared";
+import { assigneesOf, deptName, LEAD_STAGE, STAGE_CHANCE, TASK_STATUS } from "./agency-shared";
 import { listClients, teamMembers } from "./agency";
 import { agencyMetrics } from "./agency-metrics";
 import { listTasks } from "./agency-tasks";
@@ -71,7 +71,7 @@ async function context(me: Profile) {
     taskManagement: {
       statuses: TASK_STATUS,
       tasks: tasks.map((t) => ({
-        title: t.title, client: t.client_id ? clientName.get(t.client_id) ?? null : "Internal", assignedTo: who(t.assignee) ?? "Not assigned",
+        title: t.title, client: t.client_id ? clientName.get(t.client_id) ?? null : "Internal", assignedTo: assigneesOf(t).map((id) => who(id)).filter(Boolean).join(", ") || "Not assigned",
         department: t.department ? deptName(depts, t.department) : null, due: t.due_date, status: TASK_STATUS[t.status], statusSince: day(t.status_at),
         statusChangedBy: who(t.status_by), changesNeeded: cut(t.change_note, 400), notes: cut(t.notes, 300),
         files: (t.attachments ?? []).map((f) => f.name), addedBy: who(t.created_by), added: day(t.created_at),
