@@ -303,3 +303,21 @@ html body .li-growth { padding: 16px 18px 12px; }
 .ca-remove { color: var(--bad, #b42318); }
 .ca-empty { display: block !important; }
 .li-stage-pick { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; margin: 4px 0 6px; } .li-stage-pick select { width: auto; min-width: 160px; }
+/* Client logos (their website's icon) and the client switcher on the name. */
+.li-avatar.has-logo { background: #fff; border: 1px solid var(--border); overflow: hidden; padding: 0; }
+.li-avatar.has-logo img { width: 78%; height: 78%; object-fit: contain; display: block; }
+.li-switch { position: relative; }
+.li-switch-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 0; margin: 0; border: 0; background: none; color: var(--text); cursor: pointer; border-radius: 8px; text-align: left; }
+.li-switch-btn:disabled { cursor: default; }
+.li-switch-btn h1 { margin: 0; }
+.li-switch-btn svg { color: var(--text-muted); flex: none; transition: transform .15s; }
+.li-switch-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.li-switch-btn:not(:disabled):hover svg { color: var(--text); }
+.li-switch-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 320px; max-height: 420px; display: grid; grid-template-rows: auto 1fr; gap: 6px; padding: 8px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.14); }
+.li-switch-menu .li-input { width: 100%; }
+.li-switch-menu ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.li-switch-menu li.note { padding: 8px 10px; }
+.li-switch-menu a { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; font-weight: 550; }
+.li-switch-menu a:hover { background: var(--page); }
+.li-switch-menu a.on { background: var(--accent-soft, #fdeee6); }
+.li-switch-menu .li-avatar { border-radius: 7px; }

@@ -47,11 +47,11 @@ export default function AgencyInsights({ clients, mine = false }: { clients: Age
         <div className="ag-mgrid">
           <Metric label="New clients" value={String(p.newClients)} sub={p.newNames.slice(0, 3).join(", ") || "None started"} />
           <Metric label="Churned clients" value={String(p.churned)} sub={p.churnedNames.slice(0, 3).join(", ") || "None ended"} />
-          <Metric label="Churn rate" value={pct(p.churnRate)} sub={`of ${p.activeAtStart} clients active ${PERIODS.find((x) => x.key === period)!.label} ago`} tone={p.churnRate && p.churnRate > 0.1 ? "bad" : undefined} />
-          <Metric label="Retention rate" value={pct(p.retentionRate)} sub="Clients kept over the period" />
+          <Metric label="Churn rate" value={pct(p.churnRate)} sub={`${p.churned} of the ${p.servedClients} clients we had in the period left`} tone={p.churnRate && p.churnRate > 0.1 ? "bad" : undefined} />
+          <Metric label="Retention rate" value={pct(p.retentionRate)} sub={`${p.servedClients - p.churned} of ${p.servedClients} clients kept`} />
           <Metric label="Net growth" value={`${p.netGrowth > 0 ? "+" : ""}${p.netGrowth}`} sub={p.growthRate == null ? `${p.activeNow} active now` : `${pct(p.growthRate)} · ${p.activeNow} active now`} tone={p.netGrowth < 0 ? "bad" : p.netGrowth > 0 ? "good" : undefined} />
           <Metric label="Avg. client lifetime" value={p.avgLifetimeMonths != null ? `${p.avgLifetimeMonths} mo` : "–"}
-            sub={`Of the ${p.lifetimeClients} clients we had ${PERIODS.find((x) => x.key === period)!.label} ago${p.endedLifetimeMonths != null ? ` · ended ones stayed ${p.endedLifetimeMonths} mo` : ""}`} />
+            sub={`Of the ${p.lifetimeClients} clients we had in the period, start to end date or today${p.endedLifetimeMonths != null ? ` · ended ones stayed ${p.endedLifetimeMonths} mo` : ""}`} />
         </div>
         <div className="ag-months" role="img" aria-label="New and churned clients per month, last 12 months">
           {m.monthly.map((r) => (

@@ -1,19 +1,26 @@
 import Link from "next/link";
+import { liClientNames } from "@/lib/lead-intel";
 import type { LiClient } from "@/lib/lead-intel-shared";
+import { currentProfile } from "@/lib/users";
+import ClientLogo from "./ClientLogo";
+import ClientSwitcher from "./ClientSwitcher";
 
-const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+type Tab = "overview" | "sources" | "access";
 
-// The top of a client's Lead intelligence pages: back link, name, and the Overview / Lead sources tabs.
-export default function LeadIntelHeader({ client, tab, connected, access = true }: { client: LiClient; tab: "overview" | "sources" | "access"; connected?: number; access?: boolean }) {
+// The top of a client's Lead intelligence pages: back link, logo, name (click it to switch client),
+// and the Overview / Lead sources / Client access tabs.
+export default async function LeadIntelHeader({ client, tab, connected, access = true }: { client: LiClient; tab: Tab; connected?: number; access?: boolean }) {
+  const me = await currentProfile();
+  const clients = me ? await liClientNames(me).catch(() => []) : [];
   return (
     <>
       <header className="page-header li-head">
         <div>
           <p className="crumbs"><Link href="/agency/leads">← All clients</Link></p>
           <div className="li-title">
-            <span className="li-avatar" aria-hidden="true">{initials(client.name)}</span>
+            <ClientLogo name={client.name} website={client.website} />
             <div>
-              <h1>{client.name}</h1>
+              <ClientSwitcher current={{ id: client.id, name: client.name, website: client.website }} clients={clients} tab={tab} />
               <p className="note">{[client.website, client.services.join(", ")].filter(Boolean).join(" · ") || "No services set"}</p>
             </div>
           </div>

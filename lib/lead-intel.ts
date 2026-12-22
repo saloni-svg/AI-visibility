@@ -58,6 +58,16 @@ export async function listLiClients(me: Profile): Promise<{ clients: LiClientRow
   return { clients: clients.map((c) => ({ ...c, times: by.get(c.id) ?? [], last_lead: by.get(c.id)?.[0] ?? null })).sort((a, b) => a.name.localeCompare(b.name)), ready: true };
 }
 
+// Just names, for the client switcher in Lead intelligence (the clients this person can open).
+export async function liClientNames(me: Profile): Promise<{ id: string; name: string; website: string | null }[]> {
+  const { data, error } = await db().from("li_clients").select("id, client_id, agency_clients(name, website, team)");
+  if (error) return [];
+  return ((data ?? []) as unknown as { id: string; client_id: string; agency_clients: Pick<AgencyClient, "name" | "website" | "team"> | null }[])
+    .filter((r) => r.agency_clients && canSee(me, { id: r.id, client_id: r.client_id, team: r.agency_clients.team ?? [] }))
+    .map((r) => ({ id: r.id, name: r.agency_clients!.name, website: r.agency_clients!.website ?? null }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function getLiClient(me: Profile, id: string, withSecret = false): Promise<LiClient & { secret?: string }> {
   const { data, error } = await db().from("li_clients").select("*, agency_clients(name, website, team)").eq("id", id).single();
   if (error) throw new Error(missing(error.message) ? LI_SETUP : "This client isn't in Lead intelligence.");

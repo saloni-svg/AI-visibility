@@ -21,7 +21,9 @@ export type PeriodStats = {
   activeAtStart: number; activeNow: number; newClients: number; churned: number;
   churnRate: number | null; retentionRate: number | null; netGrowth: number; growthRate: number | null;
   newNames: string[]; churnedNames: string[];
-  // Clients we had when the period began: average months from start to end (still with us: to today).
+  // Every client we had during the period (at its start, or joined in it): average months from
+  // start to end date (still with us: to today).
+  servedClients: number;
   avgLifetimeMonths: number | null; lifetimeClients: number;
   // Clients that ended in the period: how long they stayed.
   endedLifetimeMonths: number | null;
@@ -46,13 +48,15 @@ function period(clients: AgencyClient[], days: number, today: string): PeriodSta
   const ended = clients.filter((c) => { const d = churnOf(c); return !!d && d > from && d <= today; });
   const activeAtStart = clients.filter((c) => activeOn(c, from)).length;
   const activeNow = clients.filter((c) => activeOn(c, today)).length;
-  // Same group as churn and retention: the clients we already had when the period began.
-  const during = clients.filter((c) => activeOn(c, from));
+  // Churn, retention and lifetime: every client we had during the period, the ones we started it
+  // with plus the ones that joined (a client can join and leave in the same period).
+  const during = clients.filter((c) => activeOn(c, from) || (startOf(c) > from && startOf(c) <= today));
   const lifetime = (c: AgencyClient) => months(startOf(c), churnOf(c) && churnOf(c)! <= today ? churnOf(c)! : today);
   return {
     days, from, to: today, activeAtStart, activeNow, newClients: started.length, churned: ended.length,
-    churnRate: activeAtStart ? ended.filter((c) => startOf(c) <= from).length / activeAtStart : null,
-    retentionRate: activeAtStart ? 1 - ended.filter((c) => startOf(c) <= from).length / activeAtStart : null,
+    servedClients: during.length,
+    churnRate: during.length ? ended.length / during.length : null,
+    retentionRate: during.length ? 1 - ended.length / during.length : null,
     netGrowth: started.length - ended.length,
     growthRate: activeAtStart ? (activeNow - activeAtStart) / activeAtStart : null,
     newNames: started.map((c) => c.name), churnedNames: ended.map((c) => c.name),
