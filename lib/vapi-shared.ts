@@ -9,7 +9,7 @@ export type VoiceCallDetail = VoiceCall & {
   transcriptText: string | null; costBreakdown: Record<string, number> | null;
 };
 export type VoiceOption = { id: string; name: string };
-export const VOICE_PERIODS = { d7: "Last 7 days", d30: "Last 30 days", d90: "Last 90 days", all: "All time" } as const;
+export const VOICE_PERIODS = { d1: "Last 24 hours", d7: "Last 7 days", d14: "Last 14 days" } as const; // Vapi keeps 14 days of calls on the current plan
 export type VoicePeriod = keyof typeof VOICE_PERIODS;
 
 const REASONS: Record<string, string> = {

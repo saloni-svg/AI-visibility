@@ -16,7 +16,7 @@ async function VoiceAgentPage() {
   const status = await vapiStatus();
   let calls = null, options = { assistants: [] as { id: string; name: string }[], numbers: [] as { id: string; name: string }[] }, error: string | null = null;
   if (status !== "missing" && status.connected) {
-    try { [calls, options] = await Promise.all([vapiCalls(me, "d30"), vapiOptions()]); } catch (e) { error = (e as Error).message; }
+    try { [calls, options] = await Promise.all([vapiCalls(me, "d14"), vapiOptions()]); } catch (e) { error = (e as Error).message; }
   }
   return (
     <main className="dash ag-page">

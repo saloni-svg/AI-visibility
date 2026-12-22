@@ -44,7 +44,7 @@ function Connect({ canConnect }: { canConnect: boolean }) {
 
 function Calls({ connectedBy, connectedAt, canConnect, initial, assistants, numbers, initialError }: Props) {
   const router = useRouter();
-  const [period, setPeriod] = useState<VoicePeriod>("d30");
+  const [period, setPeriod] = useState<VoicePeriod>("d14");
   const [calls, setCalls] = useState<VoiceCall[]>(initial ?? []);
   const [error, setError] = useState(initialError ?? "");
   const [loading, start] = useTransition();

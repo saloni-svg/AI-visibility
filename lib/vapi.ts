@@ -64,20 +64,27 @@ const slim = (c: any): VoiceCall => {
   };
 };
 
-const DAYS: Record<VoicePeriod, number | null> = { d7: 7, d30: 30, d90: 90, all: null };
+const DAYS: Record<VoicePeriod, number> = { d1: 1, d7: 7, d14: 14 };
 
 // Calls in the period, newest first (Vapi sends up to 1,000 a request: read back in pages, up to 5,000).
 export async function vapiCalls(me: Profile, period: VoicePeriod): Promise<VoiceCall[]> {
   need(canUseVoice(me), "You can't open the AI voice agent.");
-  const days = DAYS[period];
-  const from = days ? new Date(Date.now() - days * 86_400_000).toISOString() : null;
+  // Just under the plan's window, so Vapi never refuses the start date.
+  const days = Math.min(DAYS[period], 13.95);
+  let from: string | null = new Date(Date.now() - days * 86_400_000).toISOString();
   const out: VoiceCall[] = [];
   let before: string | null = null;
   for (let page = 0; page < 5; page++) {
     const q = new URLSearchParams({ limit: "1000" });
     if (from) q.set("createdAtGt", from);
     if (before) q.set("createdAtLt", before);
-    const rows = await vapi<any[]>(`/call?${q}`);
+    let rows: any[];
+    try { rows = await vapi<any[]>(`/call?${q}`); } catch (e) {
+      // Plan keeps fewer days than asked for: show what it keeps.
+      if (!/retention window|subscription plan/i.test((e as Error).message) || page > 0 || !from) throw e;
+      from = new Date(Date.now() - 6.95 * 86_400_000).toISOString(); q.set("createdAtGt", from);
+      rows = await vapi<any[]>(`/call?${q}`);
+    }
     out.push(...rows.map(slim));
     if (rows.length < 1000) break;
     before = rows[rows.length - 1].createdAt;
