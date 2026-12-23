@@ -97,6 +97,9 @@ async function forLocation<T>(id: string, run: (l: Login) => Promise<T>): Promis
   throw last instanceof Error ? last : new Error("None of the connected Google accounts can read this location.");
 }
 
+// A Business Profile location the connected Google accounts manage.
+export type GbpPlace = { id: string; key: string; name: string; title: string; address: string | null; website: string | null; placeId: string | null; cid: string | null; mapsUri: string | null };
+
 async function locationsOf(l: Login) {
   const accounts: { name: string }[] = [];
   for (let t = ""; ;) {
@@ -104,13 +107,19 @@ async function locationsOf(l: Login) {
     accounts.push(...(r.accounts ?? []));
     if (!(t = r.nextPageToken)) break;
   }
-  const out: { id: string; key: string; name: string }[] = [];
+  const out: GbpPlace[] = [];
   for (const a of accounts) {
     for (let t = ""; ;) {
-      const r = await gget(l, `https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?pageSize=100&readMask=name,title,storefrontAddress${t ? `&pageToken=${t}` : ""}`);
+      const r = await gget(l, `https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?pageSize=100&readMask=name,title,storefrontAddress,websiteUri,metadata${t ? `&pageToken=${t}` : ""}`);
       for (const loc of r.locations ?? []) {
-        const city = loc.storefrontAddress?.locality ?? loc.storefrontAddress?.administrativeArea ?? null;
-        out.push({ id: `${GBP_PREFIX}${a.name}/${loc.name}`, key: String(loc.name), name: `${loc.title}${city ? ` – ${city}` : ""}` });
+        const sa = loc.storefrontAddress;
+        const city = sa?.locality ?? sa?.administrativeArea ?? null;
+        const address = sa ? [...(sa.addressLines ?? []), sa.locality, sa.administrativeArea, sa.postalCode].filter(Boolean).join(", ") || null : null;
+        out.push({
+          id: `${GBP_PREFIX}${a.name}/${loc.name}`, key: String(loc.name), name: `${loc.title}${city ? ` – ${city}` : ""}`,
+          title: String(loc.title ?? ""), address, website: loc.websiteUri ?? null, placeId: loc.metadata?.placeId ?? null,
+          cid: String(loc.metadata?.mapsUri ?? "").match(/cid=(\d+)/)?.[1] ?? null, mapsUri: loc.metadata?.mapsUri ?? null,
+        });
       }
       if (!(t = r.nextPageToken)) break;
     }
@@ -198,4 +207,33 @@ export async function gbpReviews(id: string, range: { from: string; to: string }
     total, overall: overall ?? null,
     latest: inMonth.slice(0, 8).map(({ author, rating, text, date }) => ({ author, rating, text, date })),
   };
+}
+
+// Every location the connected Google accounts manage, with its website and Maps ids (Review
+// management uses these to find listings Google Maps search doesn't show, such as service-area
+// businesses without a public address).
+export async function agencyGbpPlaces(): Promise<GbpPlace[]> {
+  const all = await logins("all").catch(() => [] as Login[]);
+  const results = await Promise.allSettled(all.map(async (l) => ({ l, locs: await locationsOf(l) })));
+  const out = new Map<string, GbpPlace>();
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const loc of r.value.locs) if (!out.has(loc.key)) { out.set(loc.key, loc); located.set(loc.id, r.value.l.id); }
+  }
+  return [...out.values()];
+}
+
+// All of a location's Google reviews (newest first, up to "max"), straight from Google.
+export async function gbpAllReviews(id: string, max = 500) {
+  const { account, location } = parts(id);
+  const reviews: any[] = [];
+  let average: number | null = null, total: number | null = null;
+  for (let t = "", pages = 0; pages < Math.ceil(max / 50); pages++) {
+    const page = t;
+    const r = await forLocation(id, (l) => gget(l, `https://mybusiness.googleapis.com/v4/${account}/${location}/reviews?pageSize=50&orderBy=updateTime%20desc${page ? `&pageToken=${page}` : ""}`));
+    average = r.averageRating ?? average; total = r.totalReviewCount ?? total;
+    reviews.push(...(r.reviews ?? []));
+    if (!(t = r.nextPageToken)) break;
+  }
+  return { reviews: reviews.slice(0, max), average, total, stars: STARS };
 }

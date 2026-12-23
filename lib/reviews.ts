@@ -7,6 +7,7 @@ import { config, requireEnv } from "./env";
 import { postJson } from "./http";
 import { normalize } from "./parser";
 import { db } from "./supabase";
+import { agencyGbpPlaces, gbpAllReviews, type GbpPlace } from "./gbp-agency";
 
 // Review management. "Connect to Google" = find the business's Google Maps
 // listing (DataForSEO Maps search, matched to the website), let the user confirm
@@ -55,6 +56,9 @@ export async function findListings(brandId: string, query?: string): Promise<Lis
   const name = b.name === b.domain ? domainRoot(b.domain!) : b.name;
   const places = searchPlaces(b, query);
   const seen = new Map<string, Listing>();
+  // The Business Profiles our connected Google accounts manage: found even when Google Maps
+  // search doesn't show the business (service-area businesses, new or unverified listings).
+  const managed = agencyGbpPlaces().catch(() => [] as GbpPlace[]);
   const searches = places.flatMap((p) =>
     (query?.trim() ? [query.trim()] : [...new Set([p.place ? `${name} ${p.place}` : name, b.domain!])]).map((keyword) => ({ keyword, code: p.code })));
   const results = await Promise.all(searches.map(({ keyword, code }) =>
@@ -76,7 +80,22 @@ export async function findListings(brandId: string, query?: string): Promise<Lis
       });
     }
   }
-  return [...seen.values()].sort((a, c) => Number(c.matchesSite) - Number(a.matchesSite)).slice(0, 8);
+  const q = normalize(query ?? "");
+  const host = (u: string | null) => (u ? u.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].replace(/^www\./i, "").toLowerCase() : null);
+  const own = (await managed).filter((g) => {
+    const site = host(g.website);
+    return (!!site && (matchesDomain(site, b.domain) || domainRoot(site) === domainRoot(b.domain!)))
+      || (normalize(name).length >= 4 && normalize(g.title).includes(normalize(name)))
+      || (q.length >= 3 && normalize(g.title).includes(q));
+  });
+  const fromGbp: Listing[] = own.map((g) => ({
+    cid: g.cid, place_id: g.placeId, title: g.title, address: g.address ?? "Managed in your Google Business account",
+    rating: null, reviews_count: null, url: g.mapsUri, domain: host(g.website),
+    matchesSite: true, locationCode: b.locationCode,
+  }));
+  const ids = new Set(fromGbp.flatMap((l) => [l.cid, l.place_id].filter(Boolean)));
+  const rest = [...seen.values()].filter((l) => !(l.cid && ids.has(l.cid)) && !(l.place_id && ids.has(l.place_id)));
+  return [...fromGbp, ...rest.sort((a, c) => Number(c.matchesSite) - Number(a.matchesSite))].slice(0, 8);
 }
 
 export async function connectListing(brandId: string, l: Listing) {
@@ -98,6 +117,15 @@ export async function disconnect(brandId: string) {
 export async function startFetch(brandId: string) {
   const { data: s, error } = await db().from("review_sources").select("*").eq("brand_id", brandId).eq("platform", "google").single();
   if (error || !s) throw new Error("Connect a Google listing first.");
+  // A listing our connected Google accounts manage: read its reviews straight from Google.
+  const own = (await agencyGbpPlaces().catch(() => [] as GbpPlace[])).find((g) => (s.place_id && g.placeId === s.place_id) || (s.cid && g.cid === s.cid));
+  if (own) {
+    await fetchFromGbp(brandId, s, own).catch(async (e) => {
+      await db().from("review_sources").update({ status: "failed", error: (e as Error).message, task_id: null }).eq("id", s.id);
+      throw e;
+    });
+    return "gbp";
+  }
   const target = s.cid ? { cid: s.cid } : s.place_id ? { place_id: s.place_id } : { keyword: s.title };
   const raw = await dataForSeo("business_data/google/reviews/task_post", [
     { ...target, location_code: s.location_code ?? 2840, language_code: "en", depth: DEPTH, sort_by: "newest", priority: 2 },
@@ -105,6 +133,30 @@ export async function startFetch(brandId: string) {
   const taskId = raw.tasks[0].id as string;
   await db().from("review_sources").update({ task_id: taskId, status: "fetching", error: null }).eq("id", s.id);
   return taskId;
+}
+
+// Saves a managed listing's reviews from the Business Profile API (no DataForSEO task needed).
+async function fetchFromGbp(brandId: string, s: { id: string; rating: number | null; reviews_count: number | null }, g: GbpPlace) {
+  const { reviews, average, total, stars } = await gbpAllReviews(g.id, DEPTH);
+  const text = (t: unknown) => (t ? String(t).replace(/\(Translated by Google\)[\s\S]*$/i, "").trim() || null : null);
+  const rows = reviews.map((r) => ({
+    source_id: s.id, brand_id: brandId, review_id: String(r.reviewId ?? r.name),
+    author: r.reviewer?.isAnonymous ? "A Google user" : r.reviewer?.displayName ?? null, author_url: null, author_image: r.reviewer?.profilePhotoUrl ?? null,
+    local_guide: false, rating: stars[r.starRating] ?? null, text: text(r.comment),
+    published_at: toDate(r.createTime), time_ago: null,
+    owner_reply: text(r.reviewReply?.comment), owner_reply_at: toDate(r.reviewReply?.updateTime),
+    review_url: null, photos: null, gbp_review_name: r.name ?? null,
+  }));
+  for (let i = 0; i < rows.length; i += 200) {
+    let { error } = await db().from("reviews").upsert(rows.slice(i, i + 200), { onConflict: "source_id,review_id" });
+    if (error && /gbp_review_name/.test(error.message)) ({ error } = await db().from("reviews").upsert(rows.slice(i, i + 200).map(({ gbp_review_name: _n, ...r }) => r), { onConflict: "source_id,review_id" }));
+    if (error) throw error;
+  }
+  await db().from("review_sources").update({
+    status: "ready", task_id: null, error: null, fetched_at: new Date().toISOString(),
+    rating: average ?? s.rating, reviews_count: total ?? s.reviews_count,
+  }).eq("id", s.id);
+  clearCache();
 }
 
 // Google sends line breaks as <br>; store plain text.
