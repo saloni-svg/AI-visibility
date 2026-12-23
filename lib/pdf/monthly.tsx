@@ -1,4 +1,3 @@
-import { createContext, useContext } from "react";
 import { Document, G, Page, Path, Rect, Svg, Text, View } from "@react-pdf/renderer";
 import type { AdsReport, AiReport, GmbReport, GscReport, MetaReport, RanksReport, RecsReport, ReportKind, WebReport } from "../monthly-report";
 import { monthName } from "../monthly-report";
@@ -29,10 +28,15 @@ const ratio = (a: number, b: number) => (b ? a / b : 0);
 const dur = (s: number) => { const t = Math.round(s); return `${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const shortDay = (iso: string) => `${Number(iso.slice(8, 10))}. ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`;
 
-// Parts of the current page left out in Edit report (figures, charts/tables, columns, rows).
-const Hide = createContext<(kind: keyof PageItems, name: string) => boolean>(() => false);
+// Parts of the page being drawn that were left out in Edit report (figures, charts/tables,
+// columns, rows). React draws a page and everything on it before the next page, in one go, so
+// SectionPage sets this and the parts inside it read it. (Route handlers can't use React context.)
+type HideFn = (kind: keyof PageItems, name: string) => boolean;
+const NONE: HideFn = () => false;
+let pageHide: HideFn = NONE;
+const useHide = () => pageHide;
 function Part({ name, children }: { name: string; children: React.ReactNode }) {
-  return useContext(Hide)("p", name) ? null : <>{children}</>;
+  return useHide()("p", name) ? null : <>{children}</>;
 }
 
 // ---------- Frame ----------
@@ -82,9 +86,8 @@ function SectionPage({ client, section, title, note, children, light = false, ed
   if (id && ed?.edits?.hidden.includes(id)) return null;
   const comment = id ? ed?.edits?.notes[id] : undefined;
   const hidden = new Set(id ? (ed?.edits?.hidden ?? []).filter((h) => h.startsWith(`${id}#`)) : []);
-  const hide = (kind: keyof PageItems, name: string) => hidden.size > 0 && hidden.has(`${id}#${kind}:${itemKey(name)}`);
+  pageHide = hidden.size ? (kind, name) => hidden.has(`${id}#${kind}:${itemKey(name)}`) : NONE;
   return (
-    <Hide.Provider value={hide}>
     <Page size="A4" style={{ fontFamily: "Inter", fontSize: 8.5, color: TEXT, paddingTop: 92, paddingBottom: 52, paddingHorizontal: 14 }} wrap>
       <View fixed style={{ position: "absolute", top: 0, left: 0, right: 0, height: 62, backgroundColor: light ? "#D9D9D9" : "#444444", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18 }}>
         <View>
@@ -104,14 +107,13 @@ function SectionPage({ client, section, title, note, children, light = false, ed
         </View>
       ) : null}
     </Page>
-    </Hide.Provider>
   );
 }
 
 // "This month" figure with last month's value and the change, like the formats' overview.
 type Fig = { label: string; value: string; unit?: string; prefix?: string; prev: string; change: number | null; lowerIsBetter?: boolean; key?: string };
 function Figures({ items: all }: { items: Fig[] }) {
-  const hide = useContext(Hide);
+  const hide = useHide();
   const items = all.filter((f) => !hide("f", f.key ?? f.label));
   if (!items.length) return null;
   return (
@@ -154,7 +156,7 @@ type TCol = { label: string; w: number; align?: "left" | "right" | "center" };
 function Grid({ kind, cols: allCols, rows: allRows, empty = "No data for this month." }: { kind: ReportKind; cols: TCol[]; rows: (string | React.ReactNode)[][]; empty?: string }) {
   const t = THEME[kind];
   // Columns and rows left out in Edit report; the other columns share the freed width.
-  const hide = useContext(Hide);
+  const hide = useHide();
   const keep = allCols.map((c, i) => i === 0 || !c.label || !hide("c", c.label));
   const total = allCols.reduce((s, c, i) => s + (keep[i] ? c.w : 0), 0) || 100;
   const cols = allCols.filter((_, i) => keep[i]).map((c) => ({ ...c, w: (c.w * 100) / total }));
