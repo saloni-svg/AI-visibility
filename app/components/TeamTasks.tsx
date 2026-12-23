@@ -251,7 +251,16 @@ function People({ ids, byId }: { ids: string[]; byId: Map<string, TeamMember> })
 // "Assign to": pick one or more people. The chosen ones show as chips; the list opens below.
 function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { team: TeamMember[]; departments: Departments; value: string[]; onChange: (ids: string[]) => void }) {
   const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (open) search.current?.focus(); else setQ(""); }, [open]);
+  // Typing finds people: names starting with what's typed come first, then names containing it.
+  const needle = q.trim().toLowerCase();
+  const found = !needle ? team : [
+    ...team.filter((t) => t.name.toLowerCase().startsWith(needle)),
+    ...team.filter((t) => !t.name.toLowerCase().startsWith(needle) && t.name.toLowerCase().includes(needle)),
+  ];
   useEffect(() => {
     if (!open) return;
     const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -264,7 +273,8 @@ function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { tea
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
     <div className="tt-assign" ref={ref}>
-      <button type="button" className="tt-assign-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="tt-assign-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => { if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setOpen(true); setQ(e.key); } }}>
         {value.length ? (
           <span className="tt-assign-chips">
             {value.map((id) => byId.get(id)).filter((p): p is TeamMember => !!p).map((p) => (
@@ -279,7 +289,12 @@ function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { tea
       </button>
       {open && (
         <ul className="tt-assign-list" role="listbox" aria-multiselectable="true">
-          {team.map((t) => (
+          <li className="tt-assign-search">
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name…" aria-label="Find a person"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (found[0]) { toggle(found[0].id); setQ(""); } } }} />
+          </li>
+          {found.length === 0 && <li className="tt-assign-none muted">No one matches "{q}"</li>}
+          {found.map((t) => (
             <li key={t.id}>
               <label className={value.includes(t.id) ? "is-on" : ""}>
                 <input type="checkbox" checked={value.includes(t.id)} onChange={() => toggle(t.id)} />
