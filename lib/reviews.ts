@@ -80,13 +80,16 @@ export async function findListings(brandId: string, query?: string): Promise<Lis
       });
     }
   }
-  const q = normalize(query ?? "");
+  // Typed search: every word (bar country names) appears in the listing's name, address or website.
+  const countryWords = new Set(Object.values(COUNTRIES).flatMap((c) => c.name.toLowerCase().split(/\s+/)));
+  const words = (query ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !countryWords.has(w));
+  const hay = (g: GbpPlace) => `${g.title} ${g.address ?? ""} ${g.website ?? ""}`.toLowerCase();
   const host = (u: string | null) => (u ? u.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].replace(/^www\./i, "").toLowerCase() : null);
   const own = (await managed).filter((g) => {
     const site = host(g.website);
     return (!!site && (matchesDomain(site, b.domain) || domainRoot(site) === domainRoot(b.domain!)))
       || (normalize(name).length >= 4 && normalize(g.title).includes(normalize(name)))
-      || (q.length >= 3 && normalize(g.title).includes(q));
+      || (words.length > 0 && words.every((w) => hay(g).includes(w)));
   });
   const fromGbp: Listing[] = own.map((g) => ({
     cid: g.cid, place_id: g.placeId, title: g.title, address: g.address ?? "Managed in your Google Business account",

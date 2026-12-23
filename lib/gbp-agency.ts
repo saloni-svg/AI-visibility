@@ -49,6 +49,7 @@ export async function saveAgencyGbpLogin(code: string, redirect: string, forLead
   }
   if (error) throw new Error(/google_business_logins/.test(error.message) ? SETUP : error.message);
   located.clear();
+  placesCache = null;
 }
 
 export async function disconnectAgencyGbp(id: string) {
@@ -58,6 +59,7 @@ export async function disconnectAgencyGbp(id: string) {
   if (l.legacy) await db().from("google_business_agency").delete().eq("id", 1);
   else await db().from("google_business_logins").delete().eq("id", id);
   located.clear();
+  placesCache = null;
 }
 
 async function token(l: Login): Promise<string> {
@@ -212,7 +214,9 @@ export async function gbpReviews(id: string, range: { from: string; to: string }
 // Every location the connected Google accounts manage, with its website and Maps ids (Review
 // management uses these to find listings Google Maps search doesn't show, such as service-area
 // businesses without a public address).
+let placesCache: { at: number; list: GbpPlace[] } | null = null;
 export async function agencyGbpPlaces(): Promise<GbpPlace[]> {
+  if (placesCache && Date.now() - placesCache.at < 10 * 60_000) return placesCache.list;
   const all = await logins("all").catch(() => [] as Login[]);
   const results = await Promise.allSettled(all.map(async (l) => ({ l, locs: await locationsOf(l) })));
   const out = new Map<string, GbpPlace>();
@@ -220,7 +224,9 @@ export async function agencyGbpPlaces(): Promise<GbpPlace[]> {
     if (r.status !== "fulfilled") continue;
     for (const loc of r.value.locs) if (!out.has(loc.key)) { out.set(loc.key, loc); located.set(loc.id, r.value.l.id); }
   }
-  return [...out.values()];
+  const list = [...out.values()];
+  if (list.length) placesCache = { at: Date.now(), list };
+  return list;
 }
 
 // All of a location's Google reviews (newest first, up to "max"), straight from Google.
