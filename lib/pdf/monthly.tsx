@@ -1,8 +1,9 @@
+import { createContext, useContext } from "react";
 import { Document, G, Page, Path, Rect, Svg, Text, View } from "@react-pdf/renderer";
 import type { AdsReport, AiReport, GmbReport, GscReport, MetaReport, RanksReport, RecsReport, ReportKind, WebReport } from "../monthly-report";
 import { monthName } from "../monthly-report";
 import type { LeadsReport } from "../lead-sources";
-import { pageId, sectionHidden, type ReportEdits } from "../report-edits";
+import { itemKey, pageId, sectionHidden, type PageItems, type ReportEdits } from "../report-edits";
 import { clean, Donut, Legend, LineChart } from "./kit"; // kit also registers the Inter font
 
 // Monthly client reports, laid out like the agency's report formats: a dark cover with a
@@ -27,6 +28,12 @@ const money = (v: number, cur: string) => `${cur ? `${cur} ` : ""}${fmt(v, 2)}`;
 const ratio = (a: number, b: number) => (b ? a / b : 0);
 const dur = (s: number) => { const t = Math.round(s); return `${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const shortDay = (iso: string) => `${Number(iso.slice(8, 10))}. ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`;
+
+// Parts of the current page left out in Edit report (figures, charts/tables, columns, rows).
+const Hide = createContext<(kind: keyof PageItems, name: string) => boolean>(() => false);
+function Part({ name, children }: { name: string; children: React.ReactNode }) {
+  return useContext(Hide)("p", name) ? null : <>{children}</>;
+}
 
 // ---------- Frame ----------
 
@@ -74,7 +81,10 @@ function SectionPage({ client, section, title, note, children, light = false, ed
   const id = ed ? pageId(ed.kind, title) : null;
   if (id && ed?.edits?.hidden.includes(id)) return null;
   const comment = id ? ed?.edits?.notes[id] : undefined;
+  const hidden = new Set(id ? (ed?.edits?.hidden ?? []).filter((h) => h.startsWith(`${id}#`)) : []);
+  const hide = (kind: keyof PageItems, name: string) => hidden.size > 0 && hidden.has(`${id}#${kind}:${itemKey(name)}`);
   return (
+    <Hide.Provider value={hide}>
     <Page size="A4" style={{ fontFamily: "Inter", fontSize: 8.5, color: TEXT, paddingTop: 92, paddingBottom: 52, paddingHorizontal: 14 }} wrap>
       <View fixed style={{ position: "absolute", top: 0, left: 0, right: 0, height: 62, backgroundColor: light ? "#D9D9D9" : "#444444", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18 }}>
         <View>
@@ -94,12 +104,16 @@ function SectionPage({ client, section, title, note, children, light = false, ed
         </View>
       ) : null}
     </Page>
+    </Hide.Provider>
   );
 }
 
 // "This month" figure with last month's value and the change, like the formats' overview.
-type Fig = { label: string; value: string; unit?: string; prefix?: string; prev: string; change: number | null; lowerIsBetter?: boolean };
-function Figures({ items }: { items: Fig[] }) {
+type Fig = { label: string; value: string; unit?: string; prefix?: string; prev: string; change: number | null; lowerIsBetter?: boolean; key?: string };
+function Figures({ items: all }: { items: Fig[] }) {
+  const hide = useContext(Hide);
+  const items = all.filter((f) => !hide("f", f.key ?? f.label));
+  if (!items.length) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 14 }}>
       {items.map((f) => {
@@ -137,8 +151,14 @@ function ChangeCell({ v, lowerIsBetter = false }: { v: number | null; lowerIsBet
 }
 
 type TCol = { label: string; w: number; align?: "left" | "right" | "center" };
-function Grid({ kind, cols, rows, empty = "No data for this month." }: { kind: ReportKind; cols: TCol[]; rows: (string | React.ReactNode)[][]; empty?: string }) {
+function Grid({ kind, cols: allCols, rows: allRows, empty = "No data for this month." }: { kind: ReportKind; cols: TCol[]; rows: (string | React.ReactNode)[][]; empty?: string }) {
   const t = THEME[kind];
+  // Columns and rows left out in Edit report; the other columns share the freed width.
+  const hide = useContext(Hide);
+  const keep = allCols.map((c, i) => i === 0 || !c.label || !hide("c", c.label));
+  const total = allCols.reduce((s, c, i) => s + (keep[i] ? c.w : 0), 0) || 100;
+  const cols = allCols.filter((_, i) => keep[i]).map((c) => ({ ...c, w: (c.w * 100) / total }));
+  const rows = allRows.filter((r) => typeof r[0] !== "string" || !hide("r", r[0])).map((r) => r.filter((_, i) => keep[i]));
   if (!rows.length) return <Text style={{ color: MUTED, textAlign: "center", marginVertical: 12 }}>{empty}</Text>;
   return (
     <View style={{ marginHorizontal: 0 }}>
@@ -231,42 +251,42 @@ function AdsDoc({ r, client, section, ed }: { r: AdsReport; client: string; sect
           { label: "Conv. rate", value: fmt(cvr(c), 2), unit: "%", prev: `${fmt(cvr(p), 2)}%`, change: change(cvr(c), cvr(p)) },
           { label: "Phone calls", value: fmt(c.calls), prev: fmt(p.calls), change: change(c.calls, p.calls) },
         ]} />
-        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
-        <MonthLines label="Clicks" color="#04AE96" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Click Performance chart"><Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
+        <MonthLines label="Clicks" color="#04AE96" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} /></Part>
+        <Part name="Month totals table"><View style={{ marginTop: 14 }}>
           <Grid kind="ads" cols={[{ label: "", w: 13 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 11 }, { label: `Average CPC (${cur})`, w: 17 }, { label: "Impressions", w: 13 }, { label: `Average CPM (${cur})`, w: 15 }, { label: `Cost (${cur})`, w: 11 }, { label: "Conversions", w: 10 }]}
             rows={[[monthName(r.month), fmt(c.clicks), fmt(ctr(c), 2), fmt(cpc(c), 2), fmt(c.impressions), fmt(ratio(c.cost, c.impressions) * 1000, 2), fmt(c.cost, 2), fmt(c.conversions, 2)]]} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} client={client} section={section} title="Network Performance">
-        <View style={{ alignItems: "center", marginBottom: 14 }}>
+        <Part name="Chart"><View style={{ alignItems: "center", marginBottom: 14 }}>
           <Donut size={170} list={false} slices={r.networks.map((n, i) => ({ label: n.name, value: n.clicks, color: pal[i % pal.length] }))} />
           <Legend items={r.networks.map((n, i) => ({ label: `${n.name}  ${share(n.clicks, r.networks.map((x) => x.clicks))}`, color: pal[i % pal.length] }))} />
-        </View>
-        <Grid kind="ads" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 14 }, { label: "Clicks", w: 14 }, { label: "CTR (%)", w: 13 }, { label: `Cost (${cur})`, w: 15 }, { label: "Conversions", w: 14 }]}
-          rows={r.networks.map((n) => [n.name, fmt(n.impressions), fmt(n.clicks), fmt(ratio(n.clicks, n.impressions) * 100, 2), fmt(n.cost, 2), fmt(n.conversions, 2)])} />
+        </View></Part>
+        <Part name="Table"><Grid kind="ads" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 14 }, { label: "Clicks", w: 14 }, { label: "CTR (%)", w: 13 }, { label: `Cost (${cur})`, w: 15 }, { label: "Conversions", w: 14 }]}
+          rows={r.networks.map((n) => [n.name, fmt(n.impressions), fmt(n.clicks), fmt(ratio(n.clicks, n.impressions) * 100, 2), fmt(n.cost, 2), fmt(n.conversions, 2)])} /></Part>
       </SectionPage>
 
       <SectionPage ed={ed} client={client} section={section} title="Impression Share Performance">
-        {r.dailyShare.length > 1 && (
+        {r.dailyShare.length > 1 && (<Part name="Chart">
           <View style={{ paddingHorizontal: 10, marginBottom: 14 }}>
             <LineChart labels={r.dailyShare.map((d) => shortDay(d.date))} height={170}
               series={[{ name: "Search IS", color: "#9FCBB0", values: r.dailyShare.map((d) => d.search) }, { name: "Display IS", color: "#1BBF9A", values: r.dailyShare.map((d) => d.display) }]} />
             <Legend items={[{ label: "Search IS", color: "#9FCBB0" }, { label: "Display IS", color: "#1BBF9A" }]} />
           </View>
-        )}
-        <Grid kind="ads" cols={[{ label: "", w: 50 }, { label: "Search IS", w: 25 }, { label: "Display IS", w: 25 }]}
-          rows={r.impressionShare.map((s) => [s.campaign, s.search == null ? "–" : fmt(s.search, 2), s.display == null ? "0.00" : fmt(s.display, 2)])} />
+        </Part>)}
+        <Part name="Table"><Grid kind="ads" cols={[{ label: "", w: 50 }, { label: "Search IS", w: 25 }, { label: "Display IS", w: 25 }]}
+          rows={r.impressionShare.map((s) => [s.campaign, s.search == null ? "–" : fmt(s.search, 2), s.display == null ? "0.00" : fmt(s.display, 2)])} /></Part>
       </SectionPage>
 
       <SectionPage ed={ed} client={client} section={section} title="Campaign Performance">
-        <View style={{ alignItems: "center", marginBottom: 14 }}>
+        <Part name="Chart"><View style={{ alignItems: "center", marginBottom: 14 }}>
           <Donut size={170} list={false} slices={r.campaigns.map((x, i) => ({ label: x.name, value: x.clicks, color: pal[i % pal.length] }))} />
           <Legend items={r.campaigns.map((x, i) => ({ label: `${x.name}  ${share(x.clicks, r.campaigns.map((c) => c.clicks))}`, color: pal[i % pal.length] }))} />
-        </View>
-        <Grid kind="ads" cols={[{ label: "", w: 26 }, { label: "Impressions", w: 12 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 10 }, { label: `Cost (${cur})`, w: 13 }, { label: `Average CPC (${cur})`, w: 16 }, { label: "Conversions", w: 13 }]}
-          rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(ratio(x.cost, x.clicks), 2), fmt(x.conversions, 2)])} />
+        </View></Part>
+        <Part name="Table"><Grid kind="ads" cols={[{ label: "", w: 26 }, { label: "Impressions", w: 12 }, { label: "Clicks", w: 10 }, { label: "CTR (%)", w: 10 }, { label: `Cost (${cur})`, w: 13 }, { label: `Average CPC (${cur})`, w: 16 }, { label: "Conversions", w: 13 }]}
+          rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(ratio(x.cost, x.clicks), 2), fmt(x.conversions, 2)])} /></Part>
       </SectionPage>
 
       <SectionPage ed={ed} client={client} section={section} title={`Ad Group Performance - Top ${Math.min(15, r.adGroups.length) || 15}`}>
@@ -327,47 +347,47 @@ function WebDoc({ r, client, section, ed }: { r: WebReport; client: string; sect
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Visitor Sessions" note="Session: the period in which a user is on your website, until they leave completely (including multiple page views).">
-        <MonthLines label="Sessions" color={O} prevColor="#8E44AD" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.sessions }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.sessions }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Chart"><MonthLines label="Sessions" color={O} prevColor="#8E44AD" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.sessions }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.sessions }))} /></Part>
+        <Part name="Table"><View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 40 }, { label: "Sessions", w: 30 }, { label: "Sessions per user", w: 30 }]}
             rows={[[month, fmt(c.sessions), fmt(spu(c), 2)], [prev, fmt(p.sessions), fmt(spu(p), 2)], ["% change", pctCell(change(c.sessions, p.sessions)), pctCell(change(spu(c), spu(p)))]]} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Page Views">
-        <MonthLines label="Views" color={O} prevColor="#B5B5B5" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Chart"><MonthLines label="Views" color={O} prevColor="#B5B5B5" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} /></Part>
+        <Part name="Table"><View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 50 }, { label: "Views", w: 50 }]}
             rows={[[month, fmt(c.views)], [prev, fmt(p.views)], ["% change", pctCell(change(c.views, p.views))]]} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Traffic Sources">
-        <PairBars color="#1BBF9A" items={r.sources.map((s) => ({ label: s.name, cur: s.sessions, prev: s.prev }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Chart"><PairBars color="#1BBF9A" items={r.sources.map((s) => ({ label: s.name, cur: s.sessions, prev: s.prev }))} /></Part>
+        <Part name="Table"><View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.channels.map((x) => [x.name, fmt(x.sessions)])} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Event Analysis">
-        <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Event count", w: 40 }]} rows={r.events.map((e) => [e.name, fmt(e.count)])} />
-        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 20, marginBottom: 14 }}>Key Event Analysis</Text>
-        <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Key events", w: 40 }]} rows={r.keyEvents.map((e) => [e.name, fmt(e.count)])} empty="No key events recorded this month." />
+        <Part name="Events table"><Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Event count", w: 40 }]} rows={r.events.map((e) => [e.name, fmt(e.count)])} /></Part>
+        <Part name="Key Event Analysis"><Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 20, marginBottom: 14 }}>Key Event Analysis</Text>
+        <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Key events", w: 40 }]} rows={r.keyEvents.map((e) => [e.name, fmt(e.count)])} empty="No key events recorded this month." /></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Browser Performance">
-        <PairBars color={O} prevColor="#B5B5B5" items={r.browsers.map((b) => ({ label: b.name, cur: b.sessions, prev: 0 }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Chart"><PairBars color={O} prevColor="#B5B5B5" items={r.browsers.map((b) => ({ label: b.name, cur: b.sessions, prev: 0 }))} /></Part>
+        <Part name="Table"><View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 22 }, { label: "New users", w: 14 }, { label: "Total users", w: 14 }, { label: "Sessions", w: 14 }, { label: "Bounce rate", w: 14 }, { label: "Average session duration", w: 22 }]}
             rows={r.browsers.map((b) => [b.name, fmt(b.newUsers), fmt(b.users), fmt(b.sessions), fmt(b.bounce, 2), dur(b.duration)])} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Device Performance">
-        <PairBars color={O} prevColor="#666666" items={r.devices.map((d) => ({ label: d.name, cur: d.sessions, prev: d.prev }))} />
-        <View style={{ marginTop: 14 }}>
+        <Part name="Chart"><PairBars color={O} prevColor="#666666" items={r.devices.map((d) => ({ label: d.name, cur: d.sessions, prev: d.prev }))} /></Part>
+        <Part name="Table"><View style={{ marginTop: 14 }}>
           <Grid kind="web" cols={[{ label: "", w: 60 }, { label: "Sessions", w: 40 }]} rows={r.devices.map((d) => [d.name, fmt(d.sessions)])} />
-        </View>
+        </View></Part>
       </SectionPage>
 
       <SectionPage ed={ed} light client={client} section={section} title="Top 10 Landing Pages" note="Landing page: the page a user first views when they land on your website.">
@@ -392,8 +412,8 @@ function GscDoc({ r, client, section, ed }: { r: GscReport; client: string; sect
           { label: "CTR (%)", value: fmt(ctr(c), 2), unit: "%", prev: `${fmt(ctr(p), 2)}%`, change: change(ctr(c), ctr(p)) },
           { label: "Average position", value: c.position == null ? "–" : fmt(c.position, 1), prev: p.position == null ? "–" : fmt(p.position, 1), change: c.position != null && p.position != null ? change(c.position, p.position) : null, lowerIsBetter: true },
         ]} />
-        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Clicks from Google</Text>
-        <MonthLines label="Clicks" color="#22B07D" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
+        <Part name="Clicks from Google chart"><Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Clicks from Google</Text>
+        <MonthLines label="Clicks" color="#22B07D" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} /></Part>
       </SectionPage>
       <SectionPage ed={ed} light client={client} section={section} title="Top Search Queries">
         <Grid kind="gsc" cols={[{ label: "", w: 40 }, { label: "Clicks", w: 11 }, { label: "Last month", w: 12 }, { label: "Impressions", w: 13 }, { label: "CTR (%)", w: 11 }, { label: "Position", w: 13 }]}
@@ -420,15 +440,15 @@ function GmbDoc({ r, client, section, ed }: { r: GmbReport; client: string; sect
           f("Calls", c.calls, p.calls), f("Website clicks", c.website, p.website), f("Direction requests", c.directions, p.directions),
           ...(c.messages || p.messages ? [f("Messages", c.messages, p.messages)] : []), ...(c.bookings || p.bookings ? [f("Bookings", c.bookings, p.bookings)] : []),
         ]} />
-        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Profile Views</Text>
-        <MonthLines label="Views" color="#4285F4" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} />
+        <Part name="Profile Views chart"><Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Profile Views</Text>
+        <MonthLines label="Views" color="#4285F4" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.views }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.views }))} /></Part>
       </SectionPage>
       <SectionPage ed={ed} light client={client} section={section} title="How Customers Find You">
-        <Grid kind="gmb" cols={[{ label: "", w: 60 }, { label: "Views", w: 40 }]} rows={r.views.map((v) => [v.label, fmt(v.value)])} />
-        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Customer Actions</Text>
+        <Part name="Views table"><Grid kind="gmb" cols={[{ label: "", w: 60 }, { label: "Views", w: 40 }]} rows={r.views.map((v) => [v.label, fmt(v.value)])} /></Part>
+        <Part name="Customer Actions"><Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Customer Actions</Text>
         <Grid kind="gmb" cols={[{ label: "", w: 40 }, { label: monthName(r.month), w: 20 }, { label: monthName(r.prev), w: 20 }, { label: "% change", w: 20 }]}
           rows={([["Calls", c.calls, p.calls], ["Website clicks", c.website, p.website], ["Direction requests", c.directions, p.directions], ["Messages", c.messages, p.messages], ["Bookings", c.bookings, p.bookings]] as [string, number, number][])
-            .map(([l, a, b]) => [l, fmt(a), fmt(b), <ChangeCell key="c" v={change(a, b)} />])} />
+            .map(([l, a, b]) => [l, fmt(a), fmt(b), <ChangeCell key="c" v={change(a, b)} />])} /></Part>
       </SectionPage>
       {r.reviews && (
         <SectionPage ed={ed} light client={client} section={section} title="Google Reviews">
@@ -437,8 +457,8 @@ function GmbDoc({ r, client, section, ed }: { r: GmbReport; client: string; sect
             { label: "Average rating this month", value: r.reviews.average == null ? "–" : fmt(r.reviews.average, 1), prev: r.reviews.overall == null ? "" : `${fmt(r.reviews.overall, 1)} overall`, change: null },
             { label: "Replied to", value: fmt(r.reviews.replied), prev: `of ${fmt(r.reviews.count)}`, change: null },
           ]} />
-          <Grid kind="gmb" cols={[{ label: "Date", w: 14 }, { label: "Reviewer", w: 18, align: "left" }, { label: "Rating", w: 14 }, { label: "Review", w: 54, align: "left" }]}
-            rows={r.reviews.latest.map((x) => [x.date, x.author, stars(x.rating), x.text || "(no text)"])} empty="No new reviews this month." />
+          <Part name="Reviews table"><Grid kind="gmb" cols={[{ label: "Date", w: 14 }, { label: "Reviewer", w: 18, align: "left" }, { label: "Rating", w: 14 }, { label: "Review", w: 54, align: "left" }]}
+            rows={r.reviews.latest.map((x) => [x.date, x.author, stars(x.rating), x.text || "(no text)"])} empty="No new reviews this month." /></Part>
         </SectionPage>
       )}
     </>
@@ -462,17 +482,17 @@ function MetaDoc({ r, client, section, ed }: { r: MetaReport; client: string; se
           { label: "Leads", value: fmt(c.leads), prev: fmt(p.leads), change: change(c.leads, p.leads) },
           { label: "Cost per lead", value: c.leads ? fmt(cpl(c), 2) : "–", prefix: c.leads ? cur : undefined, prev: p.leads ? money(cpl(p), cur) : "–", change: c.leads && p.leads ? change(cpl(c), cpl(p)) : null, lowerIsBetter: true },
         ]} />
-        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
-        <MonthLines label="Clicks" color="#0866FF" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} />
+        <Part name="Click Performance chart"><Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Click Performance</Text>
+        <MonthLines label="Clicks" color="#0866FF" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.clicks }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.clicks }))} /></Part>
       </SectionPage>
       <SectionPage ed={ed} client={client} section={section} title="Campaign Performance">
-        <Grid kind="meta" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 12 }, { label: "Reach", w: 11 }, { label: "Clicks", w: 9 }, { label: "CTR (%)", w: 9 }, { label: `Spent (${cur})`, w: 11 }, { label: "Leads", w: 8 }, { label: `CPL (${cur})`, w: 10 }]}
-          rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.reach), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(x.leads), x.leads ? fmt(x.cost / x.leads, 2) : "–"])} />
-        {r.ads.length > 0 && <>
+        <Part name="Campaigns table"><Grid kind="meta" cols={[{ label: "", w: 30 }, { label: "Impressions", w: 12 }, { label: "Reach", w: 11 }, { label: "Clicks", w: 9 }, { label: "CTR (%)", w: 9 }, { label: `Spent (${cur})`, w: 11 }, { label: "Leads", w: 8 }, { label: `CPL (${cur})`, w: 10 }]}
+          rows={r.campaigns.map((x) => [x.name, fmt(x.impressions), fmt(x.reach), fmt(x.clicks), fmt(ratio(x.clicks, x.impressions) * 100, 2), fmt(x.cost, 2), fmt(x.leads), x.leads ? fmt(x.cost / x.leads, 2) : "–"])} /></Part>
+        {r.ads.length > 0 && <Part name="Top Ads">
           <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Top Ads</Text>
           <Grid kind="meta" cols={[{ label: "", w: 32 }, { label: "Campaign", w: 24 }, { label: "Impressions", w: 12 }, { label: "Clicks", w: 10 }, { label: `Spent (${cur})`, w: 12 }, { label: "Leads", w: 10 }]}
             rows={r.ads.map((x) => [x.name, x.campaign, fmt(x.impressions), fmt(x.clicks), fmt(x.cost, 2), fmt(x.leads)])} />
-        </>}
+        </Part>}
       </SectionPage>
     </>
   );
@@ -496,15 +516,15 @@ function LeadsDoc({ r, client, section, ed }: { r: LeadsReport; client: string; 
             { label: "Won value", value: fmt(c.wonValue), prev: fmt(p.wonValue), change: change(c.wonValue, p.wonValue) },
           ] : []),
         ]} />
-        <Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Leads per Day</Text>
-        <MonthLines label="Leads" color="#E8590C" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.leads }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.leads }))} />
+        <Part name="Leads per Day chart"><Text style={{ fontSize: 13, fontWeight: 600, color: "#333", textAlign: "center", marginVertical: 10 }}>Leads per Day</Text>
+        <MonthLines label="Leads" color="#E8590C" cur={r.daily.cur.map((d) => ({ date: d.date, v: d.leads }))} prev={r.daily.prev.map((d) => ({ date: d.date, v: d.leads }))} /></Part>
       </SectionPage>
       <SectionPage ed={ed} client={client} section={section} title="Lead Sources & Stages">
-        <Grid kind="leads" cols={[{ label: "Source", w: 40 }, { label: monthName(r.month), w: 15 }, { label: monthName(r.prev), w: 15 }, { label: "% change", w: 15 }, { label: "Won", w: 15 }]}
-          rows={r.sources.map((x) => [x.name, fmt(x.leads), fmt(x.prev), <ChangeCell key="c" v={change(x.leads, x.prev)} />, fmt(x.won)])} empty="No leads this month." />
-        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>{"Where This Month's Leads Are Now"}</Text>
+        <Part name="Sources table"><Grid kind="leads" cols={[{ label: "Source", w: 40 }, { label: monthName(r.month), w: 15 }, { label: monthName(r.prev), w: 15 }, { label: "% change", w: 15 }, { label: "Won", w: 15 }]}
+          rows={r.sources.map((x) => [x.name, fmt(x.leads), fmt(x.prev), <ChangeCell key="c" v={change(x.leads, x.prev)} />, fmt(x.won)])} empty="No leads this month." /></Part>
+        <Part name="Where This Month's Leads Are Now"><Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>{"Where This Month's Leads Are Now"}</Text>
         <Grid kind="leads" cols={[{ label: "Stage", w: 60 }, { label: "Leads", w: 20 }, { label: "Share", w: 20 }]}
-          rows={r.stages.map((x) => [x.name, fmt(x.count), share(x.count, r.stages.map((y) => y.count))])} empty="No leads this month." />
+          rows={r.stages.map((x) => [x.name, fmt(x.count), share(x.count, r.stages.map((y) => y.count))])} empty="No leads this month." /></Part>
       </SectionPage>
     </>
   );
@@ -548,17 +568,17 @@ function AiDoc({ r, client, section, ed }: { r: AiReport; client: string; sectio
   return (
     <>
       <SectionPage ed={ed} light client={client} section={section} title="AI Search Visibility" note={`How ChatGPT, Gemini, Perplexity and Google AI Overview talk about ${r.domain} (check of ${r.checkedAt}; grey figures are the previous check).`}>
-        <Figures items={[{ label: `AI visibility score (${r.band})`, value: r.score == null ? "–" : fmt(r.score), unit: "/100", prev: "", change: null }, m(r.metrics.mentions, "Mentions"), m(r.metrics.citations, "Citations"), m(r.metrics.pages, "Cited pages")]} />
+        <Figures items={[{ label: `AI visibility score (${r.band})`, key: "AI visibility score", value: r.score == null ? "–" : fmt(r.score), unit: "/100", prev: "", change: null }, m(r.metrics.mentions, "Mentions"), m(r.metrics.citations, "Citations"), m(r.metrics.pages, "Cited pages")]} />
         <Text style={{ fontSize: 9, color: MUTED, textAlign: "center", marginBottom: 14 }}>{clean(r.note)}</Text>
-        <Grid kind="ai" cols={[{ label: "AI assistant", w: 50, align: "left" }, { label: "Share of mentions", w: 25 }, { label: "Answers naming you", w: 25 }]}
-          rows={r.engines.map((e) => [e.name, `${fmt(e.share * 100, 1)}%`, fmt(e.mentions)])} />
+        <Part name="AI assistants table"><Grid kind="ai" cols={[{ label: "AI assistant", w: 50, align: "left" }, { label: "Share of mentions", w: 25 }, { label: "Answers naming you", w: 25 }]}
+          rows={r.engines.map((e) => [e.name, `${fmt(e.share * 100, 1)}%`, fmt(e.mentions)])} /></Part>
       </SectionPage>
       <SectionPage ed={ed} light client={client} section={section} title="Topics">
-        <Grid kind="ai" cols={[{ label: "Where AI recommends you", w: 70, align: "left" }, { label: "Visibility", w: 30 }]} rows={r.strong.map((t) => [t.topic, fmt(t.visibility)])} empty="Not mentioned in any topic yet." />
-        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Opportunities</Text>
-        <Grid kind="ai" cols={[{ label: "Topic where others are named instead", w: 50, align: "left" }, { label: "Brands AI names instead", w: 50, align: "left" }]} rows={r.gaps.map((g) => [g.topic, g.competitors.join(", ") || "–"])} empty="No gaps found." />
-        <Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Websites AI Cites Most</Text>
-        <Grid kind="ai" cols={[{ label: "Website", w: 70, align: "left" }, { label: "Answers citing it", w: 30 }]} rows={r.sources.map((x) => [x.domain, fmt(x.answers)])} />
+        <Part name="Where AI recommends you"><Grid kind="ai" cols={[{ label: "Where AI recommends you", w: 70, align: "left" }, { label: "Visibility", w: 30 }]} rows={r.strong.map((t) => [t.topic, fmt(t.visibility)])} empty="Not mentioned in any topic yet." /></Part>
+        <Part name="Opportunities"><Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Opportunities</Text>
+        <Grid kind="ai" cols={[{ label: "Topic where others are named instead", w: 50, align: "left" }, { label: "Brands AI names instead", w: 50, align: "left" }]} rows={r.gaps.map((g) => [g.topic, g.competitors.join(", ") || "–"])} empty="No gaps found." /></Part>
+        <Part name="Websites AI Cites Most"><Text style={{ fontSize: 15, fontWeight: 600, color: "#333", textAlign: "center", marginTop: 22, marginBottom: 14 }}>Websites AI Cites Most</Text>
+        <Grid kind="ai" cols={[{ label: "Website", w: 70, align: "left" }, { label: "Answers citing it", w: 30 }]} rows={r.sources.map((x) => [x.domain, fmt(x.answers)])} /></Part>
       </SectionPage>
       {r.insights.length > 0 && (
         <SectionPage ed={ed} light client={client} section={section} title="AI Visibility Recommendations">
@@ -581,11 +601,11 @@ function RecsDoc({ r, client, section, ed }: { r: RecsReport; client: string; se
   return (
     <>
       <SectionPage ed={ed} light client={client} section={section} title="Observations & Recommendations">
-        <Text style={{ fontSize: 10, color: INK, lineHeight: 1.55, marginHorizontal: 8, marginBottom: 6 }}>{clean(r.summary)}</Text>
-        {r.wins.length > 0 && <><H>What went well</H>{r.wins.map((w, i) => <Text key={i} style={{ fontSize: 9, color: TEXT, lineHeight: 1.5, marginHorizontal: 8, marginBottom: 3 }}>✓  {clean(w)}</Text>)}</>}
-        <H>Observations</H>
-        <Grid kind="recs" cols={[{ label: "Area", w: 22, align: "left" }, { label: "What we saw", w: 78, align: "left" }]} rows={r.observations.map((o) => [o.area, o.text])} />
-        <H>Recommendations</H>
+        <Part name="Summary"><Text style={{ fontSize: 10, color: INK, lineHeight: 1.55, marginHorizontal: 8, marginBottom: 6 }}>{clean(r.summary)}</Text></Part>
+        {r.wins.length > 0 && <Part name="What went well"><H>What went well</H>{r.wins.map((w, i) => <Text key={i} style={{ fontSize: 9, color: TEXT, lineHeight: 1.5, marginHorizontal: 8, marginBottom: 3 }}>✓  {clean(w)}</Text>)}</Part>}
+        <Part name="Observations"><H>Observations</H>
+        <Grid kind="recs" cols={[{ label: "Area", w: 22, align: "left" }, { label: "What we saw", w: 78, align: "left" }]} rows={r.observations.map((o) => [o.area, o.text])} /></Part>
+        <Part name="Recommendations"><H>Recommendations</H>
         {r.recommendations.map((x, i) => (
           <View key={i} style={{ marginHorizontal: 8, marginBottom: 10, padding: 12, borderWidth: 1, borderColor: LINE, borderRadius: 8, borderLeftWidth: 4, borderLeftColor: PR[x.priority] ?? MUTED }} wrap={false}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
@@ -595,8 +615,8 @@ function RecsDoc({ r, client, section, ed }: { r: RecsReport; client: string; se
             <Text style={{ fontSize: 8.5, color: TEXT, lineHeight: 1.45 }}><Text style={{ fontWeight: 700 }}>Why: </Text>{clean(x.why)}</Text>
             <Text style={{ fontSize: 8.5, color: TEXT, lineHeight: 1.45, marginTop: 2 }}><Text style={{ fontWeight: 700 }}>Action: </Text>{clean(x.action)}</Text>
           </View>
-        ))}
-        {r.nextMonth.length > 0 && <><H>Focus for next month</H>{r.nextMonth.map((w, i) => <Text key={i} style={{ fontSize: 9, color: TEXT, lineHeight: 1.5, marginHorizontal: 8, marginBottom: 3 }}>→  {clean(w)}</Text>)}</>}
+        ))}</Part>
+        {r.nextMonth.length > 0 && <Part name="Focus for next month"><H>Focus for next month</H>{r.nextMonth.map((w, i) => <Text key={i} style={{ fontSize: 9, color: TEXT, lineHeight: 1.5, marginHorizontal: 8, marginBottom: 3 }}>→  {clean(w)}</Text>)}</Part>}
       </SectionPage>
     </>
   );

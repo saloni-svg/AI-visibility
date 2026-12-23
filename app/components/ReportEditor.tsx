@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import type { RecsReport, ReportKind } from "@/lib/monthly-report";
-import { NO_EDITS, PAGES, pageId, type ReportEdits } from "@/lib/report-edits";
+import { ITEM_KIND, ITEMS, itemId, NO_EDITS, PAGES, pageId, type PageItems, type ReportEdits } from "@/lib/report-edits";
 import { loadReportForEdit, saveReportEdits, type ReportForEdit } from "../(dashboard)/monthly-reports/actions";
 import Icon from "./Icon";
 
@@ -92,16 +92,17 @@ export default function ReportEditor({ clientId, clientName, month, monthLabel, 
             <div className="ag-form-body re-body">
               {tab === "pages" && (
                 <>
-                  <p className="note">Untick what you don&apos;t want in this month&apos;s report, or add a note to a page. Notes show at the bottom of the page as &quot;Note from your account team&quot;.</p>
+                  <p className="note">Untick what you don&apos;t want in this month&apos;s report, or add a note to a page. Open &quot;What&apos;s on this page&quot; to leave out single figures, charts, table columns or rows. Notes show at the bottom of the page as &quot;Note from your account team&quot;.</p>
                   {kinds.map((k) => {
                     const off = e.hidden.includes(`${k}:*`);
                     const notes = PAGES[k].filter((t) => e.notes[pageId(k, t)]).length;
                     const hidden = PAGES[k].filter((t) => e.hidden.includes(pageId(k, t))).length;
+                    const parts = e.hidden.filter((h) => h.startsWith(`${k}:`) && h.includes("#") && !e.hidden.includes(h.split("#")[0])).length;
                     return (
                       <div key={k} className={`re-section${off ? " is-off" : ""}`}>
                         <div className="re-section-head">
                           <label className="re-check"><input type="checkbox" checked={!off} onChange={() => toggleHidden(`${k}:*`)} /><b>{NAME[k]}</b></label>
-                          <span className="note">{off ? "Left out of this report" : [hidden && `${hidden} page${hidden > 1 ? "s" : ""} hidden`, notes && `${notes} note${notes > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</span>
+                          <span className="note">{off ? "Left out of this report" : [hidden && `${hidden} page${hidden > 1 ? "s" : ""} hidden`, parts && `${parts} item${parts > 1 ? "s" : ""} hidden`, notes && `${notes} note${notes > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</span>
                           {!off && <button type="button" className="btn-secondary btn-small" onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k}>{open === k ? "Close" : "Pages & notes"}</button>}
                         </div>
                         {open === k && !off && (
@@ -112,6 +113,7 @@ export default function ReportEditor({ clientId, clientName, month, monthLabel, 
                               return (
                                 <li key={id}>
                                   <label className="re-check"><input type="checkbox" checked={shown} onChange={() => toggleHidden(id)} />{t}</label>
+                                  {shown && ITEMS[id] && <PageParts id={id} hidden={e.hidden} toggle={toggleHidden} />}
                                   {shown && (
                                     <textarea rows={e.notes[id] ? 3 : 1} placeholder="Add a note to this page (optional)" value={e.notes[id] ?? ""} onChange={(ev) => setNote(id, ev.target.value)} maxLength={3000} />
                                   )}
@@ -236,6 +238,36 @@ function TextList({ label, items, onChange, add }: { label: string; items: strin
         </div>
       ))}
       <button type="button" className="re-add" onClick={() => onChange([...items, ""])}>{add}</button>
+    </div>
+  );
+}
+
+// What's on one page (figures, charts and tables, table columns and rows): untick to leave it out.
+function PageParts({ id, hidden, toggle }: { id: string; hidden: string[]; toggle: (id: string) => void }) {
+  const items = ITEMS[id];
+  const off = (Object.keys(items) as (keyof PageItems)[]).reduce((n, k) => n + (items[k] ?? []).filter((x) => hidden.includes(itemId(id, k, x))).length, 0);
+  const [open, setOpen] = useState(off > 0);
+  return (
+    <div className="re-parts">
+      <button type="button" className="re-parts-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {open ? "▾" : "▸"} What&apos;s on this page{off ? <span className="re-parts-off"> · {off} hidden</span> : null}
+      </button>
+      {open && (Object.keys(ITEM_KIND) as (keyof PageItems)[]).filter((k) => items[k]?.length).map((k) => (
+        <div key={k} className="re-parts-group">
+          <span className="re-parts-label">{ITEM_KIND[k]}</span>
+          <div className="re-parts-list">
+            {items[k]!.map((x) => {
+              const hid = itemId(id, k, x);
+              const shown = !hidden.includes(hid);
+              return (
+                <label key={hid} className={`re-chip${shown ? "" : " is-off"}`}>
+                  <input type="checkbox" checked={shown} onChange={() => toggle(hid)} />{x}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

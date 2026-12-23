@@ -98,3 +98,15 @@
 .mr-lead-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
 .mr-lead-form input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid var(--line, #d9d9e0); border-radius: 8px; background: #fff; }
 .mr-lead-form-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Edit report › what's on a page: figures, charts, columns and rows to leave out */
+.re-parts { margin: 0 0 2px 27px; }
+.re-parts-toggle { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.re-parts-toggle:hover { color: var(--text-primary); }
+.re-parts-off { color: var(--brand); }
+.re-parts-group { display: grid; gap: 5px; margin: 6px 0 8px; }
+.re-parts-label { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.re-parts-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.re-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; cursor: pointer; background: var(--surface); user-select: none; }
+.re-chip input { width: 14px; height: 14px; margin: 0; accent-color: var(--sr-ink, var(--brand)); }
+.re-chip.is-off { color: var(--text-secondary); text-decoration: line-through; background: transparent; border-style: dashed; }
