@@ -2,7 +2,7 @@ import { db } from "./supabase";
 import { listDepartments } from "./departments";
 import type { Profile } from "./users";
 import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
-import { deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, assigneesOf, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
+import { clientsOf, deptName, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, assigneesOf, type AgencyTask, type TaskFile, type Department, type TaskHistory, type TaskInput, type TaskStatus } from "./agency-shared";
 
 // Agency › Task management.
 //   Owners and admins see every task (and can filter by department).
@@ -51,9 +51,11 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
   if (!title) throw new Error("Write what needs to be done.");
   const uuid = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
   const assignees = [...new Set([...(Array.isArray(raw.assignees) ? raw.assignees : []), raw.assignee].map(uuid).filter((x): x is string => !!x))].slice(0, 30);
+  const client_ids = [...new Set([...(Array.isArray(raw.client_ids) ? raw.client_ids : []), raw.client_id].map(uuid).filter((x): x is string => !!x))].slice(0, 50);
   return {
     title,
-    client_id: uuid(raw.client_id),
+    client_id: client_ids[0] ?? null,
+    client_ids,
     assignee: assignees[0] ?? null,
     assignees,
     department: typeof raw.department === "string" && /^[a-z0-9_]{1,40}$/.test(raw.department) ? raw.department : null,
@@ -67,6 +69,7 @@ export function cleanTask(raw: Partial<TaskInput>): TaskInput {
 // ---- Files (private storage bucket "task-files", migration 0028) ----
 const BUCKET = "task-files";
 const ASSIGNEES_SETUP = "Run supabase/migrations/0040_task_assignees.sql in the Supabase SQL editor to assign a task to more than one person.";
+const CLIENTS_SETUP = "Run supabase/migrations/0041_task_clients.sql in the Supabase SQL editor to choose more than one client for a task.";
 const FILES_SETUP = "Run supabase/migrations/0028_task_files.sql in the Supabase SQL editor to attach files to tasks.";
 
 function cleanFiles(raw: unknown): TaskFile[] {
@@ -167,19 +170,23 @@ async function dropUnusedFiles(paths: string[]) {
   if (gone.length) await db().storage.from(BUCKET).remove(gone);
 }
 
-// Saving with files before migration 0028 was run: say what to do; without files, save as before.
+// Saving before migrations 0028 / 0040 / 0041 were run: say what to do if needed; otherwise save as before.
 async function writeTask<T>(input: TaskInput, run: (row: Partial<TaskInput>) => PromiseLike<{ data: T | null; error: { message: string } | null }>) {
-  let { data, error } = await run(input);
-  if (error && /assignees/.test(error.message)) {
-    // Migration 0040 not run yet: one person still saves as before.
-    if (input.assignees.length > 1) throw new Error(ASSIGNEES_SETUP);
-    const { assignees: _p, ...rest } = input;
-    ({ data, error } = await run(rest));
-  }
-  if (error && /attachments/.test(error.message)) {
-    if (input.attachments.length) throw new Error(FILES_SETUP);
-    const { attachments: _a, assignees: _p, ...rest } = input;
-    ({ data, error } = await run(rest));
+  let row: Partial<TaskInput> = input;
+  let { data, error } = await run(row);
+  // A migration not run yet: leave out that column, unless the task really needs it.
+  for (let i = 0; i < 3 && error; i++) {
+    if (/client_ids/.test(error.message)) {
+      if (input.client_ids.length > 1) throw new Error(CLIENTS_SETUP); // 0041
+      const { client_ids: _c, ...rest } = row; row = rest;
+    } else if (/assignees/.test(error.message)) {
+      if (input.assignees.length > 1) throw new Error(ASSIGNEES_SETUP); // 0040
+      const { assignees: _p, ...rest } = row; row = rest;
+    } else if (/attachments/.test(error.message)) {
+      if (input.attachments.length) throw new Error(FILES_SETUP); // 0028
+      const { attachments: _a, ...rest } = row; row = rest;
+    } else break;
+    ({ data, error } = await run(row));
   }
   if (error) throw new Error(dbError(error.message));
   return data as T;
@@ -219,12 +226,21 @@ async function emailAssignees(me: Profile, task: AgencyTask, who: string[]): Pro
     : { to: results.map((r) => r.to).join(", "), sent: true };
 }
 
+// The task's client names, joined ("A, B"), or null for an internal task.
+async function clientNames(task: AgencyTask): Promise<string | null> {
+  const ids = clientsOf(task);
+  if (!ids.length) return null;
+  const { data } = await db().from("agency_clients").select("id, name").in("id", ids);
+  const name = new Map((data ?? []).map((c: { id: string; name: string }) => [c.id, c.name]));
+  return ids.map((id) => name.get(id)).filter(Boolean).join(", ") || null;
+}
+
 // "A task was assigned to you": what, for which client, who assigned it, due date, notes, link.
 async function emailAssignee(me: Profile, task: AgencyTask, personId: string): Promise<EmailOutcome> {
   const { data: person } = await db().from("profiles").select("email, full_name").eq("id", personId).maybeSingle();
   if (!person?.email) return null;
   if (!emailReady()) return { to: person.email, sent: false, error: "Email isn't set up yet." };
-  const client = task.client_id ? (await db().from("agency_clients").select("name").eq("id", task.client_id).maybeSingle()).data?.name ?? null : null;
+  const client = await clientNames(task);
   const by = me.full_name?.trim() || me.email;
   const name = person.full_name?.trim().split(/\s+/)[0] || "there";
   const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";
@@ -300,7 +316,7 @@ async function emailAssigner(me: Profile, task: AgencyTask): Promise<(EmailOutco
   if (!person?.email) return null;
   const name = person.full_name?.trim() || person.email;
   if (!emailReady()) return { to: person.email, name, sent: false, error: "Email isn't set up yet." };
-  const client = task.client_id ? (await db().from("agency_clients").select("name").eq("id", task.client_id).maybeSingle()).data?.name ?? null : null;
+  const client = await clientNames(task);
   const by = me.full_name?.trim() || me.email;
   const first = person.full_name?.trim().split(/\s+/)[0] || "there";
   const due = task.due_date ? new Date(`${task.due_date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "No due date";

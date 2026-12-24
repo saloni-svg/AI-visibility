@@ -44,15 +44,18 @@ export type AgencyTask = {
   change_note: string | null; created_by: string | null; created_at: string; updated_at: string;
   attachments?: TaskFile[]; // migration 0028
   assignees?: string[]; // migration 0040: everyone the task is assigned to
+  client_ids?: string[]; // migration 0041: every client the task is for
 };
 // Everyone a task is assigned to (before migration 0040: just "assignee").
 export const assigneesOf = (t: Pick<AgencyTask, "assignee" | "assignees">): string[] => (t.assignees?.length ? t.assignees : t.assignee ? [t.assignee] : []);
+// Every client a task is for (before migration 0041: just "client_id").
+export const clientsOf = (t: Pick<AgencyTask, "client_id" | "client_ids">): string[] => (t.client_ids?.length ? t.client_ids : t.client_id ? [t.client_id] : []);
 // A file attached to a task (kept in the private "task-files" storage bucket).
 export type TaskFile = { path: string; name: string; size: number; type: string; by?: string; at?: string }; // by: who attached it
 export const TASK_FILE_MAX_MB = 50; // Supabase Storage allows 50 MB a file on this project (Storage settings)
 export const TASK_FILE_MAX = TASK_FILE_MAX_MB * 1024 * 1024;
 export const TASK_FILES_MAX = 20;
-export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes"> & { assignees: string[]; attachments: TaskFile[]; known?: string[] }; // known: the files the form started with
+export type TaskInput = Pick<AgencyTask, "title" | "client_id" | "assignee" | "department" | "due_date" | "notes"> & { assignees: string[]; client_ids: string[]; attachments: TaskFile[]; known?: string[] }; // known: the files the form started with
 export type TaskHistory = { id: string; status: TaskStatus; note: string | null; changed_by: string | null; created_at: string };
 
 // ---- Sales overview ----

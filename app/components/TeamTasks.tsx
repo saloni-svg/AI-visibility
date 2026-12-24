@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { assigneesOf, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
+import { assigneesOf, clientsOf, TASK_FILE_MAX, TASK_FILE_MAX_MB, TASK_FILES_MAX, TASK_STATUS, type AgencyTask, type Department, type Departments, type TaskFile, type TaskHistory, type TaskInput, type TaskStatus, type TeamMember } from "@/lib/agency-shared";
 import Icon from "./Icon";
 import { addNoteToTask, attachTaskFiles, changeTaskStatus, deleteTask, detachTaskFile, loadTaskHistory, saveTask, taskFileLink, taskFileUploadUrl } from "../(dashboard)/agency/tasks/actions";
 
@@ -68,6 +68,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const [statusFor, setStatusFor] = useState<AgencyTask | null>(null);
   const byId = useMemo(() => new Map(team.map((t) => [t.id, t])), [team]);
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
+  const namesOf = (t: AgencyTask) => clientsOf(t).map((id) => clientName.get(id)).filter(Boolean).join(", ");
   const canEdit = () => isManager; // owners, admins and account managers add, edit and remove tasks
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [, startRemove] = useTransition();
@@ -86,7 +87,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       // Clients: the ones they're on the team for (Agency dashboard) plus the ones in their tasks.
       const handles = [...new Set([
         ...clients.filter((c) => c.team.includes(p.id)).map((c) => c.name),
-        ...tasks.filter((t) => assigneesOf(t).includes(p.id) && t.client_id).map((t) => clientName.get(t.client_id!)).filter((n): n is string => !!n),
+        ...tasks.filter((t) => assigneesOf(t).includes(p.id)).flatMap((t) => clientsOf(t).map((id) => clientName.get(id))).filter((n): n is string => !!n),
       ])].sort((a, b) => a.localeCompare(b));
       return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, done: mine.filter((t) => t.status === "done").length, total: mine.length, handles };
     })
@@ -94,10 +95,10 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   const shown = inDept.filter((t) =>
-    (member === "all" || assigneesOf(t).includes(member)) && (status === "all" || t.status === status) && (client === "all" || t.client_id === client))
+    (member === "all" || assigneesOf(t).includes(member)) && (status === "all" || t.status === status) && (client === "all" || clientsOf(t).includes(client)))
     // Done tasks go to the bottom; otherwise keep the order they came in (by due date).
     .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
-  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || assigneesOf(t).includes(member)) && (client === "all" || t.client_id === client) && t.status === s).length;
+  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || assigneesOf(t).includes(member)) && (client === "all" || clientsOf(t).includes(client)) && t.status === s).length;
 
   function removeTask(t: AgencyTask) {
     if (!confirm(`Remove the task "${t.title}"? This can't be undone.`)) return;
@@ -190,7 +191,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                         {!!t.attachments?.length && <span className="tt-clip" title={t.attachments.map((f) => f.name).join(", ")}>📎 {t.attachments.length}</span>}
                         {t.notes && <span className="ag-sub muted">{t.notes.length > 120 ? `${t.notes.slice(0, 120)}…` : t.notes}</span>}
                       </td>
-                      <td>{(t.client_id && clientName.get(t.client_id)) || <span className="muted">–</span>}</td>
+                      <td>{namesOf(t) || <span className="muted">–</span>}</td>
                       <td><People ids={assigneesOf(t)} byId={byId} /></td>
                       <td>{t.department ? DEPARTMENTS[t.department] : <span className="muted">–</span>}</td>
                       <td className={late ? "tt-due-late" : ""}>{t.due_date ? `${fmtDay(t.due_date)}${late ? " · late" : ""}` : <span className="muted">–</span>}</td>
@@ -218,7 +219,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
       </section>
 
       {viewing && (
-        <TaskView departments={departments} task={viewing} clientName={(viewing.client_id && clientName.get(viewing.client_id)) || null} byId={byId} isManager={canEdit()} meId={meId} mounted={mounted}
+        <TaskView departments={departments} task={viewing} clientName={namesOf(viewing) || null} byId={byId} isManager={canEdit()} meId={meId} mounted={mounted}
           onFilesChanged={() => router.refresh()}
           onClose={() => setViewing(null)}
           onEdit={() => { setViewing(null); setNotice(null); setEditing({ task: viewing }); }}
@@ -230,7 +231,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
           onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
       {statusFor && (
-        <StatusForm task={statusFor} clientName={(statusFor.client_id && clientName.get(statusFor.client_id)) || null} byId={byId}
+        <StatusForm task={statusFor} clientName={namesOf(statusFor) || null} byId={byId}
           onClose={() => setStatusFor(null)} onSaved={(msg) => { setStatusFor(null); setNotice(msg ?? null); router.refresh(); }} />
       )}
     </>
@@ -248,18 +249,33 @@ function People({ ids, byId }: { ids: string[]; byId: Map<string, TeamMember> })
   );
 }
 
-// "Assign to": pick one or more people. The chosen ones show as chips; the list opens below.
+// "Assign to": pick one or more people.
 function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { team: TeamMember[]; departments: Departments; value: string[]; onChange: (ids: string[]) => void }) {
+  return <MultiPicker items={team.map((t) => ({ id: t.id, name: t.name, sub: t.department ? DEPARTMENTS[t.department] : undefined }))} avatars
+    value={value} onChange={onChange} empty="Not assigned" placeholder="Type a name…" noMatch="No one matches" clear="Clear (not assigned)" />;
+}
+
+// "Client": pick one or more clients (none = internal).
+function ClientPicker({ clients, value, onChange }: { clients: ClientLite[]; value: string[]; onChange: (ids: string[]) => void }) {
+  return <MultiPicker items={clients.map((c) => ({ id: c.id, name: c.name }))}
+    value={value} onChange={onChange} empty="No client (internal)" placeholder="Type a client…" noMatch="No client matches" clear="Clear (no client)" />;
+}
+
+// Pick one or more from a list. The chosen ones show as chips; the list opens below.
+type PickItem = { id: string; name: string; sub?: string };
+function MultiPicker({ items, value, onChange, avatars, empty, placeholder, noMatch, clear }: {
+  items: PickItem[]; value: string[]; onChange: (ids: string[]) => void; avatars?: boolean; empty: string; placeholder: string; noMatch: string; clear: string;
+}) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open) search.current?.focus(); else setQ(""); }, [open]);
-  // Typing finds people: names starting with what's typed come first, then names containing it.
+  // Typing finds names: names starting with what's typed come first, then names containing it.
   const needle = q.trim().toLowerCase();
-  const found = !needle ? team : [
-    ...team.filter((t) => t.name.toLowerCase().startsWith(needle)),
-    ...team.filter((t) => !t.name.toLowerCase().startsWith(needle) && t.name.toLowerCase().includes(needle)),
+  const found = !needle ? items : [
+    ...items.filter((t) => t.name.toLowerCase().startsWith(needle)),
+    ...items.filter((t) => !t.name.toLowerCase().startsWith(needle) && t.name.toLowerCase().includes(needle)),
   ];
   useEffect(() => {
     if (!open) return;
@@ -269,41 +285,42 @@ function AssignPicker({ team, departments: DEPARTMENTS, value, onChange }: { tea
     window.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("mousedown", out); window.removeEventListener("keydown", esc, true); };
   }, [open]);
-  const byId = new Map(team.map((t) => [t.id, t]));
+  const byId = new Map(items.map((t) => [t.id, t]));
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const avatar = (t: PickItem) => avatars ? <span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(t.id) }}>{initials(t.name)}</span> : null;
   return (
     <div className="tt-assign" ref={ref}>
       <button type="button" className="tt-assign-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => { if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setOpen(true); setQ(e.key); } }}>
         {value.length ? (
           <span className="tt-assign-chips">
-            {value.map((id) => byId.get(id)).filter((p): p is TeamMember => !!p).map((p) => (
+            {value.map((id) => byId.get(id)).filter((p): p is PickItem => !!p).map((p) => (
               <span key={p.id} className="tt-chip">
-                <span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(p.id) }}>{initials(p.name)}</span>{p.name}
+                {avatar(p)}{p.name}
                 <span role="button" tabIndex={-1} className="tt-chip-x" aria-label={`Remove ${p.name}`} onClick={(e) => { e.stopPropagation(); toggle(p.id); }}>✕</span>
               </span>
             ))}
           </span>
-        ) : <span className="muted">Not assigned</span>}
+        ) : <span className="muted">{empty}</span>}
         <span className="tt-assign-caret" aria-hidden>▾</span>
       </button>
       {open && (
         <ul className="tt-assign-list" role="listbox" aria-multiselectable="true">
           <li className="tt-assign-search">
-            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name…" aria-label="Find a person"
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (found[0]) { toggle(found[0].id); setQ(""); } } }} />
           </li>
-          {found.length === 0 && <li className="tt-assign-none muted">No one matches "{q}"</li>}
+          {found.length === 0 && <li className="tt-assign-none muted">{noMatch} "{q}"</li>}
           {found.map((t) => (
             <li key={t.id}>
               <label className={value.includes(t.id) ? "is-on" : ""}>
                 <input type="checkbox" checked={value.includes(t.id)} onChange={() => toggle(t.id)} />
-                <span className="ag-avatar ag-avatar-sm" style={{ background: avatarColor(t.id) }}>{initials(t.name)}</span>
-                <span>{t.name}{t.department ? <span className="muted"> ({DEPARTMENTS[t.department]})</span> : null}</span>
+                {avatar(t)}
+                <span>{t.name}{t.sub ? <span className="muted"> ({t.sub})</span> : null}</span>
               </label>
             </li>
           ))}
-          {value.length > 0 && <li className="tt-assign-clear"><button type="button" onClick={() => onChange([])}>Clear (not assigned)</button></li>}
+          {value.length > 0 && <li className="tt-assign-clear"><button type="button" onClick={() => onChange([])}>{clear}</button></li>}
         </ul>
       )}
     </div>
@@ -328,7 +345,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemove, onClose, onSaved }: { task: AgencyTask | null; from: AgencyTask | null; clients: ClientLite[]; team: TeamMember[]; departments: Departments; canRemove: boolean; onClose: () => void; onSaved: (msg?: { ok: boolean; text: string }) => void }) {
   const copy = !task && !!from;
   const [f, setF] = useState<TaskInput>({
-    title: from?.title ?? "", client_id: from?.client_id ?? null, assignee: from?.assignee ?? null, assignees: from ? assigneesOf(from) : [],
+    title: from?.title ?? "", client_id: from?.client_id ?? null, client_ids: from ? clientsOf(from) : [], assignee: from?.assignee ?? null, assignees: from ? assigneesOf(from) : [],
     department: from?.department ?? null, due_date: from?.due_date ?? null, notes: from?.notes ?? null,
     attachments: from?.attachments ?? [],
     known: task ? (task.attachments ?? []).map((x) => x.path) : [],
@@ -388,12 +405,9 @@ function TaskForm({ task, from, clients, team, departments: DEPARTMENTS, canRemo
           <label className="ag-field">What needs to be done?
             <input value={f.title} onChange={(e) => set("title", e.target.value)} autoFocus maxLength={200} />
           </label>
-          <label className="ag-field">Client
-            <select value={f.client_id ?? ""} onChange={(e) => set("client_id", e.target.value || null)}>
-              <option value="">No client (internal)</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
+          <div className="ag-field">Client
+            <ClientPicker clients={clients} value={f.client_ids} onChange={(ids) => setF((x) => ({ ...x, client_ids: ids, client_id: ids[0] ?? null }))} />
+          </div>
           <div className="ag-grid">
             <div className="ag-field">Assign to
               <AssignPicker team={team} departments={DEPARTMENTS} value={f.assignees} onChange={(ids) => {
