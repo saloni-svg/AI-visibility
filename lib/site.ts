@@ -2,12 +2,23 @@ import { matchesDomain } from "./data";
 
 // Reading the brand's own website: sitemap, pages, and sections by heading.
 
+// Some firewalls drop requests that look like a browser but aren't one (the connection is cut or
+// refused with 403); those sites usually let a plainly named bot in, so that's the second try.
+export const BOT_UA = "DigitalRyzeBot/1.0 (+https://digitalryze.com)";
+export async function fetchWithFallback(url: string, init: RequestInit & { timeoutMs: number }, ua: string) {
+  const go = (agent: string) => fetch(url, { ...init, signal: AbortSignal.timeout(init.timeoutMs), headers: { ...(init.headers as Record<string, string>), "User-Agent": agent } });
+  try {
+    const res = await go(ua);
+    if (res.status !== 403) return res;
+    await res.body?.cancel();
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") throw e;
+  }
+  return go(BOT_UA);
+}
+
 export async function getText(url: string, timeoutMs = 12_000) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIVisibilityAgent/1.0)" },
-    redirect: "follow",
-  });
+  const res = await fetchWithFallback(url, { timeoutMs, redirect: "follow" }, "Mozilla/5.0 (compatible; AIVisibilityAgent/1.0)");
   return { ok: res.ok, status: res.status, text: (await res.text()).slice(0, 800_000), url: res.url };
 }
 

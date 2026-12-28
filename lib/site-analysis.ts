@@ -1,4 +1,4 @@
-import { analyzeHtml, coreWebVitals, siteChecks, siteIssueCodes } from "./audit/crawl";
+import { AI_BOTS, analyzeHtml, coreWebVitals, ruleMatches, SEARCH_BOTS, siteChecks, siteIssueCodes } from "./audit/crawl";
 import { issueInfo } from "./audit/issues";
 import { claudeJson, hasClaude } from "./claude";
 import { COUNTRIES, COUNTRY_CODES, isCountry, labsCovers, type CountryCode } from "./countries";
@@ -26,6 +26,12 @@ export type AnalysisData = {
   domain: string; country: CountryCode; createdAt: string;
   business: { name: string; type: string; about: string[]; customers: string; strengths: string } | null;
   score: number | null; pagesChecked: number; issues: AnalysisIssue[];
+  // Added Dec 2026 (older reports don't have them):
+  aiHealth?: number | null; // can AI read and understand the pages (0-100, as in the Site audit)
+  counts?: { errors: number; warnings: number; notices: number };
+  pageStats?: { healthy: number; issues: number; broken: number; redirected: number; blocked: number };
+  bots?: { name: string; label: string; blocked: boolean }[]; // robots.txt rules for AI and search crawlers
+  llmsTxt?: boolean | null;
   mobile: { lcp: number | null; pass: boolean } | null;
   organic: { traffic: number; keywords: number; positions: { label: string; count: number }[] } | null;
   quickWins: QuickWin[]; gaps: Gap[]; competitors: string[]; keywords: TrackKeyword[];
@@ -123,10 +129,11 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
 
   // 1. The homepage (the business summary and the SEO check start from it).
   let home: { url: string; html: string; ms: number } | null = null;
-  for (const url of [`https://${domain}/`, `https://www.${domain}/`, `http://${domain}/`]) {
+  // Slow sites (a cold cache) get a second try at the main address.
+  for (const url of [`https://${domain}/`, `https://${domain}/`, `https://www.${domain}/`, `http://${domain}/`]) {
     const t = Date.now();
     try {
-      const r = await getText(url, 15_000);
+      const r = await getText(url, 25_000);
       if (r.ok && /<html|<body|<head/i.test(r.text)) { home = { url: r.url || url, html: r.text, ms: Date.now() - t }; break; }
     } catch { /* try the next address */ }
   }
@@ -156,6 +163,7 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
     domain, country, createdAt: new Date().toISOString(),
     business: summary ? { name: summary.name, type: summary.type, about: summary.about, customers: summary.customers, strengths: summary.strengths } : null,
     score: audit?.score ?? null, pagesChecked: audit?.pages ?? 0, issues: audit?.issues ?? [], mobile: audit?.mobile ?? null,
+    aiHealth: audit?.aiHealth ?? null, counts: audit?.counts, pageStats: audit?.pageStats, bots: audit?.bots, llmsTxt: audit?.llmsTxt ?? null,
     organic: seo?.organic ?? null, quickWins, gaps: seo?.gaps ?? [], competitors: seo?.competitors ?? [], keywords: seo?.keywords ?? [],
     ai,
     headline: tips?.headline || (quickWins[0] ? `${pathOf(quickWins[0].url)} is #${quickWins[0].position} for "${quickWins[0].keyword}" (${quickWins[0].volume.toLocaleString("en")} searches a month). Improving that page could move it to page 1.` : ""),
@@ -265,15 +273,16 @@ async function searchData(domain: string, country: CountryCode) {
 async function seoCheck(domain: string, home: { url: string; html: string; ms: number }) {
   const others = (await listSitePages(domain, 40).catch(() => [] as string[]))
     .filter((u) => u.replace(/\/$/, "") !== home.url.replace(/\/$/, "")).slice(0, 9);
-  type P = ReturnType<typeof analyzeHtml> & { url: string; status: number; ms: number; size: number };
-  const pages: P[] = [{ ...analyzeHtml(home.html, home.url, domain), url: home.url, status: 200, ms: home.ms, size: home.html.length }];
+  type P = ReturnType<typeof analyzeHtml> & { url: string; status: number; ms: number; size: number; redirected: boolean };
+  const pages: P[] = [{ ...analyzeHtml(home.html, home.url, domain), url: home.url, status: 200, ms: home.ms, size: home.html.length, redirected: false }];
   const failed: { url: string; status: number }[] = [];
   await runPool(others, 5, async (url) => {
     const t = Date.now();
     try {
       const r = await getText(url, 12_000);
       if (!r.ok) { failed.push({ url, status: r.status }); return; }
-      pages.push({ ...analyzeHtml(r.text, r.url || url, domain), url: r.url || url, status: r.status, ms: Date.now() - t, size: r.text.length });
+      const end = r.url || url;
+      pages.push({ ...analyzeHtml(r.text, end, domain), url: end, status: r.status, ms: Date.now() - t, size: r.text.length, redirected: end.replace(/\/$/, "") !== url.replace(/\/$/, "") });
     } catch { failed.push({ url, status: 0 }); }
   });
   const [checks, cwv] = await Promise.all([siteChecks(domain).catch(() => ({} as Record<string, unknown>)), coreWebVitals(home.url).catch(() => null)]);
@@ -294,6 +303,8 @@ async function seoCheck(domain: string, home: { url: string; html: string; ms: n
     if (!meta) c.push("missing_meta"); else if ((metas.get(meta.toLowerCase()) ?? 0) > 1) c.push("duplicate_meta");
     if (p.h1_count === 0) c.push("missing_h1"); else if (p.h1_count > 1) c.push("multiple_h1");
     if (p.word_count < 50) c.push("js_only_content"); else if (p.word_count < 200) c.push("low_word_count");
+    if (p.text_ratio < 0.1 && p.word_count >= 50) c.push("low_text_ratio");
+    if (p.empty_anchor_links > 0) c.push("empty_anchor");
     if (p.images_no_alt > 0) c.push("images_missing_alt");
     if (p.mixed_content > 0) c.push("mixed_content");
     if (p.ms > 1000) c.push("slow_page");
@@ -332,7 +343,30 @@ async function seoCheck(domain: string, home: { url: string; html: string; ms: n
   if (cwv && !cwv.pass) issues.push({ code: "slow_mobile", title: "Slow on mobile", text: `The home page takes ${cwv.lcp ? (cwv.lcp / 1000).toFixed(1) : "over 2.5"}s to show its main content on mobile (Google's target is 2.5s).`, severity: "high", fix: "Compress images, remove unused scripts and use caching or a CDN." });
   const order: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
   issues.sort((a, b) => order[a.severity] - order[b.severity]);
-  return { score, pages: perPage.length, issues, mobile: cwv ? { lcp: cwv.lcp ?? null, pass: cwv.pass } : null };
+  // AI search health: the Site audit's formula (can AI crawlers read and understand each page?).
+  const c = checks as Record<string, any>;
+  const aiPage = (p: P) => [!p.noindex, p.word_count >= 150, !!p.title.trim(), !!p.meta_description.trim(), p.h1_count >= 1, p.schema_types.length > 0 && p.schema_errors === 0].filter(Boolean).length / 6;
+  const blockedAi: string[] = c.blocked_ai_bots ?? [];
+  const aiHealth = Math.max(0, Math.min(100, Math.round((pages.reduce((s2, p) => s2 + aiPage(p), 0) / pages.length) * 100 - Math.min(40, blockedAi.length * 10) - (c.llms_txt === false ? 3 : 0))));
+  const blockedSearch: string[] = c.blocked_search_bots ?? [];
+  const LABELS: Record<string, string> = { "ChatGPT-User": "ChatGPT", "OAI-SearchBot": "ChatGPT search", GPTBot: "OpenAI (GPTBot)", "Google-Extended": "Gemini", PerplexityBot: "Perplexity", ClaudeBot: "Claude", Googlebot: "Google Search", Bingbot: "Bing" };
+  const bots = [...AI_BOTS, ...SEARCH_BOTS].map((b) => ({ name: b, label: LABELS[b] ?? b, blocked: blockedAi.includes(b) || blockedSearch.includes(b) }));
+
+  // Pages checked, by state; issue counts by severity (one per affected page, plus site-wide).
+  const pathOfUrl = (u: string) => { try { return new URL(u).pathname; } catch { return "/"; } };
+  const isBlocked = (p: P) => p.noindex || (c.disallow ?? []).some((r: string) => ruleMatches(r, pathOfUrl(p.url)));
+  const serious = (codes: string[]) => codes.some((x) => sev(x) === "error" || sev(x) === "warning");
+  const pageStats = { healthy: 0, issues: 0, broken: failed.length, redirected: 0, blocked: 0 };
+  pages.forEach((p, i) => {
+    if (isBlocked(p)) pageStats.blocked++;
+    else if (p.redirected) pageStats.redirected++;
+    else if (serious(perPage[i])) pageStats.issues++;
+    else pageStats.healthy++;
+  });
+  const all = perPage.flat().concat(siteCodes);
+  const counts = { errors: all.filter((x) => sev(x) === "error").length, warnings: all.filter((x) => sev(x) === "warning").length, notices: all.filter((x) => sev(x) === "notice").length };
+
+  return { score, pages: perPage.length, issues, mobile: cwv ? { lcp: cwv.lcp ?? null, pass: cwv.pass } : null, aiHealth, bots, pageStats, counts, llmsTxt: typeof c.llms_txt === "boolean" ? c.llms_txt : null };
 }
 // "don't have a title tag" → "doesn't have a title tag", for one page.
 const fixVerb = (label: string) => label.replace(/^don't /, "doesn't ").replace(/^have /, "has ").replace(/^are /, "is ").replace(/^load /, "loads ").replace(/^return /, "returns ").replace(/^show /, "shows ").replace(/^need /, "needs ").replace(/^link /, "links ").replace(/^contain /, "contains ").replace(/^aren't /, "isn't ");

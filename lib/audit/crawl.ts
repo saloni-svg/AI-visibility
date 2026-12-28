@@ -1,7 +1,7 @@
 import { clearCache } from "../cache";
 import { matchesDomain } from "../data";
 import { runPool } from "../http";
-import { listSitePages } from "../site";
+import { fetchWithFallback, listSitePages } from "../site";
 import { db } from "../supabase";
 import { issueInfo } from "./issues";
 
@@ -118,7 +118,7 @@ export function analyzeHtml(html: string, url: string, domain: string) {
 
 // ---- Site-wide checks ----
 async function get(url: string, timeoutMs = 15_000, redirect: RequestRedirect = "follow") {
-  return fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": UA }, redirect });
+  return fetchWithFallback(url, { timeoutMs, redirect }, UA);
 }
 
 function robotsGroups(robots: string) {
