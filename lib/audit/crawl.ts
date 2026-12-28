@@ -146,7 +146,7 @@ export function ruleMatches(rule: string, path: string) {
   return re.test(path);
 }
 
-async function siteChecks(domain: string) {
+export async function siteChecks(domain: string) {
   const out: Record<string, unknown> = {};
   try {
     const r = await get(`https://${domain}/robots.txt`);
@@ -318,7 +318,7 @@ export async function auditStep(runId: string) {
 }
 
 // ---- Core Web Vitals (Google PageSpeed Insights) ----
-async function coreWebVitals(url: string) {
+export async function coreWebVitals(url: string) {
   const key = process.env.PAGESPEED_API_KEY ? `&key=${process.env.PAGESPEED_API_KEY}` : "";
   const res = await fetch(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(url)}&strategy=mobile&category=performance${key}`,
     { signal: AbortSignal.timeout(60_000) });

@@ -20,6 +20,7 @@ export const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { label: "Domain overview", href: (d) => (d ? `/domain?domain=${d}` : "/domain"), match: "/domain", always: true },
       { label: "Keyword overview", href: (d) => (d ? `/keywords?domain=${d}` : "/keywords"), match: "/keywords", always: true },
+      { label: "Free website analysis", href: () => "/website-analysis", match: "/website-analysis", always: true },
     ],
   },
   { title: "Brand Performance", items: [{ label: "Brand performance" }, { label: "Perception" }, { label: "Narrative drivers" }, { label: "Questions" }] },
