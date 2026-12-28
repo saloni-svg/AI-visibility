@@ -4,18 +4,18 @@ import { claudeJson, hasClaude } from "./claude";
 import { COUNTRIES, COUNTRY_CODES, isCountry, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
 import { cleanDomain } from "./domain";
-import { appUrl, emailReady, escapeHtml, sendEmail } from "./email";
 import { runPool } from "./http";
 import { keywordMetrics, metricsSource, plannerKey } from "./keyword-planner";
 import { isReady, providerByName, type ProviderName } from "./providers";
 import { getText, listSitePages, pageSections } from "./site";
 import { db } from "./supabase";
 
-// Free website analysis: anyone enters a website and an email, and gets a DigitalRyze report
-// (SEO score and issues, Google traffic and keywords, quick wins, competitor gaps, keywords to
-// track, visibility in AI answers, and a short AI-written summary of the business) by email,
-// with a link to the report page /analysis/<id>. Saved in site_analyses (migration 0042).
-// Runs in the background (about 1–3 minutes); the page shows progress until it's ready.
+// Free website analysis, the engine only: digitalryze.com's "Free website analysis" (its own Vercel
+// project) sends a website here through /api/analysis, and gets back the report's data (SEO score
+// and issues, Google traffic and keywords, quick wins, competitor gaps, keywords to track,
+// visibility in AI answers, and a short AI-written summary of the business). The website shows the
+// report and sends the email; RyzeIQ has no screen for it. Saved in site_analyses (migration 0042).
+// A run takes about 1–3 minutes, in the background; when it ends, the website's callback is called.
 
 export type Severity = "high" | "medium" | "low";
 export type AnalysisIssue = { code: string; title: string; text: string; severity: Severity; fix: string };
@@ -36,26 +36,41 @@ export type AnalysisData = {
 };
 export type AnalysisRow = {
   id: string; domain: string; country: string | null; name: string | null; email: string | null; status: "running" | "ready" | "failed";
-  step: string | null; data: AnalysisData | null; error: string | null; source: string; created_by: string | null;
-  created_at: string; emailed_at: string | null; email_error: string | null;
+  step: string | null; data: AnalysisData | null; error: string | null; source: string; copied_from: string | null; created_at: string;
 };
 
 export const SETUP = "Run supabase/migrations/0042_site_analyses.sql in the Supabase SQL editor to turn on the free website analysis.";
 const table = () => db().from("site_analyses");
 const setupError = (m: string) => (/site_analyses/.test(m) ? SETUP : m);
 
+// The website's requests carry ANALYSIS_API_KEY (the same long password in both Vercel projects).
+export function authorised(req: Request) {
+  const key = process.env.ANALYSIS_API_KEY;
+  return !!key && key.length >= 24 && req.headers.get("authorization") === `Bearer ${key}`;
+}
+
 // ---- Starting, reading ----
-export async function createAnalysis(input: { domain: string; name?: string | null; email?: string | null; country?: string | null; source: "test" | "website"; createdBy?: string | null }) {
+export async function createAnalysis(input: { domain: string; name?: string | null; email?: string | null; country?: string | null; source: "website" }) {
   const domain = cleanDomain(input.domain);
   if (!domain) throw new Error("Enter a website, like example.com.");
   const email = (input.email ?? "").trim().toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+  // Each website is analysed at most once a day: a newer request gets a copy of that report.
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const { data: recent, error: readError } = await table().select("id, data").eq("domain", domain).eq("status", "ready").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (readError) throw new Error(setupError(readError.message));
+  // A limit on new analyses a day keeps costs under control (ANALYSIS_DAILY_LIMIT, default 50).
+  if (!recent) {
+    const { count } = await table().select("id", { count: "exact", head: true }).gte("created_at", since).is("copied_from", null);
+    if ((count ?? 0) >= (Number(process.env.ANALYSIS_DAILY_LIMIT) || 50)) throw new Error("Too many analyses today. Try again tomorrow.");
+  }
   const { data, error } = await table().insert({
     domain, email: email || null, name: (input.name ?? "").trim().slice(0, 120) || null,
-    country: isCountry(input.country) ? input.country : null, status: "running", step: "Opening the website", source: input.source, created_by: input.createdBy ?? null,
-  }).select("id").single();
+    country: isCountry(input.country) ? input.country : null, status: "running", step: "Opening the website", source: input.source,
+    ...(recent ? { status: "ready", step: null, data: recent.data, copied_from: recent.id } : {}),
+  }).select("id, status").single();
   if (error) throw new Error(setupError(error.message));
-  return data.id as string;
+  return { id: data.id as string, ready: data.status === "ready" };
 }
 
 // A run still "running" after 10 minutes was stopped by the server (a run takes 1–3 minutes).
@@ -69,28 +84,30 @@ export async function getAnalysis(id: string): Promise<AnalysisRow | null> {
   return data ? unstick(data as AnalysisRow) : null;
 }
 
-export async function recentAnalyses(limit = 30) {
-  const { data, error } = await table().select("id, domain, name, email, status, step, error, source, created_at, emailed_at, email_error, data->score").order("created_at", { ascending: false }).limit(limit);
-  if (error) return { rows: [], setup: /site_analyses/.test(error.message) };
-  return { rows: ((data ?? []) as unknown as (Omit<AnalysisRow, "data"> & { score: number | null })[]).map(unstick), setup: false };
-}
-
 const step = (id: string, text: string) => table().update({ step: text }).eq("id", id).then(() => undefined);
 
 // ---- The run ----
-export async function runAnalysis(id: string) {
+export async function runAnalysis(id: string, callback?: string | null) {
   const row = await getAnalysis(id);
-  if (!row || row.status !== "running") return;
-  try {
-    const data = await buildAnalysis(row);
-    await table().update({ status: "ready", step: null, data }).eq("id", id);
-    if (row.email) {
-      const r = await emailReport({ ...row, data });
-      await table().update(r.sent ? { emailed_at: new Date().toISOString(), email_error: null } : { email_error: r.error ?? "Not sent" }).eq("id", id);
+  if (row?.status === "running") {
+    try {
+      const data = await buildAnalysis(row);
+      await table().update({ status: "ready", step: null, data }).eq("id", id);
+    } catch (e) {
+      await table().update({ status: "failed", step: null, error: (e as Error).message.slice(0, 500) }).eq("id", id);
     }
-  } catch (e) {
-    await table().update({ status: "failed", step: null, error: (e as Error).message.slice(0, 500) }).eq("id", id);
   }
+  if (callback) await notify(id, callback);
+}
+
+// Tells the website the report is finished (it then emails it). Only https addresses.
+export async function notify(id: string, callback: string) {
+  if (!/^https:\/\//i.test(callback) && !/^http:\/\/localhost[:/]/i.test(callback)) return;
+  await fetch(callback, {
+    method: "POST", signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.ANALYSIS_API_KEY ?? ""}` },
+    body: JSON.stringify({ id }),
+  }).catch(() => undefined);
 }
 
 export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
@@ -377,36 +394,4 @@ async function writeTips(domain: string, name: string, wins: QuickWin[], issues:
     } },
   });
   return data;
-}
-
-// ---- The email ----
-export async function emailReport(row: Pick<AnalysisRow, "id" | "domain" | "name" | "email"> & { data: AnalysisData }) {
-  if (!row.email) return { sent: false, error: "No email address." };
-  if (!emailReady()) return { sent: false, error: "Email isn't set up yet." };
-  const d = row.data;
-  const link = `${appUrl()}/analysis/${row.id}`;
-  const first = (row.name ?? "").trim().split(/\s+/)[0] || "there";
-  const tiles: [string, string][] = [
-    ["SEO health score", d.score != null ? `${d.score} / 100` : "–"],
-    ["Keywords ranking", d.organic ? d.organic.keywords.toLocaleString("en") : "–"],
-    ["SEO issues found", String(d.issues.filter((i) => i.severity !== "low").length)],
-    ["AI visibility", d.ai ? `${d.ai.share}%` : "–"],
-  ];
-  const cell = ([k, v]: [string, string]) => `<td width="50%" style="padding:6px"><div style="border:1px solid #E1E6EE;border-radius:10px;padding:14px"><div style="font-size:12px;color:#4A5668;font-weight:600">${k}</div><div style="font-size:26px;font-weight:700;color:#0E1B2C">${escapeHtml(v)}</div></div></td>`;
-  const html = `<!doctype html><html><body style="margin:0;background:#F4F6FA;font-family:Arial,Helvetica,sans-serif;color:#0E1B2C">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#F4F6FA;padding:24px 12px"><tr><td align="center">
-<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;border-radius:12px;overflow:hidden">
-<tr><td style="background:#0E1B2C;padding:20px 28px;font-size:20px;font-weight:700;color:#FFFFFF">Digital<span style="color:#F26B1D">RYZE</span></td></tr>
-<tr><td style="padding:28px">
-<h1 style="margin:0 0 14px;font-size:24px">Hi ${escapeHtml(first)}, your report is ready</h1>
-<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#2B3647">We analysed ${escapeHtml(row.domain)} on Google and in AI answers. Here are the headlines:</p>
-<table width="100%" cellpadding="0" cellspacing="0"><tr>${cell(tiles[0])}${cell(tiles[1])}</tr><tr>${cell(tiles[2])}${cell(tiles[3])}</tr></table>
-${d.headline ? `<div style="background:#F1F5FF;border-radius:10px;padding:14px 16px;margin:16px 0;font-size:14px;line-height:1.55;color:#2B3647"><strong>Biggest quick win:</strong> ${escapeHtml(d.headline)}</div>` : ""}
-<p style="margin:20px 0;text-align:center"><a href="${link}" style="display:inline-block;background:#F26B1D;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:16px;padding:14px 32px;border-radius:10px">View your full report</a></p>
-<p style="margin:0;padding-top:16px;border-top:1px solid #EEF1F5;font-size:14px;line-height:1.6;color:#2B3647">Want help acting on it? Reply to this email to book a free 30-minute call, and we'll walk you through a 90-day plan.</p>
-</td></tr></table>
-<p style="font-size:12px;color:#4A5668;line-height:1.5">You asked for this report on digitalryze.com. DigitalRyze · Ahmedabad · London</p>
-</td></tr></table></body></html>`;
-  const text = `Hi ${first}, your website analysis for ${row.domain} is ready.\n\n${tiles.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${d.headline ? `Biggest quick win: ${d.headline}\n\n` : ""}View your full report: ${link}\n\nReply to this email to book a free 30-minute call.\n\nDigitalRyze`;
-  return sendEmail({ to: row.email, subject: `Your website analysis for ${row.domain} is ready`, html, text, fromName: "DigitalRyze", replyTo: process.env.ANALYSIS_REPLY_TO || null });
 }

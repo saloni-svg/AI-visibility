@@ -6,16 +6,13 @@ import nodemailer from "nodemailer";
 //            works with Gmail / Google Workspace (an app password), Hostinger mail and others.
 // Neither set: nothing is sent, and the caller is told so.
 
-export type Mail = { to: string; subject: string; html: string; text: string; replyTo?: string | null; fromName?: string };
-
-// MAIL_FROM with another display name ("DigitalRyze <tasks@digitalryze.com>"), same address.
-const withName = (from: string, name?: string) => (name && from ? `${name} <${from.match(/<([^>]+)>/)?.[1] ?? from}>` : from);
+export type Mail = { to: string; subject: string; html: string; text: string; replyTo?: string | null };
 
 export const emailReady = () => !!(process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS));
 export const appUrl = () => (process.env.APP_URL || "https://portal.digitalryze.com").replace(/\/$/, "");
 
 export async function sendEmail(mail: Mail): Promise<{ sent: boolean; error?: string }> {
-  const from = withName(process.env.MAIL_FROM || process.env.SMTP_USER || "", mail.fromName);
+  const from = process.env.MAIL_FROM || process.env.SMTP_USER || "";
   try {
     if (process.env.RESEND_API_KEY) {
       if (!from) return { sent: false, error: "MAIL_FROM isn't set." };
