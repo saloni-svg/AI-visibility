@@ -37,6 +37,7 @@ export type AnalysisData = {
 export type AnalysisRow = {
   id: string; domain: string; country: string | null; name: string | null; email: string | null; status: "running" | "ready" | "failed";
   step: string | null; data: AnalysisData | null; error: string | null; source: string; copied_from: string | null; created_at: string;
+  phone?: string | null; budget?: string | null;
 };
 
 export const SETUP = "Run supabase/migrations/0042_site_analyses.sql in the Supabase SQL editor to turn on the free website analysis.";
@@ -50,7 +51,7 @@ export function authorised(req: Request) {
 }
 
 // ---- Starting, reading ----
-export async function createAnalysis(input: { domain: string; name?: string | null; email?: string | null; country?: string | null; source: "website" }) {
+export async function createAnalysis(input: { domain: string; name?: string | null; email?: string | null; phone?: string | null; budget?: string | null; country?: string | null; source: "website" }) {
   const domain = cleanDomain(input.domain);
   if (!domain) throw new Error("Enter a website, like example.com.");
   const email = (input.email ?? "").trim().toLowerCase();
@@ -64,12 +65,17 @@ export async function createAnalysis(input: { domain: string; name?: string | nu
     const { count } = await table().select("id", { count: "exact", head: true }).gte("created_at", since).is("copied_from", null);
     if ((count ?? 0) >= (Number(process.env.ANALYSIS_DAILY_LIMIT) || 50)) throw new Error("Too many analyses today. Try again tomorrow.");
   }
-  const { data, error } = await table().insert({
+  const contact = { phone: (input.phone ?? "").replace(/[^\d+ ()-]/g, "").trim().slice(0, 30) || null, budget: (input.budget ?? "").trim().slice(0, 60) || null };
+  const insert = (extra: object) => table().insert({
+    ...extra,
     domain, email: email || null, name: (input.name ?? "").trim().slice(0, 120) || null,
     country: isCountry(input.country) ? input.country : null, status: "running", step: "Opening the website", source: input.source,
     ...(recent ? { status: "ready", step: null, data: recent.data, copied_from: recent.id } : {}),
   }).select("id, status").single();
-  if (error) throw new Error(setupError(error.message));
+  let { data, error } = await insert(contact);
+  // Before migration 0043 (phone, budget): save without them.
+  if (error && /phone|budget/.test(error.message)) ({ data, error } = await insert({}));
+  if (error || !data) throw new Error(setupError(error?.message ?? "Couldn't save."));
   return { id: data.id as string, ready: data.status === "ready" };
 }
 
