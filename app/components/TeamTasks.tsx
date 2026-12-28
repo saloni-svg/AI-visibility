@@ -44,6 +44,13 @@ function Linked({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => (i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>;
 }
 // Waiting for an approval is with someone else, so it isn't late.
+// Waiting for internal approval: the person who assigned the task approves it.
+const approverOf = (t: AgencyTask) => (t.status === "internal_approval" ? t.created_by : null);
+// A person's tasks: the ones assigned to them, plus the ones waiting for their approval.
+const isFor = (t: AgencyTask, id: string) => assigneesOf(t).includes(id) || approverOf(t) === id;
+// Month view: by due date, or the day it was added when there's no due date.
+const monthOf = (t: AgencyTask) => (t.due_date ?? t.created_at).slice(0, 7);
+const monthLabel = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 const isLate = (t: AgencyTask) => !!t.due_date && t.status !== "done" && t.status !== "internal_approval" && t.status !== "client_approval" && t.due_date < todayIso();
 
 // Dates and times are shown in the viewer's time zone, so they're written after the page loads.
@@ -62,6 +69,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   const [status, setStatus] = useState<TaskStatus | "all">("all");
   const [dept, setDept] = useState<Department | "all">("all");
   const [client, setClient] = useState("all");
+  const [month, setMonth] = useState("all");
   // The task form: a new task, an existing one to edit, or a copy of one (Duplicate).
   const [editing, setEditing] = useState<{ task: AgencyTask | null; copy?: boolean } | null>(null);
   const [viewing, setViewing] = useState<AgencyTask | null>(null);
@@ -76,8 +84,9 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
   // People cards: everyone who has tasks or is on a client's team (only those with tasks in the
   // chosen department when one is picked).
   // The server only sends the tasks this person may see. "My tasks": the ones assigned to me.
-  const visible = mineOnly ? tasks.filter((t) => assigneesOf(t).includes(meId)) : tasks;
-  const inDept = visible.filter((t) => !isManager || dept === "all" || t.department === dept);
+  const visible = mineOnly ? tasks.filter((t) => isFor(t, meId)) : tasks;
+  const months = [...new Set(tasks.map(monthOf))].sort().reverse();
+  const inDept = visible.filter((t) => (!isManager || dept === "all" || t.department === dept) && (month === "all" || monthOf(t) === month));
   // Owners and admins see everyone; users see the people in their department (and themselves).
   const people = team
     .filter((p) => isManager || p.id === meId || (!!myDept && p.department === myDept))
@@ -89,16 +98,17 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
         ...clients.filter((c) => c.team.includes(p.id)).map((c) => c.name),
         ...tasks.filter((t) => assigneesOf(t).includes(p.id)).flatMap((t) => clientsOf(t).map((id) => clientName.get(id))).filter((n): n is string => !!n),
       ])].sort((a, b) => a.localeCompare(b));
-      return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, done: mine.filter((t) => t.status === "done").length, total: mine.length, handles };
+      const approve = inDept.filter((t) => approverOf(t) === p.id).length;
+      return { ...p, open: mine.filter((t) => t.status !== "done").length, late: mine.filter(isLate).length, done: mine.filter((t) => t.status === "done").length, approve, total: mine.length + approve, handles };
     })
     .filter((p) => (isManager && dept !== "all" ? p.total || p.department === dept : p.total || p.handles.length || p.department))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   const shown = inDept.filter((t) =>
-    (member === "all" || assigneesOf(t).includes(member)) && (status === "all" || t.status === status) && (client === "all" || clientsOf(t).includes(client)))
+    (member === "all" || isFor(t, member)) && (status === "all" || t.status === status) && (client === "all" || clientsOf(t).includes(client)))
     // Done tasks go to the bottom; otherwise keep the order they came in (by due date).
     .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
-  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || assigneesOf(t).includes(member)) && (client === "all" || clientsOf(t).includes(client)) && t.status === s).length;
+  const count = (s: TaskStatus) => inDept.filter((t) => (member === "all" || isFor(t, member)) && (client === "all" || clientsOf(t).includes(client)) && t.status === s).length;
 
   function removeTask(t: AgencyTask) {
     if (!confirm(`Remove the task "${t.title}"? This can't be undone.`)) return;
@@ -137,6 +147,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                   <span className={`tt-stat-late${p.late ? " is-late" : ""}`}><b>{p.late}</b>Late</span>
                   <span className="tt-stat-done"><b>{p.done}</b>Done</span>
                 </span>
+                {p.approve > 0 && <span className="tt-approve-chip">{p.approve} waiting for {p.id === meId ? "your" : "their"} approval</span>}
                 <span className="tt-person-clients" title={p.handles.join(", ")}>
                   {p.handles.length ? <>{p.handles.slice(0, 2).join(", ")}{p.handles.length > 2 && <span className="muted"> +{p.handles.length - 2} more</span>}</> : <span className="muted">No clients yet</span>}
                 </span>
@@ -164,6 +175,12 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
               {(Object.keys(DEPARTMENTS) as Department[]).map((d) => <option key={d} value={d}>{DEPARTMENTS[d]}</option>)}
             </select>
           </label>}
+          <label>Month
+            <select value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="all">All months</option>
+              {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+          </label>
           <label>Client
             <select value={client} onChange={(e) => setClient(e.target.value)}>
               <option value="all">All clients</option>
@@ -175,7 +192,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
         {shown.length === 0 ? (
           <div className="ag-empty">
             <h3>{visible.length ? "No tasks match these filters" : mineOnly ? "You have no tasks yet" : "No tasks yet"}</h3>
-            <p className="note">{visible.length ? "Try another person, status, department or client." : "Add a task to start tracking the work."}</p>
+            <p className="note">{visible.length ? "Try another person, month, status, department or client." : "Add a task to start tracking the work."}</p>
           </div>
         ) : (
           <div className="ag-table-wrap">
@@ -198,6 +215,7 @@ export default function TeamTasks({ tasks, clients, team, meId, isManager, myDep
                       <td>
                         <button type="button" className={`tt-status tt-s-${t.status}`} onClick={() => setStatusFor(t)}
                           title={t.status === "need_changes" && t.change_note ? `Changes needed: ${t.change_note}\n(click to see the full note and history)` : "Change status"}>{TASK_STATUS[t.status]} ▾</button>
+                        {approverOf(t) && <small className="tt-approver">{approverOf(t) === meId ? "Needs your approval" : `Approval: ${byId.get(approverOf(t)!)?.name ?? "whoever assigned it"}`}</small>}
                         <small className="tt-since">{mounted ? `Since ${fmtWhen(t.status_at)}` : " "}</small>
                       </td>
                       {isManager && (
