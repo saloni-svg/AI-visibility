@@ -3,6 +3,9 @@ import { issueInfo } from "./audit/issues";
 import { claudeJson, hasClaude } from "./claude";
 import { COUNTRIES, COUNTRY_CODES, isCountry, labsCovers, type CountryCode } from "./countries";
 import { dataForSeo, hasDataForSeo } from "./dataforseo";
+import { getDomainReport } from "./domain-overview";
+import { hasKeywordCom } from "./keywordcom";
+import { loadRankReport } from "./rank-report";
 import { cleanDomain } from "./domain";
 import { runPool } from "./http";
 import { keywordMetrics, metricsSource, plannerKey } from "./keyword-planner";
@@ -23,7 +26,9 @@ export type QuickWin = { url: string; keyword: string; position: number; volume:
 export type Gap = { keyword: string; volume: number; competitor: string; position: number };
 export type TrackKeyword = { keyword: string; volume: number; difficulty: number | null; position: number | null };
 // Raised whenever the report gains sections, so older saved reports aren't reused for new requests.
-export const REPORT_VERSION = 2;
+export const REPORT_VERSION = 3;
+export type RankingRow = { keyword: string; position: number | null; volume: number | null; url: string | null; change: number | null };
+export type Rankings = { source: "tracking" | "google" | "saved"; rows: RankingRow[] };
 export type AnalysisData = {
   version?: number;
   domain: string; country: CountryCode; createdAt: string;
@@ -35,6 +40,8 @@ export type AnalysisData = {
   pageStats?: { healthy: number; issues: number; broken: number; redirected: number; blocked: number };
   bots?: { name: string; label: string; blocked: boolean }[]; // robots.txt rules for AI and search crawlers
   llmsTxt?: boolean | null;
+  // Keyword rankings from the portal: Position tracking first, then Google data, then a saved Domain overview.
+  rankings?: Rankings | null;
   mobile: { lcp: number | null; pass: boolean } | null;
   organic: { traffic: number; keywords: number; positions: { label: string; count: number }[] } | null;
   quickWins: QuickWin[]; gaps: Gap[]; competitors: string[]; keywords: TrackKeyword[];
@@ -158,6 +165,8 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
   ]);
   if (!hasDataForSeo()) problems.push("Google data: DataForSEO isn't set up.");
 
+  const rankings = await safe("Keyword rankings", keywordRankings(domain, country, seo?.ranked ?? []), null);
+
   // 4. A short tip for each quick win, and the headline for the email.
   await step(row.id, "Writing the report");
   const quickWins = seo?.quickWins ?? [];
@@ -168,7 +177,7 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
     version: REPORT_VERSION, domain, country, createdAt: new Date().toISOString(),
     business: summary ? { name: summary.name, type: summary.type, about: summary.about, customers: summary.customers, strengths: summary.strengths } : null,
     score: audit?.score ?? null, pagesChecked: audit?.pages ?? 0, issues: audit?.issues ?? [], mobile: audit?.mobile ?? null,
-    aiHealth: audit?.aiHealth ?? null, counts: audit?.counts, pageStats: audit?.pageStats, bots: audit?.bots, llmsTxt: audit?.llmsTxt ?? null,
+    aiHealth: audit?.aiHealth ?? null, counts: audit?.counts, pageStats: audit?.pageStats, bots: audit?.bots, llmsTxt: audit?.llmsTxt ?? null, rankings,
     organic: seo?.organic ?? null, quickWins, gaps: seo?.gaps ?? [], competitors: seo?.competitors ?? [], keywords: seo?.keywords ?? [],
     ai,
     headline: tips?.headline || (quickWins[0] ? `${pathOf(quickWins[0].url)} is #${quickWins[0].position} for "${quickWins[0].keyword}" (${quickWins[0].volume.toLocaleString("en")} searches a month). Improving that page could move it to page 1.` : ""),
@@ -209,6 +218,29 @@ async function summarise(domain: string, html: string): Promise<Summary | null> 
 }
 
 // ---- Google data (DataForSEO Labs) ----
+// Keyword rankings, from what the portal already has: Position tracking (Keyword.com) for domains
+// we track, then this run's Google data (DataForSEO), then a saved Domain overview report.
+async function keywordRankings(domain: string, country: CountryCode, ranked: { keyword: string; position: number; volume: number; url: string | null }[]): Promise<Rankings | null> {
+  const top = (rows: RankingRow[]) => {
+    const seen = new Set<string>();
+    // Best position first, so a keyword tracked in several places keeps its best one.
+    return [...rows].sort((a, b) => (a.position ?? 999) - (b.position ?? 999) || (b.volume ?? 0) - (a.volume ?? 0))
+      .filter((r) => r.keyword && (seen.has(r.keyword.toLowerCase()) ? false : (seen.add(r.keyword.toLowerCase()), true))).slice(0, 10);
+  };
+  if (hasKeywordCom()) {
+    const report = await loadRankReport(domain).catch(() => null);
+    const rows = report?.rows ?? [];
+    if (rows.length) return { source: "tracking", rows: top(rows.map((r) => ({ keyword: r.keyword, position: r.rank, volume: r.volume, url: r.url, change: r.change.month }))) };
+  }
+  if (ranked.length) {
+    const rows = [...ranked].sort((a, b) => b.volume - a.volume).slice(0, 40);
+    return { source: "google", rows: top(rows.map((r) => ({ keyword: r.keyword, position: r.position, volume: r.volume, url: r.url, change: null }))) };
+  }
+  const saved = (await getDomainReport(domain, country).catch(() => null))?.report;
+  if (saved?.topKeywords?.length) return { source: "saved", rows: top(saved.topKeywords.slice(0, 40).map((k) => ({ keyword: k.keyword, position: k.position || null, volume: k.volume, url: k.url || null, change: null }))) };
+  return null;
+}
+
 async function searchData(domain: string, country: CountryCode) {
   const loc = { location_code: COUNTRIES[country].locationCode, language_code: "en" };
   if (!labsCovers(loc.location_code)) throw new Error(`no Google traffic data for ${COUNTRIES[country].name}`);
@@ -270,6 +302,7 @@ async function searchData(domain: string, country: CountryCode) {
       ],
     },
     quickWins, gaps, competitors, keywords,
+    ranked: rankedRows.map((r) => ({ keyword: r.keyword, position: r.position, volume: r.volume, url: r.url || null })),
     volumeSource: (planner ? "google_ads" : "dataforseo") as AnalysisData["volumeSource"],
   };
 }
