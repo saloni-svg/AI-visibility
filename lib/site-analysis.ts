@@ -22,7 +22,10 @@ export type AnalysisIssue = { code: string; title: string; text: string; severit
 export type QuickWin = { url: string; keyword: string; position: number; volume: number; tip: string };
 export type Gap = { keyword: string; volume: number; competitor: string; position: number };
 export type TrackKeyword = { keyword: string; volume: number; difficulty: number | null; position: number | null };
+// Raised whenever the report gains sections, so older saved reports aren't reused for new requests.
+export const REPORT_VERSION = 2;
 export type AnalysisData = {
+  version?: number;
   domain: string; country: CountryCode; createdAt: string;
   business: { name: string; type: string; about: string[]; customers: string; strengths: string } | null;
   score: number | null; pagesChecked: number; issues: AnalysisIssue[];
@@ -62,10 +65,12 @@ export async function createAnalysis(input: { domain: string; name?: string | nu
   if (!domain) throw new Error("Enter a website, like example.com.");
   const email = (input.email ?? "").trim().toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
-  // Each website is analysed at most once a day: a newer request gets a copy of that report.
+  // Each website is analysed at most once a day: a newer request gets a copy of that report
+  // (only a report with every current section).
   const since = new Date(Date.now() - 86_400_000).toISOString();
-  const { data: recent, error: readError } = await table().select("id, data").eq("domain", domain).eq("status", "ready").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: latest, error: readError } = await table().select("id, data").eq("domain", domain).eq("status", "ready").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (readError) throw new Error(setupError(readError.message));
+  const recent = latest && (latest.data as AnalysisData | null)?.version === REPORT_VERSION ? latest : null;
   // A limit on new analyses a day keeps costs under control (ANALYSIS_DAILY_LIMIT, default 50).
   if (!recent) {
     const { count } = await table().select("id", { count: "exact", head: true }).gte("created_at", since).is("copied_from", null);
@@ -160,7 +165,7 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
   quickWins.forEach((q, i) => { q.tip = tips?.tips?.[i] ?? q.tip; });
 
   return {
-    domain, country, createdAt: new Date().toISOString(),
+    version: REPORT_VERSION, domain, country, createdAt: new Date().toISOString(),
     business: summary ? { name: summary.name, type: summary.type, about: summary.about, customers: summary.customers, strengths: summary.strengths } : null,
     score: audit?.score ?? null, pagesChecked: audit?.pages ?? 0, issues: audit?.issues ?? [], mobile: audit?.mobile ?? null,
     aiHealth: audit?.aiHealth ?? null, counts: audit?.counts, pageStats: audit?.pageStats, bots: audit?.bots, llmsTxt: audit?.llmsTxt ?? null,
