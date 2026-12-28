@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { authorised, createAnalysis, runAnalysis } from "@/lib/site-analysis";
+import { addWebsiteLead } from "@/lib/website-leads";
 
 // Free website analysis for digitalryze.com (its own Vercel project). Starts a report:
 //   POST /api/analysis  Authorization: Bearer <ANALYSIS_API_KEY>
@@ -17,6 +18,11 @@ export async function POST(req: Request) {
     const { id, ready } = await createAnalysis({ domain: body.domain, name: body.name, email: body.email, phone: body.phone, budget: body.budget, country: body.country, source: "website" });
     const callback = typeof body.callback === "string" ? body.callback : null;
     after(() => runAnalysis(id, callback));
+    // A new lead in Sales overview, and an email to the owner. The report lives on the website
+    // that sent the request (its /report/<id> page, next to the callback).
+    let report: string | null = null;
+    try { if (callback) report = `${new URL(callback).origin}/report/${id}`; } catch {}
+    after(() => addWebsiteLead({ domain: body.domain, name: body.name, email: body.email, phone: body.phone, budget: body.budget, report }).catch((e) => console.error("website lead:", e)));
     return NextResponse.json({ id, ready });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
