@@ -26,7 +26,7 @@ export type QuickWin = { url: string; keyword: string; position: number; volume:
 export type Gap = { keyword: string; volume: number; competitor: string; position: number };
 export type TrackKeyword = { keyword: string; volume: number; difficulty: number | null; position: number | null };
 // Raised whenever the report gains sections, so older saved reports aren't reused for new requests.
-export const REPORT_VERSION = 3;
+export const REPORT_VERSION = 4;
 export type RankingRow = { keyword: string; position: number | null; volume: number | null; url: string | null; change: number | null };
 export type Rankings = { source: "tracking" | "google" | "saved"; rows: RankingRow[] };
 export type AnalysisData = {
@@ -159,7 +159,7 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
   // 3. Google data, the SEO check and the AI answers, side by side.
   await step(row.id, "Checking Google, the website and AI answers");
   const [seo, audit, ai] = await Promise.all([
-    hasDataForSeo() ? safe("Google data", searchData(domain, country), null) : Promise.resolve(null),
+    hasDataForSeo() ? safe("Google data", searchData(domain, country, summary), null) : Promise.resolve(null),
     safe("SEO check", seoCheck(domain, home), null),
     summary?.questions?.length ? safe("AI answers", aiVisibility(domain, summary.name, summary.questions, country), null) : Promise.resolve(null),
   ]);
@@ -241,7 +241,24 @@ async function keywordRankings(domain: string, country: CountryCode, ranked: { k
   return null;
 }
 
-async function searchData(domain: string, country: CountryCode) {
+// Sites that share keywords with everyone (SEO tools, directories, marketplaces, social and
+// reference sites): never real competitors, and their keywords make nonsense "gaps".
+const NOT_COMPETITORS = /(^|\.)(semrush|ahrefs|moz|similarweb|ubersuggest|neilpatel|spyfu|serpstat|seranking|hubspot|wordpress|wix|squarespace|shopify|godaddy|clutch|designrush|goodfirms|upcity|themanifest|digitalagencynetwork|agencyspotter|topseos|topdigitalagency|bark|agencyvista|sortfolio|selectedfirms|techbehemoths|superbcompanies|toptal|g2|capterra|trustpilot|yelp|bbb|yellowpages|thumbtack|angi|houzz|expertise|sortlist|fiverr|upwork|indeed|glassdoor|linkedin|facebook|instagram|twitter|x|tiktok|pinterest|youtube|reddit|quora|medium|wikipedia|wikihow|forbes|investopedia|amazon|ebay|etsy|walmart|apple|google|microsoft|bing|yahoo|nytimes|bbc|cnn|gov|edu)\.[a-z.]+$/i;
+
+// Keeps only the keywords that fit what the business sells (Claude reads the business summary).
+// Without Claude, or if it fails, keeps them all.
+async function relevantKeywords(summary: Summary | null, domain: string, words: string[]): Promise<Set<string> | null> {
+  if (!hasClaude() || !summary || !words.length) return null;
+  const { data } = await claudeJson<{ keep: number[] }>({
+    system: "You pick the Google searches a business's potential customers would make to find what it sells. Leave out searches for other brands, apps, websites, tools, people, celebrities, news, jobs, and anything unrelated to the business's services or products.",
+    input: `Business: ${summary.name} (${domain}), ${summary.type}\nWhat it does:\n${summary.about.map((a) => `- ${a}`).join("\n")}\nCustomers: ${summary.customers}\n\nSearches:\n${words.map((w, i) => `${i}. ${w}`).join("\n")}`,
+    effort: "low", maxTokens: 4000,
+    schema: { type: "object", additionalProperties: false, required: ["keep"], properties: { keep: { type: "array", items: { type: "integer" }, description: "Numbers of the searches that fit this business" } } },
+  });
+  return new Set((data.keep ?? []).map((i) => words[i]).filter(Boolean));
+}
+
+async function searchData(domain: string, country: CountryCode, summary: Summary | null) {
   const loc = { location_code: COUNTRIES[country].locationCode, language_code: "en" };
   if (!labsCovers(loc.location_code)) throw new Error(`no Google traffic data for ${COUNTRIES[country].name}`);
   const result = (r: any) => r?.tasks?.[0]?.result?.[0] ?? null;
@@ -249,15 +266,20 @@ async function searchData(domain: string, country: CountryCode) {
   const [overview, ranked, comps] = await Promise.all([
     labs("domain_rank_overview", { target: domain }),
     labs("ranked_keywords", { target: domain, limit: 300, item_types: ["organic"], order_by: ["ranked_serp_element.serp_item.etv,desc"] }),
-    labs("competitors_domain", { target: domain, limit: 8, exclude_top_domains: true }).catch(() => null),
+    labs("competitors_domain", { target: domain, limit: 25, exclude_top_domains: true }).catch(() => null),
   ]);
   const org = overview?.items?.[0]?.metrics?.organic ?? {};
   const items: any[] = ranked?.items ?? [];
-  const competitors = ((comps?.items ?? []) as any[]).map((c) => String(c.domain).replace(/^www\./, "")).filter((d) => d && d !== domain).slice(0, 3);
+  // Real competitors only: no SEO tools, directories or giant sites (more than 15 times this site's
+  // Google keywords means a site that ranks for everything, like semrush.com).
+  const ownCount = n(org.count);
+  const competitors = ((comps?.items ?? []) as any[])
+    .filter((c) => !ownCount || !n(c.full_domain_metrics?.organic?.count) || n(c.full_domain_metrics.organic.count) <= ownCount * 15)
+    .map((c) => String(c.domain).replace(/^www\./, "")).filter((d) => d && d !== domain && !NOT_COMPETITORS.test(d)).slice(0, 3);
 
   // Competitor gaps: keywords the top two competitors rank for (top 20) and this site doesn't.
-  const gapLists = await Promise.all(competitors.slice(0, 2).map((c) =>
-    labs("domain_intersection", { target1: c, target2: domain, intersections: false, limit: 10, item_types: ["organic"], order_by: ["keyword_data.keyword_info.search_volume,desc"], filters: [["first_domain_serp_element.rank_group", "<=", 20]] })
+  const gapLists = await Promise.all(competitors.map((c) =>
+    labs("domain_intersection", { target1: c, target2: domain, intersections: false, limit: 30, item_types: ["organic"], order_by: ["keyword_data.keyword_info.search_volume,desc"], filters: [["first_domain_serp_element.rank_group", "<=", 20]] })
       .then((r) => ((r?.items ?? []) as any[]).map((i) => ({ keyword: i.keyword_data?.keyword as string, volume: n(i.keyword_data?.keyword_info?.search_volume), competitor: c, position: n(i.first_domain_serp_element?.rank_group) })))
       .catch(() => [] as Gap[])));
 
@@ -272,22 +294,27 @@ async function searchData(domain: string, country: CountryCode) {
     return { keyword: k, position: n(s.rank_group), url: String(s.url ?? ""), volume: vol(k, n(i.keyword_data?.keyword_info?.search_volume)), difficulty: i.keyword_data?.keyword_properties?.keyword_difficulty ?? null };
   }).filter((r) => r.keyword && r.position > 0);
 
+  // Only keywords that fit the business, for quick wins, gaps and keywords to track.
+  const candidates = [...new Set([...rankedRows.filter((r) => r.position <= 50).map((r) => r.keyword), ...gapLists.flat().map((g) => g.keyword)].filter(Boolean))];
+  const fits = await relevantKeywords(summary, domain, candidates).catch(() => null);
+  const ok = (k: string) => !fits || fits.has(k);
+
   // Quick wins: pages on positions 4-20 for keywords people search, biggest first; one per keyword.
   const seen = new Set<string>();
-  const quickWins: QuickWin[] = rankedRows.filter((r) => r.position >= 4 && r.position <= 20 && r.volume >= 20 && r.url)
+  const quickWins: QuickWin[] = rankedRows.filter((r) => r.position >= 4 && r.position <= 20 && r.volume >= 20 && r.url && ok(r.keyword))
     .sort((a, b) => b.volume - a.volume)
     .filter((r) => (seen.has(r.keyword) ? false : (seen.add(r.keyword), true)))
     .slice(0, 15)
     .map((r) => ({ url: r.url, keyword: r.keyword, position: r.position, volume: r.volume, tip: "Improve this page's title, headings and content for this search." }));
 
   const gapSeen = new Set<string>();
-  const gaps: Gap[] = gapLists.flat().map((g) => ({ ...g, volume: vol(g.keyword, g.volume) }))
+  const gaps: Gap[] = gapLists.flat().filter((g) => g.keyword && ok(g.keyword)).map((g) => ({ ...g, volume: vol(g.keyword, g.volume) }))
     .sort((a, b) => b.volume - a.volume).filter((g) => g.keyword && (gapSeen.has(g.keyword) ? false : (gapSeen.add(g.keyword), true))).slice(0, 15);
 
   // Keywords to track: the most searched ones the site ranks for (top 50) and the biggest gaps.
   const trackSeen = new Set<string>();
   const keywords: TrackKeyword[] = [
-    ...rankedRows.filter((r) => r.position <= 50).map((r) => ({ keyword: r.keyword, volume: r.volume, difficulty: r.difficulty, position: r.position })),
+    ...rankedRows.filter((r) => r.position <= 50 && ok(r.keyword)).map((r) => ({ keyword: r.keyword, volume: r.volume, difficulty: r.difficulty, position: r.position })),
     ...gaps.map((g) => ({ keyword: g.keyword, volume: g.volume, difficulty: null, position: null })),
   ].sort((a, b) => b.volume - a.volume).filter((k) => (trackSeen.has(k.keyword) ? false : (trackSeen.add(k.keyword), true))).slice(0, 10);
 
