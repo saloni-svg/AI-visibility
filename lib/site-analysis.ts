@@ -10,6 +10,7 @@ import { cleanDomain } from "./domain";
 import { runPool } from "./http";
 import { keywordMetrics, metricsSource, plannerKey } from "./keyword-planner";
 import { isReady, providerByName, type ProviderName } from "./providers";
+import { coreKey, finalCheck, groupVariants, livePositions } from "./site-analysis-checks";
 import { getText, listSitePages, pageSections } from "./site";
 import { db } from "./supabase";
 
@@ -22,13 +23,13 @@ import { db } from "./supabase";
 
 export type Severity = "high" | "medium" | "low";
 export type AnalysisIssue = { code: string; title: string; text: string; severity: Severity; fix: string };
-export type QuickWin = { url: string; keyword: string; position: number; volume: number; tip: string };
-export type Gap = { keyword: string; volume: number; competitor: string; position: number };
-export type TrackKeyword = { keyword: string; volume: number; difficulty: number | null; position: number | null };
+export type QuickWin = { url: string; keyword: string; position: number; volume: number; tip: string; variants?: string[] };
+export type Gap = { keyword: string; volume: number; competitor: string; position: number; variants?: string[] };
+export type TrackKeyword = { keyword: string; volume: number; difficulty: number | null; position: number | null; variants?: string[]; live?: boolean }; // live: position checked today (null = below #20)
 // Raised whenever the report gains sections, so older saved reports aren't reused for new requests.
-export const REPORT_VERSION = 4;
-export type RankingRow = { keyword: string; position: number | null; volume: number | null; url: string | null; change: number | null };
-export type Rankings = { source: "tracking" | "google" | "saved"; rows: RankingRow[] };
+export const REPORT_VERSION = 5;
+export type RankingRow = { keyword: string; position: number | null; volume: number | null; url: string | null; change: number | null; variants?: string[] };
+export type Rankings = { source: "tracking" | "google" | "saved"; rows: RankingRow[]; checked?: string | null; live?: boolean };
 export type AnalysisData = {
   version?: number;
   domain: string; country: CountryCode; createdAt: string;
@@ -42,7 +43,10 @@ export type AnalysisData = {
   llmsTxt?: boolean | null;
   // Keyword rankings from the portal: Position tracking first, then Google data, then a saved Domain overview.
   rankings?: Rankings | null;
-  mobile: { lcp: number | null; pass: boolean } | null;
+  mobile: { lcp: number | null; pass: boolean; cls?: number | null; inp?: number | null; tbt?: number | null } | null;
+  // When and where positions were re-checked on Google (quick wins and Google rankings).
+  checked?: { date: string; where: string } | null;
+  checks?: string[]; // what the final check corrected (for us, not shown)
   organic: { traffic: number; keywords: number; positions: { label: string; count: number }[] } | null;
   quickWins: QuickWin[]; gaps: Gap[]; competitors: string[]; keywords: TrackKeyword[];
   ai: { asked: number; platforms: string[]; share: number; mentions: number; answers: number; brands: { name: string; share: number; you: boolean }[]; questions: { q: string; mentioned: boolean }[] } | null;
@@ -167,14 +171,39 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
 
   const rankings = await safe("Keyword rankings", keywordRankings(domain, country, seo?.ranked ?? []), null);
 
-  // 4. A short tip for each quick win, and the headline for the email.
+  // 4. Today's Google positions for what the client sees first: DataForSEO's ranking database
+  // can be weeks old. 10–15 checks (about 5–8 US cents).
+  let quickWins = groupVariants(seo?.quickWins ?? []);
+  let checked: AnalysisData["checked"] = null;
+  if (hasDataForSeo() && labsCovers(COUNTRIES[country].locationCode)) {
+    const loc = COUNTRIES[country].locationCode;
+    const rankRows = rankings?.source === "google" ? groupVariants(rankings.rows) : [];
+    const live = new Map<string, { position: number | null; url: string | null }>();
+    const check = async (kws: string[]) => { const todo = kws.filter((k) => !live.has(k)); if (todo.length) for (const [k, v] of await livePositions(domain, todo, loc).catch(() => new Map())) live.set(k, v); };
+    await check([...new Set([...quickWins.slice(0, 5).map((q) => q.keyword), ...rankRows.slice(0, 5).map((r) => r.keyword)])]);
+    // Quick wins: keep checking (5 at a time, at most 15 checks in all) until 5 are confirmed on page 1–2.
+    const confirmed = () => quickWins.filter((q) => { const l = live.get(q.keyword); return l?.position != null && l.position >= 4 && l.position <= 20; });
+    for (let i = 5; confirmed().length < 5 && i < quickWins.length && live.size < 15; i += 5) await check(quickWins.slice(i, i + 5).map((q) => q.keyword));
+    if (live.size) {
+      checked = { date: new Date().toISOString().slice(0, 10), where: `Google ${COUNTRIES[country].name} · desktop` };
+      // Only positions confirmed today are shown.
+      quickWins = confirmed().map((q) => { const l = live.get(q.keyword)!; return { ...q, position: l.position!, url: l.url ?? q.url }; });
+      if (seo) seo.keywords = seo.keywords.map((k) => { const l = live.get(k.keyword); return l ? { ...k, position: l.position, live: true } : k; });
+      if (rankings?.source === "google") {
+        rankings.rows = rankRows.filter((r) => live.has(r.keyword)).map((r) => { const l = live.get(r.keyword)!; return { ...r, position: l.position, url: l.url ?? r.url }; })
+          .sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
+        rankings.checked = checked.date; rankings.live = true;
+      }
+    }
+  }
+
+  // 5. A short tip for each quick win, and the headline for the email.
   await step(row.id, "Writing the report");
-  const quickWins = seo?.quickWins ?? [];
   const tips = await safe("Tips", writeTips(domain, summary?.name ?? domain, quickWins, audit?.issues ?? []), null);
   quickWins.forEach((q, i) => { q.tip = tips?.tips?.[i] ?? q.tip; });
 
-  return {
-    version: REPORT_VERSION, domain, country, createdAt: new Date().toISOString(),
+  return finalCheck({
+    version: REPORT_VERSION, domain, country, createdAt: new Date().toISOString(), checked,
     business: summary ? { name: summary.name, type: summary.type, about: summary.about, customers: summary.customers, strengths: summary.strengths } : null,
     score: audit?.score ?? null, pagesChecked: audit?.pages ?? 0, issues: audit?.issues ?? [], mobile: audit?.mobile ?? null,
     aiHealth: audit?.aiHealth ?? null, counts: audit?.counts, pageStats: audit?.pageStats, bots: audit?.bots, llmsTxt: audit?.llmsTxt ?? null, rankings,
@@ -183,7 +212,7 @@ export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
     headline: tips?.headline || (quickWins[0] ? `${pathOf(quickWins[0].url)} is #${quickWins[0].position} for "${quickWins[0].keyword}" (${quickWins[0].volume.toLocaleString("en")} searches a month). Improving that page could move it to page 1.` : ""),
     volumeSource: seo?.volumeSource ?? "dataforseo",
     problems,
-  };
+  });
 }
 
 const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname === "/" ? "Home page" : u.pathname; } catch { return url; } };
@@ -279,7 +308,7 @@ async function searchData(domain: string, country: CountryCode, summary: Summary
 
   // Competitor gaps: keywords the top two competitors rank for (top 20) and this site doesn't.
   const gapLists = await Promise.all(competitors.map((c) =>
-    labs("domain_intersection", { target1: c, target2: domain, intersections: false, limit: 30, item_types: ["organic"], order_by: ["keyword_data.keyword_info.search_volume,desc"], filters: [["first_domain_serp_element.rank_group", "<=", 20]] })
+    labs("domain_intersection", { target1: c, target2: domain, intersections: false, limit: 30, item_types: ["organic"], order_by: ["keyword_data.keyword_info.search_volume,desc"], filters: [["first_domain_serp_element.rank_group", "<=", 10]] })
       .then((r) => ((r?.items ?? []) as any[]).map((i) => ({ keyword: i.keyword_data?.keyword as string, volume: n(i.keyword_data?.keyword_info?.search_volume), competitor: c, position: n(i.first_domain_serp_element?.rank_group) })))
       .catch(() => [] as Gap[])));
 
@@ -307,9 +336,14 @@ async function searchData(domain: string, country: CountryCode, summary: Summary
     .slice(0, 15)
     .map((r) => ({ url: r.url, keyword: r.keyword, position: r.position, volume: r.volume, tip: "Improve this page's title, headings and content for this search." }));
 
+  // A gap is a search the site doesn't show up for at all (not even in other words).
+  const ownCores = new Set(rankedRows.map((r) => coreKey(r.keyword)));
   const gapSeen = new Set<string>();
-  const gaps: Gap[] = gapLists.flat().filter((g) => g.keyword && ok(g.keyword)).map((g) => ({ ...g, volume: vol(g.keyword, g.volume) }))
-    .sort((a, b) => b.volume - a.volume).filter((g) => g.keyword && (gapSeen.has(g.keyword) ? false : (gapSeen.add(g.keyword), true))).slice(0, 15);
+  const gaps: Gap[] = gapLists.flat().filter((g) => g.keyword && ok(g.keyword) && !ownCores.has(coreKey(g.keyword))).map((g) => ({ ...g, volume: vol(g.keyword, g.volume) }))
+    .filter((g) => g.volume >= 50)
+    .sort((a, b) => b.volume - a.volume).filter((g) => g.keyword && (gapSeen.has(g.keyword) ? false : (gapSeen.add(g.keyword), true)))
+    // At most 5 from one competitor, so one site can't fill the list.
+    .filter(((per: Map<string, number>) => (g: Gap) => { const k = (per.get(g.competitor) ?? 0) + 1; per.set(g.competitor, k); return k <= 5; })(new Map())).slice(0, 15);
 
   // Keywords to track: the most searched ones the site ranks for (top 50) and the biggest gaps.
   const trackSeen = new Set<string>();
@@ -334,10 +368,10 @@ async function searchData(domain: string, country: CountryCode, summary: Summary
   };
 }
 
-// ---- SEO check: the homepage and up to 9 more pages, plus site-wide checks ----
+// ---- SEO check: the homepage and up to 24 more pages, plus site-wide checks ----
 async function seoCheck(domain: string, home: { url: string; html: string; ms: number }) {
-  const others = (await listSitePages(domain, 40).catch(() => [] as string[]))
-    .filter((u) => u.replace(/\/$/, "") !== home.url.replace(/\/$/, "")).slice(0, 9);
+  const others = (await listSitePages(domain, 80).catch(() => [] as string[]))
+    .filter((u) => u.replace(/\/$/, "") !== home.url.replace(/\/$/, "")).slice(0, 24);
   type P = ReturnType<typeof analyzeHtml> & { url: string; status: number; ms: number; size: number; redirected: boolean };
   const pages: P[] = [{ ...analyzeHtml(home.html, home.url, domain), url: home.url, status: 200, ms: home.ms, size: home.html.length, redirected: false }];
   const failed: { url: string; status: number }[] = [];
@@ -383,7 +417,9 @@ async function seoCheck(domain: string, home: { url: string; html: string; ms: n
   const perPage = pages.map(codesOf);
   for (const f of failed) perPage.push([f.status === 0 ? "fetch_failed" : f.status >= 500 ? "http_5xx" : "http_4xx"]);
   const siteCodes = siteIssueCodes(checks as Record<string, any>);
-  const sev = (code: string) => issueInfo(code)?.severity;
+  // Flag almost every WordPress/builder page, so they're listed as minor and never count against a page.
+  const SOFT = new Set(["low_text_ratio", "empty_anchor"]);
+  const sev = (code: string) => (SOFT.has(code) ? "notice" : issueInfo(code)?.severity);
 
   // Score: the same formula as the Site audit.
   const pageScore = (codes: string[]) => Math.max(0, 1 - 0.35 * codes.filter((c) => sev(c) === "error").length - 0.08 * codes.filter((c) => sev(c) === "warning").length);
@@ -403,9 +439,18 @@ async function seoCheck(domain: string, home: { url: string; html: string; ms: n
     if (!info) return [];
     const unit = info.unit ?? "pages";
     const text = k ? `${k} of ${perPage.length} ${unit} checked ${k === 1 ? fixVerb(info.label) : info.label}.` : `${info.label}.`;
-    return [{ code, title: info.title, text: text.charAt(0).toUpperCase() + text.slice(1), severity: level(info.severity), fix: info.fix }];
+    return [{ code, title: info.title, text: text.charAt(0).toUpperCase() + text.slice(1), severity: level(sev(code)), fix: info.fix }];
   });
-  if (cwv && !cwv.pass) issues.push({ code: "slow_mobile", title: "Slow on mobile", text: `The home page takes ${cwv.lcp ? (cwv.lcp / 1000).toFixed(1) : "over 2.5"}s to show its main content on mobile (Google's target is 2.5s).`, severity: "high", fix: "Compress images, remove unused scripts and use caching or a CDN." });
+  if (cwv && !cwv.pass) {
+    // Name what actually failed (Google's mobile checks: load time, layout shift, response to taps).
+    const why: string[] = [];
+    if (cwv.lcp != null && cwv.lcp > 2500) why.push(`takes ${(cwv.lcp / 1000).toFixed(1)}s to show its main content (Google's target is 2.5s)`);
+    if (cwv.cls != null && cwv.cls > 0.1) why.push(`moves around while it loads (layout shift ${cwv.cls}, Google's target is 0.1)`);
+    const slowTap = cwv.inp != null ? cwv.inp > 200 : cwv.tbt != null && cwv.tbt > 200;
+    if (slowTap) why.push(cwv.inp != null ? `reacts slowly to taps (${cwv.inp}ms, Google's target is 200ms)` : `is busy loading scripts and reacts slowly to taps (${cwv.tbt}ms blocked, Google's target is 200ms)`);
+    const fix = [cwv.lcp != null && cwv.lcp > 2500 ? "compress images and use caching or a CDN" : "", cwv.cls != null && cwv.cls > 0.1 ? "give images, ads and embeds a fixed size" : "", slowTap ? "remove or delay unused scripts" : ""].filter(Boolean).join("; ");
+    issues.push({ code: "slow_mobile", title: "Fails Google's mobile checks", text: `On mobile, the home page ${why.length ? why.join(" and ") : "doesn't pass Google's speed checks"}.`, severity: why.length ? "high" : "medium", fix: fix ? fix.charAt(0).toUpperCase() + fix.slice(1) + "." : "Compress images, remove unused scripts and use caching or a CDN." });
+  }
   const order: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
   issues.sort((a, b) => order[a.severity] - order[b.severity]);
   // AI search health: the Site audit's formula (can AI crawlers read and understand each page?).
@@ -431,7 +476,7 @@ async function seoCheck(domain: string, home: { url: string; html: string; ms: n
   const all = perPage.flat().concat(siteCodes);
   const counts = { errors: all.filter((x) => sev(x) === "error").length, warnings: all.filter((x) => sev(x) === "warning").length, notices: all.filter((x) => sev(x) === "notice").length };
 
-  return { score, pages: perPage.length, issues, mobile: cwv ? { lcp: cwv.lcp ?? null, pass: cwv.pass } : null, aiHealth, bots, pageStats, counts, llmsTxt: typeof c.llms_txt === "boolean" ? c.llms_txt : null };
+  return { score, pages: perPage.length, issues, mobile: cwv ? { lcp: cwv.lcp ?? null, pass: cwv.pass, cls: cwv.cls, inp: cwv.inp, tbt: cwv.tbt } : null, aiHealth, bots, pageStats, counts, llmsTxt: typeof c.llms_txt === "boolean" ? c.llms_txt : null };
 }
 // "don't have a title tag" → "doesn't have a title tag", for one page.
 const fixVerb = (label: string) => label.replace(/^don't /, "doesn't ").replace(/^have /, "has ").replace(/^are /, "is ").replace(/^load /, "loads ").replace(/^return /, "returns ").replace(/^show /, "shows ").replace(/^need /, "needs ").replace(/^link /, "links ").replace(/^contain /, "contains ").replace(/^aren't /, "isn't ");
