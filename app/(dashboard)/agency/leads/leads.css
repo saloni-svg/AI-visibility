@@ -321,3 +321,13 @@ html body .li-growth { padding: 16px 18px 12px; }
 .li-switch-menu a:hover { background: var(--page); }
 .li-switch-menu a.on { background: var(--accent-soft, #fdeee6); }
 .li-switch-menu .li-avatar { border-radius: 7px; }
+
+/* Online store orders (Sources card + Overview section) */
+.li-order-addr { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; min-width: 0; }
+.li-order-addr code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; padding: 6px 10px; border-radius: 8px; background: var(--surface-muted, #f3f1ec); border: 1px solid var(--border, #e6e3dc); }
+.li-order-addr .li-copy { flex: none; }
+.li-orders-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.li-lead-tag { display: block; font-size: 12px; font-weight: 600; color: var(--accent, #4262F0); }
+.li-order-st.is-off { color: var(--text-secondary); text-decoration: line-through; }
+@media (max-width: 900px) { .li-orders-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.li-orders { margin-top: 26px; }

@@ -11,6 +11,8 @@ async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
 
 type Stat = { month: number; last: string | null };
 export type SourceStats = { via: Partial<Record<string, Stat>>; channel: Partial<Record<string, Stat>> };
+// Online store orders (migration 0044): this month's count, the last order, and the store it came from.
+export type OrderStats = { ready: boolean; month: number; last: string | null; store: string | null; testOnly: boolean };
 type Tone = "on" | "off" | "warn";
 
 function Copy({ text }: { text: string }) {
@@ -20,8 +22,8 @@ function Copy({ text }: { text: string }) {
 
 type GbpAccount = { id: string; email: string | null; forLeads: boolean };
 
-export default function LeadIntelSources({ client, secret, origin, options, optionErrors, stats, canManage, gbpAccounts = [] }: {
-  client: LiClient; secret: string | null; origin: string; options: { id: string; name: string }[]; optionErrors: string[]; stats: SourceStats; canManage: boolean; gbpAccounts?: GbpAccount[];
+export default function LeadIntelSources({ client, secret, origin, options, optionErrors, stats, canManage, gbpAccounts = [], orders }: {
+  client: LiClient; secret: string | null; origin: string; options: { id: string; name: string }[]; optionErrors: string[]; stats: SourceStats; canManage: boolean; gbpAccounts?: GbpAccount[]; orders?: OrderStats;
 }) {
   const router = useRouter();
   const [now, setNow] = useState<number | null>(null);
@@ -34,6 +36,7 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const address = `${origin}/api/leads/in/${client.key}`;
+  const orderAddress = `${origin}/api/leads/orders/${client.key}`;
   const snippet = `<script src="${origin}/t.js" data-c="${client.key}" async></script>`;
   const when = (iso: string | null) => (now ? ago(iso, now) : "");
   const seen = (s?: Stat) => (s?.last ? `● ${s.month} lead${s.month === 1 ? "" : "s"} this month · last ${when(s.last)}` : null);
@@ -107,6 +110,19 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       connect: canManage && <AccountPicker clientId={client.id} kind="gbp" current={client.gbp_location ?? null} currentName={client.gbp_name ?? null} onMsg={setMsg} />,
       steps: ["Click “Choose listing” and pick the client's listing. The list shows every listing in the Google accounts at the top of this page. Not there? Click “+ Connect Google account” and sign in with the Google account that manages it.", "Calls show in the Overview's Channel scorecard and in Call leads (one row per day). Google gives daily counts only, 2–3 days late.", <>To label website form leads from the listing, set its website link to <code>{(client.website ? `https://${client.website}` : "https://site.com")}/?utm_source=gbp&amp;utm_medium=organic</code>.</>],
       gets: "Daily call counts from Google Search and Maps.",
+    },
+    {
+      name: "Online store", mark: "SHOP", tint: "#e7f6ec", ink: "#1f7a45", how: "Shopify · WooCommerce · instant",
+      status: !orders?.ready ? ["◐ Run migration 0044_li_orders.sql in Supabase to turn this on", "warn"]
+        : orders.last ? [orders.testOnly ? `● Test order received ${when(orders.last)} · real orders show here as they come in` : `● ${orders.store ? `${orders.store} · ` : ""}${orders.month} order${orders.month === 1 ? "" : "s"} this month · last ${when(orders.last)}`, "on"]
+        : ["○ Not connected", "off"],
+      connect: <div className="li-order-addr"><code>{orderAddress}</code><Copy text={orderAddress} /></div>,
+      steps: [
+        <><b>Shopify:</b> Settings → Notifications → Webhooks → Create webhook. Event <b>Order creation</b>, format JSON, URL: the order address above. Add a second one for <b>Order update</b> so refunds and cancellations update too.</>,
+        <><b>WooCommerce:</b> WooCommerce → Settings → Advanced → Webhooks → Add webhook. Topic <b>Order created</b>, status Active, Delivery URL: the order address. Add another for <b>Order updated</b>.</>,
+        "Other stores (Wix, BigCommerce, Squarespace, Etsy…): in Zapier / Make, “New order” → Webhook POST to the order address with order_id, total, currency, email, name and source. A buyer who was already a lead (same email or phone) marks that lead won.",
+      ],
+      gets: "Order number, total, items, the customer, and where the buyer came from (Google Ads, organic Google, social, direct…). Shown in Orders on the Overview.",
     },
     {
       name: "Zapier, Make & other tools", mark: "API", tint: "#f3f1ec", ink: "#3a3e47", how: "Webhook · instant",

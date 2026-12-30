@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { canManageLi, clientLeads, getLiClient } from "@/lib/lead-intel";
 import { leadOptions } from "@/lib/lead-sources";
 import { agencyGbpInfo } from "@/lib/gbp-agency";
+import { orderStats } from "@/lib/lead-orders";
 import { currentProfile } from "@/lib/users";
 import LeadIntelHeader from "../../../../../components/LeadIntelHeader";
 import LeadIntelSources, { type SourceStats } from "../../../../../components/LeadIntelSources";
@@ -25,6 +26,7 @@ async function LeadSourcesPage({ params }: { params: Promise<{ id: string }> }) 
   }
   const options = manager ? await leadOptions().catch(() => ({ list: [], errors: ["Couldn't list the GoHighLevel / monday.com accounts."] })) : { list: [], errors: [] };
   const gbpAccounts = manager ? await agencyGbpInfo("all").catch(() => []) : [];
+  const orders = await orderStats(id).catch(() => ({ ready: true, month: 0, last: null, store: null, testOnly: false }));
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "portal.digitalryze.com"}`;
   // This month's leads by how they came in, and by channel.
@@ -38,11 +40,11 @@ async function LeadSourcesPage({ params }: { params: Promise<{ id: string }> }) 
       if (!s.last || l.received_at > s.last) s.last = l.received_at;
     }
   }
-  const connected = [client.snippet_seen_at, client.crm_account, client.ads_account || stats.via.google_ads_form, client.gbp_location, client.callrail || stats.channel.phone, stats.via.webhook].filter(Boolean).length;
+  const connected = [client.snippet_seen_at, client.crm_account, client.ads_account || stats.via.google_ads_form, client.gbp_location, client.callrail || stats.channel.phone, stats.via.webhook, orders.last].filter(Boolean).length;
   return (
     <main className="dash ag-page li-page li-top">
       <LeadIntelHeader client={client} tab="sources" connected={connected} access={["owner", "admin", "account_manager"].includes(me.role)} />
-      <LeadIntelSources client={client} secret={client.secret ?? null} origin={origin} options={options.list} optionErrors={options.errors} stats={stats} canManage={manager} gbpAccounts={gbpAccounts} />
+      <LeadIntelSources client={client} secret={client.secret ?? null} origin={origin} options={options.list} optionErrors={options.errors} stats={stats} canManage={manager} gbpAccounts={gbpAccounts} orders={orders} />
     </main>
   );
 }

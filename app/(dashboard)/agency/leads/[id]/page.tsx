@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { teamMembers } from "@/lib/agency";
 import { canManageLi, clientDaily, clientLeads, getLiClient } from "@/lib/lead-intel";
 import { currentProfile } from "@/lib/users";
+import { clientOrders } from "@/lib/lead-orders";
+import LeadIntelOrders from "../../../../components/LeadIntelOrders";
 import LeadIntelClient from "../../../../components/LeadIntelClient";
 import LeadIntelHeader from "../../../../components/LeadIntelHeader";
 import { guarded } from "@/lib/access-guard";
@@ -16,8 +18,8 @@ async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
   if (!me) redirect("/login");
   let data;
   try {
-    const [client, leads, team, daily] = await Promise.all([getLiClient(me, id), clientLeads(me, id), teamMembers(), clientDaily(me, id)]);
-    data = { client, leads, team, daily };
+    const [client, leads, team, daily, orders] = await Promise.all([getLiClient(me, id), clientLeads(me, id), teamMembers(), clientDaily(me, id), clientOrders(me, id).catch(() => null)]);
+    data = { client, leads, team, daily, orders };
   } catch (e) {
     return (
       <main className="dash ag-page">
@@ -29,6 +31,7 @@ async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
     <main className="dash ag-page li-page li-top">
       <LeadIntelHeader client={data.client} tab="overview" access={["owner", "admin", "account_manager"].includes(me.role)} />
       <LeadIntelClient client={data.client} initial={data.leads} daily={data.daily} team={data.team.map((t) => ({ id: t.id, name: t.name }))} meId={me.id} canManage={canManageLi(me)} />
+      {data.orders && data.orders.length > 0 && <LeadIntelOrders orders={data.orders} />}
     </main>
   );
 }

@@ -269,7 +269,7 @@ const pick = (m: Map<string, unknown>, ...keys: string[]) => { for (const k of k
 const host = (u: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, "") : ""; } catch { return ""; } };
 
 // Where a website visitor came from, from what the snippet saw when they landed.
-function attribution(a: Incoming, siteHost: string): { channel: Channel; label: string; campaign: string | null; keyword: string | null } {
+export function attribution(a: Incoming, siteHost: string): { channel: Channel; label: string; campaign: string | null; keyword: string | null } {
   const m = lower(a);
   const src = (pick(m, "utm_source") ?? "").toLowerCase(), med = (pick(m, "utm_medium") ?? "").toLowerCase();
   const campaign = pick(m, "utm_campaign"), keyword = pick(m, "utm_term");
