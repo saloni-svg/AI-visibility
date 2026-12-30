@@ -10,6 +10,7 @@ import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads
 import type { LiQuality, LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
+import { connectStore, type StoreInput, type StoreResult } from "@/lib/store-connect";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -150,6 +151,18 @@ export async function connectCallrailAction(id: string, key: string, company?: s
     const r = await connectCallrail(profile, id, key, company);
     if (r.connected) await readSourceNow(profile, id, "callrail").catch(() => {});
     revalidatePath(`/agency/leads/${id}/sources`);
+    return { ok: true, ...r };
+  } catch (e) { return fail(e); }
+}
+
+// Online store: creates the order webhooks in Shopify / WooCommerce and reads recent orders.
+// The keys are used once and never saved (nor logged).
+export async function connectStoreAction(id: string, input: StoreInput): Promise<Result<StoreResult>> {
+  try {
+    const profile = await me("connectStore", { id, platform: input.platform, store: input.platform === "shopify" ? input.shop : input.site });
+    const r = await connectStore(profile, id, input);
+    revalidatePath(`/agency/leads/${id}/sources`);
+    revalidatePath(`/agency/leads/${id}`);
     return { ok: true, ...r };
   } catch (e) { return fail(e); }
 }

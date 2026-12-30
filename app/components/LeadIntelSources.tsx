@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ago, type LiClient } from "@/lib/lead-intel-shared";
-import { adsAccountList, connectCallrailAction, connectCrmAccount, disconnectCallrailAction, disconnectLeadGbp, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
+import { adsAccountList, connectCallrailAction, connectStoreAction, connectCrmAccount, disconnectCallrailAction, disconnectLeadGbp, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
   try { return await call(); } catch { return { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
@@ -116,11 +116,11 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       status: !orders?.ready ? ["◐ Run migration 0044_li_orders.sql in Supabase to turn this on", "warn"]
         : orders.last ? [orders.testOnly ? `● Test order received ${when(orders.last)} · real orders show here as they come in` : `● ${orders.store ? `${orders.store} · ` : ""}${orders.month} order${orders.month === 1 ? "" : "s"} this month · last ${when(orders.last)}`, "on"]
         : ["○ Not connected", "off"],
-      connect: <div className="li-order-addr"><code>{orderAddress}</code><Copy text={orderAddress} /></div>,
+      connect: <>{canManage && orders?.ready && <StoreConnect clientId={client.id} connected={!!orders.last && !orders.testOnly} onMsg={setMsg} />}<details className="li-order-manual"><summary>Or set it up by hand / through Zapier</summary><div className="li-order-addr"><code>{orderAddress}</code><Copy text={orderAddress} /></div></details></>,
       steps: [
-        <><b>Shopify:</b> Settings → Notifications → Webhooks → Create webhook. Event <b>Order creation</b>, format JSON, URL: the order address above. Add a second one for <b>Order update</b> so refunds and cancellations update too.</>,
-        <><b>WooCommerce:</b> WooCommerce → Settings → Advanced → Webhooks → Add webhook. Topic <b>Order created</b>, status Active, Delivery URL: the order address. Add another for <b>Order updated</b>.</>,
-        "Other stores (Wix, BigCommerce, Squarespace, Etsy…): in Zapier / Make, “New order” → Webhook POST to the order address with order_id, total, currency, email, name and source. A buyer who was already a lead (same email or phone) marks that lead won.",
+        <>Click <b>Connect store</b>, pick Shopify or WooCommerce and paste the store&apos;s key (how to get it is shown in the form). RyzeIQ adds the order webhooks in the store itself and reads the last 60 days of orders.</>,
+        "New orders show up the moment they're placed; refunds and cancellations update them.",
+        "A buyer who was already a lead (same email or phone) marks that lead won, with the order's value. Other stores (Wix, BigCommerce, Etsy…): send orders through Zapier to the order address (“Or set it up by hand”).",
       ],
       gets: "Order number, total, items, the customer, and where the buyer came from (Google Ads, organic Google, social, direct…). Shown in Orders on the Overview.",
     },
@@ -383,6 +383,67 @@ function CallrailConnect({ clientId, connected, onMsg }: { clientId: string; con
       <div className="li-connect">
         <button type="button" className="btn-primary" disabled={busy || key.trim().length < 20 || (!!companies && !pick)} onClick={go}>{busy ? "Checking…" : "Connect"}</button>
         <button type="button" className="btn-secondary" onClick={() => { setOpen(false); setCompanies(null); setPick(""); }}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connected: boolean; onMsg: Msg }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState<"shopify" | "woocommerce">("shopify");
+  const [shopMode, setShopMode] = useState<"app" | "token">("app");
+  const [f, setF] = useState({ store: "", a: "", b: "" });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const ready = f.store.trim() && f.a.trim() && (platform === "shopify" && shopMode === "token" ? true : f.b.trim());
+  async function go() {
+    setBusy(true); onMsg(null);
+    const input = platform === "woocommerce" ? { platform, site: f.store, key: f.a, secret: f.b } as const
+      : shopMode === "token" ? { platform, shop: f.store, token: f.a } as const : { platform, shop: f.store, clientId: f.a, clientSecret: f.b } as const;
+    const r = await safe(() => connectStoreAction(clientId, input));
+    setBusy(false);
+    if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
+    onMsg({ ok: true, text: `Connected ${r.store}. ${r.imported} order${r.imported === 1 ? "" : "s"} from the last 60 days read in; new orders show up as they're placed.${r.note ? ` ${r.note}` : ""}` });
+    setOpen(false); setF({ store: "", a: "", b: "" });
+    router.refresh();
+  }
+  if (!open) return <div className="li-connect"><button type="button" className="btn-secondary btn-small" onClick={() => setOpen(true)}>{connected ? "Connect again / another store" : "Connect store"}</button></div>;
+  return (
+    <div className="li-connect-form">
+      <div className="li-connect">
+        <button type="button" className={platform === "shopify" ? "btn-primary btn-small" : "btn-secondary btn-small"} onClick={() => setPlatform("shopify")}>Shopify</button>
+        <button type="button" className={platform === "woocommerce" ? "btn-primary btn-small" : "btn-secondary btn-small"} onClick={() => setPlatform("woocommerce")}>WooCommerce</button>
+      </div>
+      {platform === "shopify" ? (
+        <>
+          <label className="ag-field">Store address<input value={f.store} onChange={set("store")} placeholder="aira-euro.myshopify.com" autoComplete="off" /></label>
+          {shopMode === "app" ? (
+            <>
+              <p className="note">In the store&apos;s Shopify: <b>Settings → Apps → Develop apps</b> (opens the Dev Dashboard) → <b>Create app</b> → name it “RyzeIQ”, give it the <b>read_orders</b> scope, release it and <b>Install</b> it on this store. Then copy the <b>Client ID</b> and <b>Client secret</b> from its Settings.</p>
+              <label className="ag-field">Client ID<input value={f.a} onChange={set("a")} autoComplete="off" /></label>
+              <label className="ag-field">Client secret<input type="password" value={f.b} onChange={set("b")} autoComplete="off" /></label>
+              <button type="button" className="li-linkbtn" onClick={() => { setShopMode("token"); setF({ ...f, a: "", b: "" }); }}>Have an Admin API access token (shpat_…) instead?</button>
+            </>
+          ) : (
+            <>
+              <label className="ag-field">Admin API access token<input type="password" value={f.a} onChange={set("a")} placeholder="shpat_…" autoComplete="off" /></label>
+              <button type="button" className="li-linkbtn" onClick={() => { setShopMode("app"); setF({ ...f, a: "", b: "" }); }}>Use Client ID and secret instead</button>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <label className="ag-field">Store website<input value={f.store} onChange={set("store")} placeholder="aira.com" autoComplete="off" /></label>
+          <p className="note">In WordPress: <b>WooCommerce → Settings → Advanced → REST API → Add key</b>. Description “RyzeIQ”, Permissions <b>Read/Write</b>, then <b>Generate API key</b> and copy both values.</p>
+          <label className="ag-field">Consumer key<input value={f.a} onChange={set("a")} placeholder="ck_…" autoComplete="off" /></label>
+          <label className="ag-field">Consumer secret<input type="password" value={f.b} onChange={set("b")} placeholder="cs_…" autoComplete="off" /></label>
+        </>
+      )}
+      <p className="note">The key is used once to set things up and is never saved.</p>
+      <div className="li-connect">
+        <button type="button" className="btn-primary" disabled={busy || !ready} onClick={go}>{busy ? "Connecting… (reading recent orders)" : "Connect"}</button>
+        <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
       </div>
     </div>
   );
