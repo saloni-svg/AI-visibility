@@ -7,7 +7,7 @@ import { db } from "./supabase";
 // The same person asking again for the same website (while the lead is still open) isn't added twice.
 const ALERT_TO = () => process.env.LEAD_ALERT_EMAIL || "zafar@digitalryze.com";
 
-export type WebsiteLead = { domain: string; name?: string | null; email?: string | null; phone?: string | null; budget?: string | null; report?: string | null };
+export type WebsiteLead = { domain: string; name?: string | null; email?: string | null; phone?: string | null; budget?: string | null; notes?: string | null; report?: string | null };
 
 export async function addWebsiteLead(input: WebsiteLead) {
   const l = { ...input, domain: cleanDomain(input.domain) || input.domain };
@@ -20,6 +20,7 @@ export async function addWebsiteLead(input: WebsiteLead) {
   const notes = [
     `Free website analysis on digitalryze.com for ${l.domain}.`,
     l.budget ? `Monthly marketing budget: ${l.budget}.` : null,
+    l.notes?.trim() ? `Their notes: ${l.notes.trim()}` : null,
     l.report ? `Report: ${l.report}` : null,
   ].filter(Boolean).join("\n");
   const { error } = await db().from("agency_leads").insert({
@@ -30,7 +31,7 @@ export async function addWebsiteLead(input: WebsiteLead) {
 
   const rows: [string, string][] = [
     ["Website", l.domain], ["Name", l.name || "–"], ["Email", email], ["Phone", l.phone || "–"],
-    ["Monthly budget", l.budget || "–"], ["Report", l.report || "–"],
+    ["Monthly budget", l.budget || "–"], ["Notes", l.notes?.trim() || "–"], ["Report", l.report || "–"],
   ];
   const link = `${appUrl()}/agency/sales`;
   const html = `<div style="font-family:Inter,Arial,Helvetica,sans-serif;color:#0E1B2C;max-width:560px">
