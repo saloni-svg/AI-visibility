@@ -115,7 +115,14 @@ export async function getAnalysis(id: string): Promise<AnalysisRow | null> {
 const step = (id: string, text: string) => table().update({ step: text }).eq("id", id).then(() => undefined);
 
 // ---- The run ----
+// The website is told 10 minutes after the request (it then emails the report): /api/analysis/due,
+// called every minute by a timer in Supabase (migration 0045), sends what's due. Before that
+// migration is run, it's told as soon as the report is ready.
+export const EMAIL_AFTER_MS = 10 * 60_000;
 export async function runAnalysis(id: string, callback?: string | null) {
+  const okCallback = callback && (/^https:\/\//i.test(callback) || /^http:\/\/localhost[:/]/i.test(callback)) ? callback : null;
+  let timed = false;
+  if (okCallback) timed = !(await table().update({ callback: okCallback }).eq("id", id)).error;
   const row = await getAnalysis(id);
   if (row?.status === "running") {
     try {
@@ -125,17 +132,36 @@ export async function runAnalysis(id: string, callback?: string | null) {
       await table().update({ status: "failed", step: null, error: (e as Error).message.slice(0, 500) }).eq("id", id);
     }
   }
-  if (callback) await notify(id, callback);
+  if (okCallback && !timed) await notify(id, okCallback);
 }
 
 // Tells the website the report is finished (it then emails it). Only https addresses.
-export async function notify(id: string, callback: string) {
-  if (!/^https:\/\//i.test(callback) && !/^http:\/\/localhost[:/]/i.test(callback)) return;
-  await fetch(callback, {
-    method: "POST", signal: AbortSignal.timeout(20_000),
+export async function notify(id: string, callback: string): Promise<boolean> {
+  if (!/^https:\/\//i.test(callback) && !/^http:\/\/localhost[:/]/i.test(callback)) return false;
+  const res = await fetch(callback, {
+    method: "POST", signal: AbortSignal.timeout(30_000),
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.ANALYSIS_API_KEY ?? ""}` },
     body: JSON.stringify({ id }),
-  }).catch(() => undefined);
+  }).catch(() => null);
+  return !!res?.ok;
+}
+
+// Reports whose email is due (ready, asked for 10+ minutes ago, not sent yet): tell their website.
+// Each one is claimed first, so two timers running at once never send it twice; a failed send is
+// tried again next minute, up to 5 times.
+export async function sendDueEmails(): Promise<{ sent: number; failed: number }> {
+  const now = Date.now();
+  const { data, error } = await table().select("id, callback, email_tries").eq("status", "ready").is("emailed_at", null).not("callback", "is", null)
+    .lte("created_at", new Date(now - EMAIL_AFTER_MS).toISOString()).gte("created_at", new Date(now - 2 * 86_400_000).toISOString()).lt("email_tries", 5).limit(20);
+  if (error) throw new Error(error.message);
+  let sent = 0, failed = 0;
+  await Promise.all((data ?? []).map(async (r: { id: string; callback: string; email_tries: number }) => {
+    const { data: claimed } = await table().update({ emailed_at: new Date().toISOString(), email_tries: r.email_tries + 1 }).eq("id", r.id).is("emailed_at", null).select("id");
+    if (!claimed?.length) return;
+    if (await notify(r.id, r.callback)) sent++;
+    else { failed++; await table().update({ emailed_at: null }).eq("id", r.id); }
+  }));
+  return { sent, failed };
 }
 
 export async function buildAnalysis(row: AnalysisRow): Promise<AnalysisData> {
