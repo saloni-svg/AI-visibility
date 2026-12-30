@@ -35,6 +35,10 @@ async function importOrders(key: string, orders: In[], headers: Record<string, s
 }
 
 // ---------- Shopify ----------
+export class NeedsApproval extends Error {
+  constructor(public shop: string) { super("Shopify approval needed."); }
+}
+
 function shopDomain(s: string) {
   const d = s.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[/?#]/)[0].replace(/^admin\.shopify\.com.*/, "");
   if (!d) throw new Error("Enter the store's Shopify address, like aira-euro.myshopify.com.");
@@ -52,7 +56,9 @@ async function shopifyToken(shop: string, i: Extract<StoreInput, { platform: "sh
   const tok = (r.json as In | null)?.access_token;
   if (!r.ok || typeof tok !== "string") {
     if (r.status === 404) throw new Error("Shopify couldn't find that store address. Check the .myshopify.com address.");
-    throw new Error("Shopify didn't accept the Client ID / secret. Check the app is installed on this store and both values are copied in full.");
+    // The app belongs to another organization (e.g. the agency's) or isn't installed yet: the store
+    // has to approve it in Shopify instead.
+    throw new NeedsApproval(shop);
   }
   return tok;
 }
@@ -66,7 +72,10 @@ async function shopifyGql(shop: string, token: string, query: string, variables:
 
 async function connectShopify(key: string, address: string, i: Extract<StoreInput, { platform: "shopify" }>): Promise<StoreResult> {
   const shop = shopDomain(i.shop);
-  const token = await shopifyToken(shop, i);
+  return setUpShopify(key, address, shop, await shopifyToken(shop, i));
+}
+
+async function setUpShopify(key: string, address: string, shop: string, token: string): Promise<StoreResult> {
   const me = await shopifyGql(shop, token, "{ shop { name myshopifyDomain } }");
   const name = String((me.data?.shop as In | undefined)?.name ?? shop);
 
@@ -150,13 +159,25 @@ async function connectWoo(key: string, address: string, i: Extract<StoreInput, {
   return { store: String(data?.name ?? site.replace(/^https:\/\//, "")), webhooks, imported, note };
 }
 
-export async function connectStore(me: Profile, id: string, input: StoreInput): Promise<StoreResult> {
+async function orderAddress(me: Profile, id: string) {
   if (me.role !== "owner" && me.role !== "admin") throw new Error("Only owners and admins can connect a store.");
   await getLiClient(me, id);
   const { data, error } = await db().from("li_clients").select("key").eq("id", id).single();
   if (error || !data) throw new Error("This client isn't in Lead intelligence.");
   const { error: te } = await db().from("li_orders").select("id", { head: true, count: "exact" }).limit(1);
   if (te) throw new Error("Run supabase/migrations/0044_li_orders.sql in Supabase first.");
-  const address = `${appUrl()}/api/leads/orders/${data.key}`;
-  return input.platform === "shopify" ? connectShopify(data.key, address, input) : connectWoo(data.key, address, input);
+  return { key: data.key as string, address: `${appUrl()}/api/leads/orders/${data.key}` };
+}
+
+export const normalShop = shopDomain;
+
+export async function connectStore(me: Profile, id: string, input: StoreInput): Promise<StoreResult> {
+  const { key, address } = await orderAddress(me, id);
+  return input.platform === "shopify" ? connectShopify(key, address, input) : connectWoo(key, address, input);
+}
+
+// After the store approved the app in Shopify (/api/shopify/callback).
+export async function connectShopifyApproved(me: Profile, id: string, shop: string, token: string): Promise<StoreResult> {
+  const { key, address } = await orderAddress(me, id);
+  return setUpShopify(key, address, shopDomain(shop), token);
 }

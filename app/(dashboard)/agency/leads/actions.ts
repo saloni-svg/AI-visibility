@@ -10,7 +10,10 @@ import { adSpend, addLiClient, addManualLead, getLiClient, ingestLead, pollLeads
 import type { LiQuality, LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
-import { connectStore, type StoreInput, type StoreResult } from "@/lib/store-connect";
+import { connectStore, NeedsApproval, normalShop, type StoreInput, type StoreResult } from "@/lib/store-connect";
+import { cookies } from "next/headers";
+import { randomBytes } from "node:crypto";
+import { SHOPIFY_COOKIE, authorizeUrl, seal } from "@/lib/shopify-oauth";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -157,13 +160,22 @@ export async function connectCallrailAction(id: string, key: string, company?: s
 
 // Online store: creates the order webhooks in Shopify / WooCommerce and reads recent orders.
 // The keys are used once and never saved (nor logged).
-export async function connectStoreAction(id: string, input: StoreInput): Promise<Result<StoreResult>> {
+// Shopify stores the agency only collaborates on: the store approves the app in Shopify first
+// (the answer has "approve": the address to send the browser to).
+export async function connectStoreAction(id: string, input: StoreInput): Promise<Result<StoreResult | { approve: string }>> {
   try {
     const profile = await me("connectStore", { id, platform: input.platform, store: input.platform === "shopify" ? input.shop : input.site });
-    const r = await connectStore(profile, id, input);
-    revalidatePath(`/agency/leads/${id}/sources`);
-    revalidatePath(`/agency/leads/${id}`);
-    return { ok: true, ...r };
+    try {
+      const r = await connectStore(profile, id, input);
+      revalidatePath(`/agency/leads/${id}/sources`);
+      revalidatePath(`/agency/leads/${id}`);
+      return { ok: true, ...r };
+    } catch (e) {
+      if (!(e instanceof NeedsApproval) || input.platform !== "shopify" || !input.clientId || !input.clientSecret) throw e;
+      const p = { clientId: input.clientId.trim(), secret: input.clientSecret.trim(), shop: normalShop(input.shop), li: id, state: randomBytes(16).toString("hex"), at: Date.now() };
+      (await cookies()).set(SHOPIFY_COOKIE, seal(p), { httpOnly: true, secure: true, sameSite: "lax", path: "/api/shopify", maxAge: 20 * 60 });
+      return { ok: true, approve: authorizeUrl(p) };
+    }
   } catch (e) { return fail(e); }
 }
 

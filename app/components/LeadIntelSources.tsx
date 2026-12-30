@@ -390,6 +390,13 @@ function CallrailConnect({ clientId, connected, onMsg }: { clientId: string; con
 
 function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connected: boolean; onMsg: Msg }) {
   const router = useRouter();
+  const params = useSearchParams();
+  useEffect(() => {
+    const ok = params.get("store"), err = params.get("store_error");
+    if (!ok && !err) return;
+    onMsg(err ? { ok: false, text: `Couldn't connect the store: ${err}` } : { ok: true, text: ok! });
+    router.replace(window.location.pathname, { scroll: false });
+  }, [params, onMsg, router]);
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<"shopify" | "woocommerce">("shopify");
   const [shopMode, setShopMode] = useState<"app" | "token">("app");
@@ -402,6 +409,7 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
     const input = platform === "woocommerce" ? { platform, site: f.store, key: f.a, secret: f.b } as const
       : shopMode === "token" ? { platform, shop: f.store, token: f.a } as const : { platform, shop: f.store, clientId: f.a, clientSecret: f.b } as const;
     const r = await safe(() => connectStoreAction(clientId, input));
+    if ("approve" in r) { window.location.href = r.approve; return; } // the store approves the app in Shopify first
     setBusy(false);
     if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
     onMsg({ ok: true, text: `Connected ${r.store}. ${r.imported} order${r.imported === 1 ? "" : "s"} from the last 60 days read in; new orders show up as they're placed.${r.note ? ` ${r.note}` : ""}` });
@@ -420,7 +428,7 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
           <label className="ag-field">Store address<input value={f.store} onChange={set("store")} placeholder="aira-euro.myshopify.com" autoComplete="off" /></label>
           {shopMode === "app" ? (
             <>
-              <p className="note">In the store&apos;s Shopify: <b>Settings → Apps → Develop apps</b> (opens the Dev Dashboard) → <b>Create app</b> → name it “RyzeIQ”, give it the <b>read_orders</b> scope, release it and <b>Install</b> it on this store. Then copy the <b>Client ID</b> and <b>Client secret</b> from its Settings.</p>
+              <p className="note">Use a Shopify app&apos;s <b>Client ID</b> and <b>Client secret</b> (Dev Dashboard → the app → Settings). The app needs the <b>read_orders</b> scope and, in its configuration, the redirect URL <code>https://portal.digitalryze.com/api/shopify/callback</code>. If the app belongs to DigitalRyze (custom distribution to this store), Shopify asks someone on the store to approve it, then brings you back here.</p>
               <label className="ag-field">Client ID<input value={f.a} onChange={set("a")} autoComplete="off" /></label>
               <label className="ag-field">Client secret<input type="password" value={f.b} onChange={set("b")} autoComplete="off" /></label>
               <button type="button" className="li-linkbtn" onClick={() => { setShopMode("token"); setF({ ...f, a: "", b: "" }); }}>Have an Admin API access token (shpat_…) instead?</button>
