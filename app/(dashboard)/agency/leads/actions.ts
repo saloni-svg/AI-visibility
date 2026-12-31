@@ -12,7 +12,7 @@ import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 import { connectStore, NeedsApproval, normalShop, type StoreInput, type StoreResult } from "@/lib/store-connect";
 import { randomBytes } from "node:crypto";
-import { recentOrders } from "@/lib/lead-orders";
+import { importOrders, recentOrders, type ImportOrder } from "@/lib/lead-orders";
 import { authorizeUrl } from "@/lib/shopify-oauth";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
@@ -61,6 +61,14 @@ export async function leadUpdates(id: string, since: string) {
 
 export async function orderUpdates(id: string) {
   try { return { ok: true as const, orders: await recentOrders(await me("orderUpdates"), id) }; } catch (e) { return fail(e); }
+}
+
+export async function importOrdersAction(id: string, rows: ImportOrder[]): Promise<Result<{ added: number; skipped: number; won: number }>> {
+  try {
+    const r = await importOrders(await me("importOrders", { id, orders: Array.isArray(rows) ? rows.length : 0 }), id, rows);
+    revalidatePath(`/agency/leads/${id}`); revalidatePath(`/agency/leads/${id}/sources`);
+    return { ok: true, ...r };
+  } catch (e) { return fail(e); }
 }
 
 export async function syncLeadsNow(id: string): Promise<Result> {

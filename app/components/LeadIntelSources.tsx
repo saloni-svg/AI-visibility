@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ago, type LiClient } from "@/lib/lead-intel-shared";
+import OrdersUpload from "./OrdersUpload";
 import { adsAccountList, connectCallrailAction, connectStoreAction, connectCrmAccount, disconnectCallrailAction, disconnectLeadGbp, emailSnippet, gbpLocationList, readSource, removeLeadClient, saveConnection, saveLeadClient, sendTestLead, syncLeadsNow } from "../(dashboard)/agency/leads/actions";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
@@ -116,10 +117,10 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
       status: !orders?.ready ? ["◐ Run migration 0044_li_orders.sql in Supabase to turn this on", "warn"]
         : orders.last ? [orders.testOnly ? `● Test order received ${when(orders.last)} · real orders show here as they come in` : `● ${orders.store ? `${orders.store} · ` : ""}${orders.month} order${orders.month === 1 ? "" : "s"} this month · last ${when(orders.last)}`, "on"]
         : ["○ Not connected", "off"],
-      connect: <>{canManage && orders?.ready && <StoreConnect clientId={client.id} connected={!!orders.last && !orders.testOnly} onMsg={setMsg} />}<details className="li-order-manual"><summary>Or set it up by hand / through Zapier</summary><div className="li-order-addr"><code>{orderAddress}</code><Copy text={orderAddress} /></div></details></>,
+      connect: <>{canManage && orders?.ready && <StoreConnect clientId={client.id} connected={!!orders.last && !orders.testOnly} onMsg={setMsg} />}{canManage && orders?.ready && <OrdersUpload clientId={client.id} onMsg={setMsg} />}<details className="li-order-manual"><summary>Or set it up by hand / through Zapier</summary><div className="li-order-addr"><code>{orderAddress}</code><Copy text={orderAddress} /></div></details></>,
       steps: [
         <>Click <b>Connect store</b>, pick Shopify or WooCommerce and paste the store&apos;s key (how to get it is shown in the form). RyzeIQ adds the order webhooks in the store itself and reads the last 60 days of orders.</>,
-        "New orders show up the moment they're placed; refunds and cancellations update them.",
+        "New orders show up the moment they're placed; refunds and cancellations update them. Older orders: “Upload past orders” and the store's export file.",
         "A buyer who was already a lead (same email or phone) marks that lead won, with the order's value. Other stores (Wix, BigCommerce, Etsy…): send orders through Zapier to the order address (“Or set it up by hand”).",
       ],
       gets: "Order number, total, items, the customer, and where the buyer came from (Google Ads, organic Google, social, direct…). Shown in Orders on the Overview.",

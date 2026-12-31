@@ -195,3 +195,73 @@ export async function orderStats(id: string): Promise<{ ready: boolean; month: n
   const store = l ? (l.details?.shop || l.details?.site || "").replace(/^https?:\/\//, "").replace(/\/$/, "") || null : null;
   return { ready: true, month: count ?? 0, last: l?.updated_at ?? null, store, testOnly: !!l && !real };
 }
+
+// Past orders from a store's export file (Shopify: Orders › Export › CSV), read in the browser and
+// sent here in batches. The file doesn't say where buyers came from, so the channel is "Other". An
+// order already in RyzeIQ (from the webhooks / Connect store) is left as it is.
+export type ImportOrder = {
+  platform: "shopify" | "other"; id: string; number?: string; name?: string; email?: string; phone?: string;
+  total: number; currency?: string; status?: string; cancelled?: boolean; refunded?: number; items?: string; created: string; source?: string;
+};
+
+// "2025-12-01 10:22:33 -0500" (Shopify) → ISO.
+function csvDate(s: string) {
+  const m = s.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*(?:([+-])(\d{2}):?(\d{2})|Z|UTC)?$/i);
+  const t = m ? Date.parse(`${m[1]}T${m[2].length === 5 ? `${m[2]}:00` : m[2]}${m[3] ? `${m[3]}${m[4]}:${m[5]}` : "Z"}`) : Date.parse(s);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+export async function importOrders(me: Profile, id: string, rows: ImportOrder[]): Promise<{ added: number; skipped: number; won: number }> {
+  if (me.role !== "owner" && me.role !== "admin") throw new Error("Only owners and admins can upload orders.");
+  await getLiClient(me, id);
+  if (!Array.isArray(rows) || rows.length > 500) throw new Error("Too many orders in one go.");
+
+  // The client's leads, once, to match buyers by email or phone (last 9 digits).
+  const leads: { id: string; email: string | null; phone: string | null; status: string; value: number | null; received_at: string }[] = [];
+  for (let from = 0; from < 50_000; from += 1000) {
+    const { data, error } = await db().from("li_leads").select("id, email, phone, status, value, received_at").eq("li_client", id).range(from, from + 999);
+    if (error) throw new Error(error.message);
+    leads.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  const byEmail = new Map<string, typeof leads>(), byPhone = new Map<string, typeof leads>();
+  for (const l of leads) {
+    if (l.email) { const k = l.email.toLowerCase(); byEmail.set(k, [...(byEmail.get(k) ?? []), l]); }
+    const t = digits(l.phone ?? "").slice(-9);
+    if (t.length >= 7) byPhone.set(t, [...(byPhone.get(t) ?? []), l]);
+  }
+
+  const now = new Date().toISOString();
+  const out: Record<string, unknown>[] = [];
+  const winners = new Map<string, number>();
+  for (const r of rows) {
+    const ext = str(r.id).slice(0, 100), at = csvDate(str(r.created));
+    if (!ext || !at) continue;
+    const st = str(r.status).toLowerCase(), total = Math.max(0, num(r.total));
+    const status: OrderStatus = r.cancelled || /cancel|void/.test(st) ? "cancelled" : /partial/.test(st) && /refund/.test(st) ? "partly_refunded"
+      : /refund/.test(st) ? "refunded" : /fail/.test(st) ? "failed" : /pending|authori[sz]ed|unpaid|hold/.test(st) ? "pending"
+      : num(r.refunded) > 0 ? (num(r.refunded) >= total ? "refunded" : "partly_refunded") : "paid";
+    const email = str(r.email).toLowerCase() || null, phone = str(r.phone) || null;
+    const tail = digits(phone ?? "").slice(-9);
+    const lead = [...(email ? byEmail.get(email) ?? [] : []), ...(tail.length >= 7 ? byPhone.get(tail) ?? [] : [])]
+      .filter((l) => l.received_at <= at).sort((a, b) => a.received_at.localeCompare(b.received_at))[0];
+    const counted = status === "paid" || status === "pending" || status === "partly_refunded";
+    if (lead && counted && lead.status !== "won" && !winners.has(lead.id)) winners.set(lead.id, lead.value == null ? total : -1);
+    const pos = /^pos$/i.test(str(r.source));
+    out.push({
+      li_client: id, platform: r.platform === "shopify" ? "shopify" : "other", external_id: ext,
+      order_number: str(r.number).slice(0, 40) || null, name: str(r.name).slice(0, 200) || null, email: email?.slice(0, 200) ?? null, phone: phone?.slice(0, 40) ?? null,
+      total, currency: str(r.currency).slice(0, 8).toUpperCase() || null, status, items: str(r.items).slice(0, 500) || null,
+      channel: "other", source_label: pos ? "In store / manual" : "Imported from store export (source unknown)",
+      campaign: null, keyword: null, page: null, lead_id: lead?.id ?? null, ordered_at: at,
+      details: { imported: "store export", ...(str(r.source) ? { source_name: str(r.source).slice(0, 60) } : {}) }, updated_at: now,
+    });
+  }
+  if (!out.length) return { added: 0, skipped: rows.length, won: 0 };
+  const { data, error } = await db().from("li_orders").upsert(out, { onConflict: "li_client,platform,external_id", ignoreDuplicates: true }).select("id");
+  if (error) throw new Error(missing(error.message) ? ORDERS_SETUP : error.message);
+  for (const [leadId, value] of winners) {
+    await db().from("li_leads").update({ status: "won", status_at: now, updated_at: now, ...(value >= 0 ? { value } : {}) }).eq("id", leadId);
+  }
+  return { added: data?.length ?? 0, skipped: rows.length - (data?.length ?? 0), won: winners.size };
+}
