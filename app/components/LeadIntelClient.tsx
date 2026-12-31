@@ -7,7 +7,8 @@ import {
   isCall, LI_QUALITY, type Channel, type LiClient, type LiDaily, type LiLead, type LiQuality, type LiStatus, type Period,
 } from "@/lib/lead-intel-shared";
 import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates, orderUpdates } from "../(dashboard)/agency/leads/actions";
-import { money as orderMoney, ORDER_STATUS, type LiOrder } from "@/lib/lead-orders-shared";
+import { counts as orderCounts, money as orderMoney, ORDER_STATUS, type LiOrder } from "@/lib/lead-orders-shared";
+import LeadIntelOrders from "./LeadIntelOrders";
 import Icon from "./Icon";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
@@ -56,7 +57,9 @@ function callInfo(l: LiLead) {
 // clientView: the client's own Client dashboard (no adding or removing leads, no source set-up).
 // orders: the store's newest orders (Online store connected), shown in the Live feed with the leads.
 export default function LeadIntelClient({ client, initial, daily, team, meId, canManage, clientView = false, orders: initialOrders }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean; clientView?: boolean; orders?: LiOrder[] }) {
-  const [orders, setOrders] = useState<LiOrder[]>(() => (initialOrders ?? []).slice(0, 10));
+  const [orders, setOrders] = useState<LiOrder[]>(() => initialOrders ?? []);
+  // Clients with an online store open on Sales; a switch shows the leads.
+  const [view, setView] = useState<"sales" | "leads">(() => (initialOrders?.length ? "sales" : "leads"));
   const knownOrders = useRef(new Set((initialOrders ?? []).map((o) => o.id)));
   const [leads, setLeads] = useState<Map<string, LiLead>>(() => new Map(initial.map((l) => [l.id, l])));
   const [live, setLive] = useState<Live>(client);
@@ -83,7 +86,11 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         if ("error" in o) return;
         const added = o.orders.filter((x) => !knownOrders.current.has(x.id)).map((x) => x.id);
         added.forEach((id) => knownOrders.current.add(id));
-        setOrders(o.orders);
+        setOrders((cur) => {
+          const m = new Map(cur.map((x) => [x.id, x]));
+          for (const x of o.orders) m.set(x.id, { ...x, lead_since: m.get(x.id)?.lead_since ?? null });
+          return [...m.values()].sort((a, b) => b.ordered_at.localeCompare(a.ordered_at));
+        });
         if (added.length) {
           setFresh((f) => new Set([...f, ...added]));
           setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((id) => n.delete(id)); return n; }), 8000);
@@ -124,10 +131,12 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }, [client.id, period, range]);
 
   const all = useMemo(() => [...leads.values()].sort((a, b) => b.received_at.localeCompare(a.received_at)), [leads]);
+  const hasStore = watchOrders && orders.length > 0;
+  const sales = hasStore && view === "sales";
   const feed = useMemo(() => [
-    ...all.slice(0, 5).map((l) => ({ t: l.received_at, l, o: null })),
-    ...orders.slice(0, 5).map((o) => ({ t: o.ordered_at, l: null, o })),
-  ].sort((a, b) => b.t.localeCompare(a.t)).slice(0, 5), [all, orders]);
+    ...(sales ? [] : all.slice(0, 5).map((l) => ({ t: l.received_at, l, o: null }))),
+    ...(sales ? orders.slice(0, 5).map((o) => ({ t: o.ordered_at, l: null, o })) : []),
+  ].sort((a, b) => b.t.localeCompare(a.t)).slice(0, 5), [all, orders, sales]);
   const inPeriod = useMemo(() => all.filter((l) => inRange(l.received_at, range.from, range.to)), [all, range]);
   const prev = useMemo(() => (range.label ? all.filter((l) => inRange(l.received_at, range.prevFrom, range.prevTo)) : []), [all, range]);
 
@@ -257,51 +266,41 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   // with the period before as a dashed line at the same point.
   const growth = useMemo(() => {
     if (!now) return null;
-    type P = { label: string; tip: string; from: number; to: number; pFrom: number | null; pTo: number | null };
-    const pts: P[] = [];
-    const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleDateString("en-GB", o);
-    let unit = "day";
-    if (period === "month" || period === "last_month") {
-      const first = new Date(range.from), y = first.getFullYear(), mo = first.getMonth();
-      const days = new Date(y, mo + 1, 0).getDate(), prevDays = new Date(y, mo, 0).getDate();
-      for (let d = 1; d <= days; d++) {
-        const a = +new Date(y, mo, d), b = +new Date(y, mo, d + 1);
-        pts.push({ label: String(d), tip: fmt(a, { day: "numeric", month: "short" }), from: a, to: b,
-          pFrom: d <= prevDays ? +new Date(y, mo - 1, d) : null, pTo: d <= prevDays ? +new Date(y, mo - 1, d + 1) : null });
-      }
-    } else if (period === "d90") {
-      unit = "week";
-      for (let a = range.from; a < now; a += 7 * DAY) pts.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, now + 1), pFrom: a - 90 * DAY, pTo: Math.min(a + 7 * DAY, now + 1) - 90 * DAY });
-    } else {
-      // All time: the last 12 months, month by month; once leads go back more than 12 months, year by year.
-      const oldest = all.length ? new Date(all[all.length - 1].received_at) : new Date(now), e0 = new Date(now);
-      const span = (e0.getFullYear() - oldest.getFullYear()) * 12 + e0.getMonth() - oldest.getMonth() + 1;
-      if (span <= 12) {
-        unit = "month";
-        for (let k = 11; k >= 0; k--) {
-          const d = new Date(e0.getFullYear(), e0.getMonth() - k, 1), a = +d;
-          pts.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: +new Date(d.getFullYear(), d.getMonth() + 1, 1), pFrom: null, pTo: null });
-        }
-      } else {
-        unit = "year";
-        for (let yr = oldest.getFullYear(); yr <= e0.getFullYear(); yr++)
-          pts.push({ label: String(yr), tip: String(yr), from: +new Date(yr, 0, 1), to: +new Date(yr + 1, 0, 1), pFrom: null, pTo: null });
-      }
-    }
-    const count = (a: number, b: number) => all.filter((l) => { const t = Date.parse(l.received_at); return t >= a && t < b; }).length;
-    const rows = pts.map((p) => {
-      const future = p.from > now;
-      const day = future ? 0 : count(p.from, p.to);
-      const pday = p.pFrom != null && p.pTo != null ? count(p.pFrom, p.pTo) : null;
-      return { ...p, day, total: future ? null : day, prevTotal: pday };
-    });
-    // No comparison line when the period before had no leads (it would just lie flat on zero).
-    const hasPrev = !!range.label && rows.some((r) => (r.prevTotal ?? 0) > 0);
-    const peak = Math.max(1, ...rows.map((r) => Math.max(r.total ?? 0, hasPrev ? r.prevTotal ?? 0 : 0)));
-    const best = rows.reduce<(typeof rows)[number] | null>((m, r) => (r.day > (m?.day ?? 0) ? r : m), null);
-    return { rows, hasPrev, peak, unit, best, every: Math.max(1, Math.ceil(rows.length / 8)) };
+    const { pts, unit } = growthPoints(period, range, now, all.length ? Date.parse(all[all.length - 1].received_at) : now);
+    return growthRows(pts, unit, now, !!range.label, (a, b) => all.filter((l) => { const t = Date.parse(l.received_at); return t >= a && t < b; }).length);
   }, [now, range, period, all]);
   const trend = change(inPeriod.length, prev.length, range.label);
+
+  // Sales (online store clients): paid / pending orders in the period, after refunds.
+  const sold = useMemo(() => {
+    const real = orders.filter((o) => o.status !== "test");
+    const cur = new Map<string, number>();
+    for (const o of real) if (o.currency) cur.set(o.currency, (cur.get(o.currency) ?? 0) + 1);
+    const currency = [...cur].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const sum = (list: LiOrder[]) => list.reduce((t, o) => t + Number(o.total || 0), 0);
+    const inP = real.filter((o) => inRange(o.ordered_at, range.from, range.to));
+    const paid = inP.filter(orderCounts), prevPaid = range.label ? real.filter((o) => orderCounts(o) && inRange(o.ordered_at, range.prevFrom, range.prevTo)) : [];
+    const today = now ? real.filter((o) => orderCounts(o) && isoDay(Date.parse(o.ordered_at)) === isoDay(now)) : [];
+    const by = new Map<Channel, LiOrder[]>();
+    for (const o of paid) by.set(o.channel, [...(by.get(o.channel) ?? []), o]);
+    for (const c of PAID) if (spend?.v[c] && !by.has(c)) by.set(c, []);
+    const total = sum(paid);
+    const chans = [...by].map(([c, list]) => {
+      const rev = sum(list), sp = PAID.includes(c) ? spend?.v[c] ?? null : 0;
+      return { c, orders: list.length, revenue: rev, share: total ? rev / total : 0, fromLeads: list.filter((o) => o.lead_id).length, spend: sp, roas: sp ? rev / sp : null, cpo: sp && list.length ? sp / list.length : null };
+    }).sort((a, b) => b.revenue - a.revenue);
+    const gp = now ? growthPoints(period, range, now, real.length ? Date.parse(real[real.length - 1].ordered_at) : now) : null;
+    const g = now && gp ? growthRows(gp.pts, gp.unit, now, !!range.label,
+      (a, b) => Math.round(sum(real.filter((o) => { const t = Date.parse(o.ordered_at); return orderCounts(o) && t >= a && t < b; })))) : null;
+    return {
+      currency, revenue: total, orders: paid.length, avg: paid.length ? total / paid.length : 0,
+      trend: change(Math.round(total), Math.round(sum(prevPaid)), range.label), orderTrend: change(paid.length, prevPaid.length, range.label),
+      today: { n: today.length, v: sum(today) }, refunds: inP.filter((o) => o.status === "refunded" || o.status === "partly_refunded").length,
+      cancelled: inP.filter((o) => o.status === "cancelled" || o.status === "failed").length,
+      fromLeads: paid.filter((o) => o.lead_id).length, inPeriod: inP, chans, growth: g,
+    };
+  }, [orders, range, period, now, spend]);
+  const cash = (v: number) => orderMoney(v, sold.currency);
   const problems = alerts.filter((a) => a.tone === "bad");
 
   // The top cards: this period's online and call leads (Business Profile calls are daily counts from Google).
@@ -321,11 +320,17 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
             {Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        {!clientView && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add lead</button>}
+        {hasStore && (
+          <div className="li-kinds li-view" role="tablist" aria-label="Show">
+            <button type="button" role="tab" aria-selected={sales} className={sales ? "is-on" : ""} onClick={() => setView("sales")}>Sales</button>
+            <button type="button" role="tab" aria-selected={!sales} className={!sales ? "is-on" : ""} onClick={() => setView("leads")}>Leads</button>
+          </div>
+        )}
+        {!clientView && !sales && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add lead</button>}
       </div>
       {notice && <p className="field-error" role="alert">{notice}</p>}
 
-      {!all.length && !orders.length && (
+      {!sales && !all.length && !orders.length && (
         <section className="card li-empty">
           {clientView ? <p><b>No leads yet.</b> New leads show up here as soon as they come in.</p>
             : <p><b>No leads yet.</b> Connect where {client.name}&apos;s leads come from: the website snippet, GoHighLevel or monday.com, Google Ads lead forms, call tracking.</p>}
@@ -333,6 +338,15 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         </section>
       )}
 
+      {sales ? (
+        <div className="li-kpis">
+          <Kpi label="Sales" value={cash(sold.revenue)} sub={sold.trend.text || `${PERIODS[period]} · after refunds`} tone={sold.trend.tone} />
+          <Kpi label="Orders" value={String(sold.orders)} sub={sold.orderTrend.text || "Paid and pending"} tone={sold.orderTrend.tone} />
+          <Kpi label="Average order" value={sold.orders ? cash(sold.avg) : "–"} sub={PERIODS[period]} tone="flat" />
+          <Kpi label="Today" value={cash(sold.today.v)} sub={sold.today.n ? `${sold.today.n} order${sold.today.n === 1 ? "" : "s"}` : "No orders yet today"} tone="flat" />
+          <Kpi label="Refunds & cancellations" value={String(sold.refunds + sold.cancelled)} sub={`${sold.refunds} refunded · ${sold.cancelled} cancelled`} tone="flat" />
+        </div>
+      ) : (
       <div className="li-kpis">
         <Kpi label="Total leads" value={String(counts.online + counts.calls)} sub={`${PERIODS[period]} · online + call leads`} tone="flat" />
         <Kpi label="Today" value={String(stats.today.length)} sub={stats.today.length ? `${stats.today.filter((l) => !isCall(l)).length} online · ${stats.today.filter(isCall).length} calls` : "None yet today"} tone="flat" />
@@ -340,6 +354,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         <Kpi label="Call leads" value={String(counts.calls)} sub={counts.gbpCalls ? `Incl. ${counts.gbpCalls} from Business Profile` : "Google Ads calls and call tracking"} tone="flat" />
         <Kpi label="Qualified leads" value={String(counts.qualified)} sub={`${counts.unqualified} unqualified · ${counts.online + counts.calls - counts.gbpCalls - counts.qualified - counts.unqualified} not marked yet`} tone="good" />
       </div>
+      )}
 
       {problems.length > 0 && !clientView && (
         <ul className="li-problems">
@@ -350,6 +365,22 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       )}
 
       <div className="li-row">
+        {sales ? (
+        <section className="card li-growth">
+          <div className="li-sec-head">
+            <h2>Sales growth</h2>
+            <span className="note">{PERIODS[period]} · sales per {sold.growth?.unit ?? "day"}</span>
+          </div>
+          <div className="li-growth-top">
+            <b>{cash(sold.revenue)}</b>
+            <span>
+              {sold.trend.text && <span className={`li-growth-trend is-${sold.trend.tone}`}>{sold.trend.text}</span>}
+              {sold.growth?.best && <span className="note">Best {sold.growth.unit}: {sold.growth.best.tip} ({cash(sold.growth.best.day)})</span>}
+            </span>
+          </div>
+          {sold.growth && sold.growth.rows.length > 1 ? <GrowthLine g={sold.growth} prevName={range.label} fmt={cash} /> : <p className="note">No sales in this period yet.</p>}
+        </section>
+        ) : (
         <section className="card li-growth">
           <div className="li-sec-head">
             <h2>Lead growth</h2>
@@ -364,9 +395,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
           </div>
           {growth && growth.rows.length > 1 ? <GrowthLine g={growth} prevName={range.label} /> : <p className="note">No leads in this period yet.</p>}
         </section>
+        )}
 
         <section className="card li-feed">
-          <div className="li-sec-head"><h2>Live feed</h2><span className="note">New leads{watchOrders ? " and orders" : ""} appear here within seconds</span></div>
+          <div className="li-sec-head"><h2>Live feed</h2><span className="note">New {sales ? "orders" : "leads"} appear here within seconds</span></div>
           {feed.length ? (
             <ul>
               {feed.map(({ l, o }) => l ? (
@@ -398,10 +430,41 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                 </li>
               ))}
             </ul>
-          ) : <p className="note">Waiting for the first lead{watchOrders ? " or order" : ""}…</p>}
+          ) : <p className="note">Waiting for the first {sales ? "order" : "lead"}…</p>}
         </section>
       </div>
 
+      {sales ? (
+        <>
+          <section className="card li-score">
+            <div className="li-sec-head">
+              <div><h2>Sales by channel</h2><p className="note">Which channel brings the sales ({PERIODS[period].toLowerCase()}). Ad spend from Google Ads (Lead sources) and Meta (Monthly reports).</p></div>
+            </div>
+            {sold.chans.length ? (
+              <div className="ag-table-wrap">
+                <table className="ag-table li-table">
+                  <thead><tr><th>Channel</th><th className="li-right">Orders</th><th className="li-right">Sales</th><th className="li-right">Share</th><th className="li-right">From leads</th><th className="li-right">Ad spend</th><th className="li-right">Return on ad spend</th><th className="li-right">Cost / order</th></tr></thead>
+                  <tbody>
+                    {sold.chans.map((r) => (
+                      <tr key={r.c}>
+                        <td><span className="li-chan"><span className="li-sq" style={{ background: CHANNELS[r.c].color }} aria-hidden="true" />{r.c === "other" ? "Other / unknown" : CHANNELS[r.c].label}</span></td>
+                        <td className="li-right">{r.orders}</td>
+                        <td className="li-right">{cash(r.revenue)}</td>
+                        <td className="li-right">{Math.round(r.share * 100)}%</td>
+                        <td className="li-right">{r.fromLeads || "–"}</td>
+                        <td className="li-right">{r.spend == null ? (spend ? "–" : "…") : r.spend ? money(r.spend) : "–"}</td>
+                        <td className="li-right">{r.roas != null ? `${r.roas.toFixed(1)}×` : "–"}</td>
+                        <td className="li-right">{r.cpo != null ? money(r.cpo) : "–"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="note li-pad" style={{ paddingTop: 4 }}>No sales in this period yet.</p>}
+          </section>
+          <LeadIntelOrders orders={sold.inPeriod} title={`Orders · ${PERIODS[period].toLowerCase()}`} bare />
+        </>
+      ) : (<>
       <section className="card li-score">
         <div className="li-sec-head">
           <div><h2>Channel scorecard</h2><p className="note">Not just how many leads, but which channel brings paying customers ({PERIODS[period].toLowerCase()}).</p></div>
@@ -525,6 +588,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
           </div>
         ) : <p className="note li-pad">No leads match.</p>}
       </section>
+      </>)}
 
       {open && <LeadView lead={leads.get(open.id) ?? open} owner={names} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); poll(); }} onRemoved={(id) => { setLeads((m) => { const n = new Map(m); n.delete(id); return n; }); setOpen(null); }} />}
       {adding && <AddLead clientId={client.id} team={team} onClose={() => setAdding(false)} onDone={() => { setAdding(false); poll(); }} />}
@@ -682,10 +746,63 @@ function AddLead({ clientId, team, onClose, onDone }: { clientId: string; team: 
   );
 }
 
+// The points of a growth line: each day (this / last month), week (90 days), or month / year (all
+// time), with the same point in the period before.
+type GPoint = { label: string; tip: string; from: number; to: number; pFrom: number | null; pTo: number | null };
+function growthPoints(period: Period, range: ReturnType<typeof periodRange>, now: number, oldestAt: number): { pts: GPoint[]; unit: string } {
+  const pts: GPoint[] = [];
+  const fmt = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleDateString("en-GB", o);
+  let unit = "day";
+  if (period === "month" || period === "last_month") {
+    const first = new Date(range.from), y = first.getFullYear(), mo = first.getMonth();
+    const days = new Date(y, mo + 1, 0).getDate(), prevDays = new Date(y, mo, 0).getDate();
+    for (let d = 1; d <= days; d++) {
+      const a = +new Date(y, mo, d), b = +new Date(y, mo, d + 1);
+      pts.push({ label: String(d), tip: fmt(a, { day: "numeric", month: "short" }), from: a, to: b,
+        pFrom: d <= prevDays ? +new Date(y, mo - 1, d) : null, pTo: d <= prevDays ? +new Date(y, mo - 1, d + 1) : null });
+    }
+  } else if (period === "d90") {
+    unit = "week";
+    for (let a = range.from; a < now; a += 7 * DAY) pts.push({ label: fmt(a, { day: "numeric", month: "short" }), tip: `Week of ${fmt(a, { day: "numeric", month: "short" })}`, from: a, to: Math.min(a + 7 * DAY, now + 1), pFrom: a - 90 * DAY, pTo: Math.min(a + 7 * DAY, now + 1) - 90 * DAY });
+  } else {
+    // All time: the last 12 months, month by month; once data goes back more than 12 months, year by year.
+    const oldest = new Date(oldestAt), e0 = new Date(now);
+    const span = (e0.getFullYear() - oldest.getFullYear()) * 12 + e0.getMonth() - oldest.getMonth() + 1;
+    if (span <= 12) {
+      unit = "month";
+      for (let k = 11; k >= 0; k--) {
+        const d = new Date(e0.getFullYear(), e0.getMonth() - k, 1), a = +d;
+        pts.push({ label: fmt(a, { month: "short" }), tip: fmt(a, { month: "long", year: "numeric" }), from: a, to: +new Date(d.getFullYear(), d.getMonth() + 1, 1), pFrom: null, pTo: null });
+      }
+    } else {
+      unit = "year";
+      for (let yr = oldest.getFullYear(); yr <= e0.getFullYear(); yr++)
+        pts.push({ label: String(yr), tip: String(yr), from: +new Date(yr, 0, 1), to: +new Date(yr + 1, 0, 1), pFrom: null, pTo: null });
+    }
+  }
+  return { pts, unit };
+}
+
+function growthRows(pts: GPoint[], unit: string, now: number, compare: boolean, value: (a: number, b: number) => number) {
+  const rows = pts.map((p) => {
+    const future = p.from > now;
+    const day = future ? 0 : value(p.from, p.to);
+    const pday = p.pFrom != null && p.pTo != null ? value(p.pFrom, p.pTo) : null;
+    return { ...p, day, total: future ? null : day, prevTotal: pday };
+  });
+  // No comparison line when the period before had nothing (it would just lie flat on zero).
+  const hasPrev = compare && rows.some((r) => (r.prevTotal ?? 0) > 0);
+  const peak = Math.max(1, ...rows.map((r) => Math.max(r.total ?? 0, hasPrev ? r.prevTotal ?? 0 : 0)));
+  const best = rows.reduce<(typeof rows)[number] | null>((m, r) => (r.day > (m?.day ?? 0) ? r : m), null);
+  return { rows, hasPrev, peak, unit, best, every: Math.max(1, Math.ceil(rows.length / 8)) };
+}
+
+const short = (v: number) => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(1)}m` : v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v));
+
 // Lead growth line: leads in each day / week / month / year (solid, with a dot per point) and the
 // period before at the same point (dashed), with a hover line that shows both.
 type GrowthRow = { label: string; tip: string; day: number; total: number | null; prevTotal: number | null };
-function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean; peak: number; unit: string; every: number }; prevName: string }) {
+function GrowthLine({ g, prevName, fmt }: { g: { rows: GrowthRow[]; hasPrev: boolean; peak: number; unit: string; every: number }; prevName: string; fmt?: (v: number) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   // Drawn at the box's real size (no stretching), so it fills the card without blank space.
   const box = useRef<HTMLDivElement>(null);
@@ -697,9 +814,11 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const W = size.w, H = size.h, L = 26, R = 8, T = 8, B = 20;
+  const W = size.w, H = size.h, L = fmt ? 44 : 26, R = 8, T = 8, B = 20;
   const n = g.rows.length;
-  const step = Math.max(1, Math.ceil(g.peak / 4));
+  const raw = Math.max(1, Math.ceil(g.peak / 4));
+  const mag = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - (fmt ? 0 : 99));
+  const step = fmt ? Math.ceil(raw / mag) * mag : raw; // round money steps (100, 200…)
   const top = step * 4;
   const x = (i: number) => L + (i / Math.max(1, n - 1)) * (W - L - R);
   const y = (v: number) => T + (1 - v / top) * (H - T - B);
@@ -721,7 +840,7 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
         {[0, 1, 2, 3, 4].map((k) => (
           <g key={k}>
             <line x1={L} x2={W - R} y1={y(k * step)} y2={y(k * step)} className="li-gl-grid" />
-            <text x={L - 6} y={y(k * step) + 3.5} className="li-gl-ytext" textAnchor="end">{k * step}</text>
+            <text x={L - 6} y={y(k * step) + 3.5} className="li-gl-ytext" textAnchor="end">{fmt ? short(k * step) : k * step}</text>
           </g>
         ))}
         {g.rows.map((r, i) => (i % g.every === 0 || i === n - 1) && <text key={i} x={x(i)} y={H - 5} className="li-gl-xtext" textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{r.label}</text>)}
@@ -741,8 +860,8 @@ function GrowthLine({ g, prevName }: { g: { rows: GrowthRow[]; hasPrev: boolean;
       {h && (
         <div className="li-gl-tip" style={{ left: `clamp(70px, ${x(hover!)}px, calc(100% - 70px))` }}>
           <b>{h.tip}</b>
-          {h.total != null ? <span><b>{h.total}</b> lead{h.total === 1 ? "" : "s"}</span> : <span className="note">Still to come</span>}
-          {g.hasPrev && h.prevTotal != null && <span className="note">{prevName.replace(/^./, (c) => c.toUpperCase())}: {h.prevTotal}</span>}
+          {h.total != null ? (fmt ? <span><b>{fmt(h.total)}</b></span> : <span><b>{h.total}</b> lead{h.total === 1 ? "" : "s"}</span>) : <span className="note">Still to come</span>}
+          {g.hasPrev && h.prevTotal != null && <span className="note">{prevName.replace(/^./, (c) => c.toUpperCase())}: {fmt ? fmt(h.prevTotal) : h.prevTotal}</span>}
         </div>
       )}
     </div>

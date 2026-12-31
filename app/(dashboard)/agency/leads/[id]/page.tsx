@@ -5,7 +5,6 @@ import { teamMembers } from "@/lib/agency";
 import { canManageLi, clientDaily, clientLeads, getLiClient } from "@/lib/lead-intel";
 import { currentProfile } from "@/lib/users";
 import { clientOrders } from "@/lib/lead-orders";
-import LeadIntelOrders from "../../../../components/LeadIntelOrders";
 import LeadIntelClient from "../../../../components/LeadIntelClient";
 import LeadIntelHeader from "../../../../components/LeadIntelHeader";
 import { guarded } from "@/lib/access-guard";
@@ -31,7 +30,6 @@ async function LeadClientPage({ params }: { params: Promise<{ id: string }> }) {
     <main className="dash ag-page li-page li-top">
       <LeadIntelHeader client={data.client} tab="overview" access={["owner", "admin", "account_manager"].includes(me.role)} />
       <LeadIntelClient client={data.client} initial={data.leads} daily={data.daily} team={data.team.map((t) => ({ id: t.id, name: t.name }))} meId={me.id} canManage={canManageLi(me)} orders={data.orders ?? undefined} />
-      {data.orders && data.orders.length > 0 && <LeadIntelOrders orders={data.orders} />}
     </main>
   );
 }

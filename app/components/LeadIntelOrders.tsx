@@ -8,25 +8,26 @@ import { ORDER_STATUS, counts, money, orderSummary, type LiOrder } from "@/lib/l
 // other stores through Zapier). Shown once the first order has come in.
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-export default function LeadIntelOrders({ orders }: { orders: LiOrder[] }) {
+// bare: just the list (the Sales view has its own totals above).
+export default function LeadIntelOrders({ orders, title = "Orders", bare = false }: { orders: LiOrder[]; title?: string; bare?: boolean }) {
   const [from, setFrom] = useState<number | null>(null);
   const [show, setShow] = useState(25);
   useEffect(() => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); setFrom(+d); }, []);
   const real = useMemo(() => orders.filter((o) => o.status !== "test"), [orders]);
   const s = useMemo(() => orderSummary(real, from ?? 0), [real, from]);
-  if (!real.length) return null;
+  if (!real.length) return bare ? <section className="li-orders" id="li-orders"><div className="card"><p className="note li-pad" style={{ paddingTop: 18 }}>No orders in this period.</p></div></section> : null;
 
   return (
     <section className="li-orders" id="li-orders">
       <div className="li-sec-head">
-        <div><h2>Orders</h2><p className="note">From the online store (Sources › Online store). A buyer who was already a lead is matched by email or phone and that lead is marked won.</p></div>
+        <div><h2>{title}</h2><p className="note">From the online store (Sources › Online store). A buyer who was already a lead is matched by email or phone and that lead is marked won.</p></div>
       </div>
-      <div className="li-kpis li-orders-kpis">
+      {!bare && <div className="li-kpis li-orders-kpis">
         <div className="card li-kpi"><span className="li-kpi-label">Orders this month</span><span className="li-kpi-value">{from == null ? "–" : s.orders}</span><span className="li-kpi-sub li-flat">Paid and pending</span></div>
         <div className="card li-kpi"><span className="li-kpi-label">Revenue this month</span><span className="li-kpi-value">{from == null ? "–" : money(s.revenue, s.currency)}</span><span className="li-kpi-sub li-flat">After refunds</span></div>
         <div className="card li-kpi"><span className="li-kpi-label">Average order</span><span className="li-kpi-value">{from == null || !s.orders ? "–" : money(s.average, s.currency)}</span><span className="li-kpi-sub li-flat">This month</span></div>
         <div className="card li-kpi"><span className="li-kpi-label">Leads who bought</span><span className="li-kpi-value">{from == null ? "–" : s.fromLeads}</span><span className="li-kpi-sub li-good">Matched by email or phone</span></div>
-      </div>
+      </div>}
       <div className="card">
         <div className="ag-table-wrap">
           <table className="ag-table li-table">
