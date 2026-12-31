@@ -96,11 +96,12 @@ export default function OrdersUpload({ clientId, onMsg }: { clientId: string; on
         Orders already in RyzeIQ aren&apos;t added twice. The export file doesn&apos;t say where buyers came from, so past orders show as source unknown; buyers who were leads are still matched.
       </p>
       <div className="li-connect">
-        <label className={`btn-primary${busy ? " is-busy" : ""}`} style={{ cursor: busy ? "default" : "pointer" }}>
+        <label className={`li-upload-btn${busy ? " is-busy" : ""}`}>
+          {!busy && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16" /></svg>}
           {busy || "Choose CSV file"}
           <input type="file" accept=".csv,text/csv" hidden disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
         </label>
-        {!busy && <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button>}
+        {!busy && <button type="button" className="btn-secondary btn-small" onClick={() => setOpen(false)}>Cancel</button>}
       </div>
     </div>
   );
