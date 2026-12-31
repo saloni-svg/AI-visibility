@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { liClientNames } from "@/lib/lead-intel";
+import { canManageLi, liClientNames } from "@/lib/lead-intel";
 import type { LiClient } from "@/lib/lead-intel-shared";
 import { currentProfile } from "@/lib/users";
 import ClientLogo from "./ClientLogo";
@@ -20,7 +20,7 @@ export default async function LeadIntelHeader({ client, tab, connected, access =
           <div className="li-title">
             <ClientLogo name={client.name} website={client.website} />
             <div>
-              <ClientSwitcher current={{ id: client.id, name: client.name, website: client.website }} clients={clients} tab={tab} />
+              <ClientSwitcher current={{ id: client.id, name: client.name, website: client.website }} clients={clients} tab={tab} canAdd={!!me && canManageLi(me)} />
               <p className="note">{[client.website, client.services.join(", ")].filter(Boolean).join(" · ") || "No services set"}</p>
             </div>
           </div>

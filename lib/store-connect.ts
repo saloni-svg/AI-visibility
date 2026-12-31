@@ -176,8 +176,11 @@ export async function connectStore(me: Profile, id: string, input: StoreInput): 
   return input.platform === "shopify" ? connectShopify(key, address, input) : connectWoo(key, address, input);
 }
 
-// After the store approved the app in Shopify (/api/shopify/callback).
-export async function connectShopifyApproved(me: Profile, id: string, shop: string, token: string): Promise<StoreResult> {
-  const { key, address } = await orderAddress(me, id);
-  return setUpShopify(key, address, shopDomain(shop), token);
+// After the store approved the app in Shopify (/api/shopify/callback). The approver may be the
+// store owner with no RyzeIQ login: the sealed state proves an owner/admin started it.
+export async function connectShopifyApproved(id: string, shop: string, token: string): Promise<StoreResult> {
+  const { data, error } = await db().from("li_clients").select("key").eq("id", id).single();
+  if (error || !data) throw new Error("This client isn't in Lead intelligence any more.");
+  const key = data.key as string;
+  return setUpShopify(key, `${appUrl()}/api/leads/orders/${key}`, shopDomain(shop), token);
 }

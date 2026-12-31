@@ -402,6 +402,8 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
   const [shopMode, setShopMode] = useState<"app" | "token">("app");
   const [f, setF] = useState({ store: "", a: "", b: "" });
   const [busy, setBusy] = useState(false);
+  const [approve, setApprove] = useState("");
+  const [copied, setCopied] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const ready = f.store.trim() && f.a.trim() && (platform === "shopify" && shopMode === "token" ? true : f.b.trim());
   async function go() {
@@ -409,7 +411,7 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
     const input = platform === "woocommerce" ? { platform, site: f.store, key: f.a, secret: f.b } as const
       : shopMode === "token" ? { platform, shop: f.store, token: f.a } as const : { platform, shop: f.store, clientId: f.a, clientSecret: f.b } as const;
     const r = await safe(() => connectStoreAction(clientId, input));
-    if ("approve" in r) { window.location.href = r.approve; return; } // the store approves the app in Shopify first
+    if ("approve" in r) { setBusy(false); setApprove(r.approve); return; } // someone with app rights on the store approves it in Shopify first
     setBusy(false);
     if ("error" in r) { onMsg({ ok: false, text: r.error }); return; }
     onMsg({ ok: true, text: `Connected ${r.store}. ${r.imported} order${r.imported === 1 ? "" : "s"} from the last 60 days read in; new orders show up as they're placed.${r.note ? ` ${r.note}` : ""}` });
@@ -417,6 +419,18 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
     router.refresh();
   }
   if (!open) return <div className="li-connect"><button type="button" className="btn-secondary btn-small" onClick={() => setOpen(true)}>{connected ? "Connect again / another store" : "Connect store"}</button></div>;
+  if (approve) return (
+    <div className="li-connect-form li-approve">
+      <p><b>One more step: the store has to approve the app in Shopify.</b></p>
+      <p className="note">Only the store owner, or staff with the “Manage and install apps” permission, can approve it. If you see “Unauthorized Access” in Shopify, copy the link below and send it to the store owner. They click it, press Install, and the store connects. No RyzeIQ login needed. The link works for 7 days.</p>
+      <div className="li-order-addr"><code>{approve}</code></div>
+      <div className="li-connect">
+        <button type="button" className="btn-primary" onClick={async () => { await navigator.clipboard.writeText(approve).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? "Copied ✓" : "Copy link for the store owner"}</button>
+        <a className="btn-secondary" href={approve}>I can approve it: open Shopify</a>
+        <button type="button" className="btn-secondary" onClick={() => { setApprove(""); setOpen(false); setF({ store: "", a: "", b: "" }); }}>Done</button>
+      </div>
+    </div>
+  );
   return (
     <div className="li-connect-form">
       <div className="li-connect">
@@ -428,7 +442,7 @@ function StoreConnect({ clientId, connected, onMsg }: { clientId: string; connec
           <label className="ag-field">Store address<input value={f.store} onChange={set("store")} placeholder="aira-euro.myshopify.com" autoComplete="off" /></label>
           {shopMode === "app" ? (
             <>
-              <p className="note">Use a Shopify app&apos;s <b>Client ID</b> and <b>Client secret</b> (Dev Dashboard → the app → Settings). The app needs the <b>read_orders</b> scope and, in its configuration, the redirect URL <code>https://portal.digitalryze.com/api/shopify/callback</code>. If the app belongs to DigitalRyze (custom distribution to this store), Shopify asks someone on the store to approve it, then brings you back here.</p>
+              <p className="note">Use a Shopify app&apos;s <b>Client ID</b> and <b>Client secret</b> (Dev Dashboard → the app → Settings). The app needs the <b>read_orders</b> scope and, in its configuration, the redirect URL <code>https://portal.digitalryze.com/api/shopify/callback</code>. If the app belongs to DigitalRyze (custom distribution to this store), you get an approval link for the store owner.</p>
               <label className="ag-field">Client ID<input value={f.a} onChange={set("a")} autoComplete="off" /></label>
               <label className="ag-field">Client secret<input type="password" value={f.b} onChange={set("b")} autoComplete="off" /></label>
               <button type="button" className="li-linkbtn" onClick={() => { setShopMode("token"); setF({ ...f, a: "", b: "" }); }}>Have an Admin API access token (shpat_…) instead?</button>

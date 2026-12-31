@@ -5,9 +5,9 @@ import { appUrl } from "./email";
 // collaborator access to. DigitalRyze's own app (Dev Dashboard, custom distribution to the store)
 // gives a Client ID and secret; the store owner or a collaborator approves it in Shopify, and
 // Shopify sends them back to /api/shopify/callback with a one-time code. While they're away, the
-// app's details wait in a sealed, short-lived cookie: nothing is saved.
+// app's details travel sealed (encrypted) inside Shopify's `state` value: nothing is saved. That
+// also lets the agency send the approval link to the store owner, who needs no RyzeIQ login.
 
-export const SHOPIFY_COOKIE = "ryzeiq_shopify";
 export const SHOPIFY_REDIRECT = () => `${appUrl()}/api/shopify/callback`;
 export type Pending = { clientId: string; secret: string; shop: string; li: string; state: string; at: number };
 
@@ -19,18 +19,20 @@ export function seal(p: Pending): string {
   return Buffer.concat([iv, c.getAuthTag(), body]).toString("base64url");
 }
 
-export function unseal(s: string | undefined): Pending | null {
+export const LINK_DAYS = 7;
+
+export function unseal(s: string | null | undefined, maxAge = LINK_DAYS * 86_400_000): Pending | null {
   if (!s) return null;
   try {
     const b = Buffer.from(s, "base64url"), d = createDecipheriv("aes-256-gcm", key(), b.subarray(0, 12));
     d.setAuthTag(b.subarray(12, 28));
     const p = JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8")) as Pending;
-    return Date.now() - p.at < 20 * 60_000 ? p : null;
+    return p && typeof p.shop === "string" && Date.now() - p.at < maxAge ? p : null;
   } catch { return null; }
 }
 
 export function authorizeUrl(p: Pending) {
-  return `https://${p.shop}/admin/oauth/authorize?${new URLSearchParams({ client_id: p.clientId, scope: "read_orders", redirect_uri: SHOPIFY_REDIRECT(), state: p.state })}`;
+  return `https://${p.shop}/admin/oauth/authorize?${new URLSearchParams({ client_id: p.clientId, scope: "read_orders", redirect_uri: SHOPIFY_REDIRECT(), state: seal(p) })}`;
 }
 
 // Shopify signs the callback's query with the app's secret.

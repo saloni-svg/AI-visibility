@@ -321,6 +321,11 @@ html body .li-growth { padding: 16px 18px 12px; }
 .li-switch-menu a:hover { background: var(--page); }
 .li-switch-menu a.on { background: var(--accent-soft, #fdeee6); }
 .li-switch-menu .li-avatar { border-radius: 7px; }
+.li-switch-menu:has(.li-switch-foot) { grid-template-rows: auto 1fr auto; }
+.li-switch-menu:has(.li-switch-foot):not(:has(.li-input)) { grid-template-rows: 1fr auto; }
+.li-switch-foot { border-top: 1px solid var(--border); margin: 2px -8px 0; padding: 6px 8px 0; }
+.li-switch-foot a { color: var(--accent, #e8590c); font-weight: 600; }
+.li-switch-foot a svg { flex: none; margin: 0 5px; }
 
 /* Online store orders (Sources card + Overview section) */
 .li-order-addr { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; min-width: 0; }

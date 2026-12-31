@@ -11,9 +11,8 @@ import type { LiQuality, LiStatus } from "@/lib/lead-intel-shared";
 import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 import { connectStore, NeedsApproval, normalShop, type StoreInput, type StoreResult } from "@/lib/store-connect";
-import { cookies } from "next/headers";
 import { randomBytes } from "node:crypto";
-import { SHOPIFY_COOKIE, authorizeUrl, seal } from "@/lib/shopify-oauth";
+import { authorizeUrl } from "@/lib/shopify-oauth";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
@@ -173,7 +172,6 @@ export async function connectStoreAction(id: string, input: StoreInput): Promise
     } catch (e) {
       if (!(e instanceof NeedsApproval) || input.platform !== "shopify" || !input.clientId || !input.clientSecret) throw e;
       const p = { clientId: input.clientId.trim(), secret: input.clientSecret.trim(), shop: normalShop(input.shop), li: id, state: randomBytes(16).toString("hex"), at: Date.now() };
-      (await cookies()).set(SHOPIFY_COOKIE, seal(p), { httpOnly: true, secure: true, sameSite: "lax", path: "/api/shopify", maxAge: 20 * 60 });
       return { ok: true, approve: authorizeUrl(p) };
     }
   } catch (e) { return fail(e); }

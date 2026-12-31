@@ -22,6 +22,10 @@ export default function LeadIntelList({ clients, available, canManage }: { clien
   const [find, setFind] = useState("");
   const [adding, setAdding] = useState(false);
   const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    // Opened from the client switcher's "+ Add client": /agency/leads?add=1
+    if (canManage && new URLSearchParams(window.location.search).has("add")) { setAdding(true); window.history.replaceState(null, "", window.location.pathname); }
+  }, [canManage]);
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => { setNow(Date.now()); router.refresh(); }, 60_000); return () => clearInterval(t); }, [router]);
 
   const rows = useMemo(() => {

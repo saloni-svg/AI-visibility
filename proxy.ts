@@ -46,6 +46,7 @@ function claudeConnector(request: NextRequest): NextResponse | null {
   if (path === "/.well-known/oauth-authorization-server" || path.startsWith("/.well-known/oauth-authorization-server/") || path === "/.well-known/openid-configuration") return to("/api/oauth/metadata");
   if (path === "/api/mcp" || path.startsWith("/api/oauth/") || path.startsWith("/api/cron/")) return NextResponse.next(); // checked by their own tokens / CRON_SECRET
   if (path === "/api/analysis" || path.startsWith("/api/analysis/")) return NextResponse.next(); // Free website analysis for digitalryze.com: checked by ANALYSIS_API_KEY
+  if (path === "/api/shopify/callback") return NextResponse.next(); // Shopify app approval, also by the store owner (checked by sealed state + Shopify's signature)
   if (path.startsWith("/api/leads/in/") || path.startsWith("/api/leads/orders/") || path === "/t.js") return NextResponse.next(); // Lead intelligence: lead and order addresses and the website snippet (public)
   return null;
 }
