@@ -3,6 +3,7 @@ import type { Profile } from "./users";
 import { attribution, getLiClient } from "./lead-intel";
 import { channelOf, type Channel } from "./lead-intel-shared";
 import type { LiOrder, OrderStatus } from "./lead-orders-shared";
+import { trashReady } from "./trash";
 
 // Agency › Lead intelligence › online store orders. Each client's order address
 // (/api/leads/orders/<key>) takes Shopify and WooCommerce order webhooks as they are, and any other
@@ -160,11 +161,14 @@ export async function ingestOrder(key: string, body: In, headers: Headers): Prom
 // A client's orders (newest first, last 13 months), or null before migration 0044 is run.
 export async function clientOrders(me: Profile, id: string): Promise<LiOrder[] | null> {
   await getLiClient(me, id);
+  const trash = await trashReady();
   const since = new Date(); since.setMonth(since.getMonth() - 13);
   const out: LiOrder[] = [];
   for (let from = 0; from < 20_000; from += 1000) {
-    const { data, error } = await db().from("li_orders").select("id, platform, order_number, name, email, total, currency, status, items, channel, source_label, campaign, lead_id, ordered_at, details, li_leads(received_at)")
-      .eq("li_client", id).gte("ordered_at", since.toISOString()).order("ordered_at", { ascending: false }).range(from, from + 999);
+    let q = db().from("li_orders").select("id, platform, order_number, name, email, total, currency, status, items, channel, source_label, campaign, lead_id, ordered_at, details, li_leads(received_at)")
+      .eq("li_client", id).gte("ordered_at", since.toISOString());
+    if (trash) q = q.is("removed_at", null); // not in Trash
+    const { data, error } = await q.order("ordered_at", { ascending: false }).range(from, from + 999);
     if (error) { if (missing(error.message)) return null; throw new Error(error.message); }
     out.push(...(data ?? []).map((r) => { const { li_leads, ...o } = r as unknown as LiOrder & { li_leads: { received_at: string } | null }; return { ...o, lead_since: li_leads?.received_at ?? null }; }));
     if (!data || data.length < 1000) break;
@@ -175,8 +179,9 @@ export async function clientOrders(me: Profile, id: string): Promise<LiOrder[] |
 // The newest few orders, for the Overview's Live feed (asked for every 10 seconds).
 export async function recentOrders(me: Profile, id: string, n = 10): Promise<LiOrder[]> {
   await getLiClient(me, id);
-  const { data, error } = await db().from("li_orders").select("id, platform, order_number, name, email, total, currency, status, items, channel, source_label, campaign, lead_id, ordered_at, details")
-    .eq("li_client", id).order("ordered_at", { ascending: false }).limit(n);
+  let q = db().from("li_orders").select("id, platform, order_number, name, email, total, currency, status, items, channel, source_label, campaign, lead_id, ordered_at, details").eq("li_client", id);
+  if (await trashReady()) q = q.is("removed_at", null);
+  const { data, error } = await q.order("ordered_at", { ascending: false }).limit(n);
   if (error) return [];
   return (data ?? []).map((o) => ({ ...(o as unknown as LiOrder), lead_since: null }));
 }
@@ -185,10 +190,12 @@ export async function recentOrders(me: Profile, id: string, n = 10): Promise<LiO
 // page has checked the person can see this client.
 export async function orderStats(id: string): Promise<{ ready: boolean; month: number; last: string | null; store: string | null; testOnly: boolean }> {
   const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+  const trash = await trashReady();
+  const live = <T extends { is: (c: string, v: null) => T }>(q: T) => (trash ? q.is("removed_at", null) : q); // not in Trash
   const [{ data: last, error }, { count }, { count: real }] = await Promise.all([
-    db().from("li_orders").select("updated_at, status, details").eq("li_client", id).order("updated_at", { ascending: false }).limit(1),
-    db().from("li_orders").select("id", { count: "exact", head: true }).eq("li_client", id).gte("ordered_at", start.toISOString()).in("status", ["paid", "pending", "partly_refunded"]),
-    db().from("li_orders").select("id", { count: "exact", head: true }).eq("li_client", id).neq("status", "test"),
+    live(db().from("li_orders").select("updated_at, status, details").eq("li_client", id)).order("updated_at", { ascending: false }).limit(1),
+    live(db().from("li_orders").select("id", { count: "exact", head: true }).eq("li_client", id).gte("ordered_at", start.toISOString()).in("status", ["paid", "pending", "partly_refunded"])),
+    live(db().from("li_orders").select("id", { count: "exact", head: true }).eq("li_client", id).neq("status", "test")),
   ]);
   if (error) return { ready: !missing(error.message), month: 0, last: null, store: null, testOnly: false };
   const l = last?.[0] as { updated_at: string; details: Record<string, string> } | undefined;

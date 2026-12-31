@@ -6,7 +6,7 @@ import {
   ago, change, CHANNELS, duration, fromCrm, inRange, LI_STATUS, PAID, periodRange, PERIODS, VIA,
   isCall, LI_QUALITY, type Channel, type LiClient, type LiDaily, type LiLead, type LiQuality, type LiStatus, type Period,
 } from "@/lib/lead-intel-shared";
-import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates, orderUpdates } from "../(dashboard)/agency/leads/actions";
+import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates, orderUpdates, trashOrderAction } from "../(dashboard)/agency/leads/actions";
 import { counts as orderCounts, money as orderMoney, ORDER_STATUS, type LiOrder } from "@/lib/lead-orders-shared";
 import LeadIntelOrders from "./LeadIntelOrders";
 import Icon from "./Icon";
@@ -462,7 +462,13 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
               </div>
             ) : <p className="note li-pad" style={{ paddingTop: 4 }}>No sales in this period yet.</p>}
           </section>
-          <LeadIntelOrders orders={sold.inPeriod} title={`Orders · ${PERIODS[period].toLowerCase()}`} bare />
+          <LeadIntelOrders orders={sold.inPeriod} title={`Orders · ${PERIODS[period].toLowerCase()}`} bare onRemove={clientView ? undefined : async (o) => {
+            const r = await safe(() => trashOrderAction(o.id));
+            if ("error" in r) return r.error;
+            knownOrders.current.add(o.id);
+            setOrders((cur) => cur.filter((x) => x.id !== o.id));
+            return null;
+          }} />
         </>
       ) : (<>
       <section className="card li-score">

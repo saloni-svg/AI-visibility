@@ -350,3 +350,12 @@ html body .li-growth { padding: 16px 18px 12px; }
 .li-view button { padding: 7px 20px; color: var(--text-primary, #15171c); font-weight: 650; }
 .li-view button:not(.is-on):hover { background: var(--accent-soft, #fdeee6); }
 .li-view button.is-on { background: var(--accent, #ff6b2c); color: var(--on-accent, #fff); box-shadow: 0 2px 6px var(--accent-soft, rgba(0,0,0,.15)); }
+/* Trash: bin button on order rows, and the Trash page */
+.li-bin { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--text-muted, #8a8f98); cursor: pointer; }
+.li-bin:hover:not(:disabled) { background: #fdecea; color: #a3332a; }
+.li-bin:disabled { opacity: .4; cursor: default; }
+.li-trash-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text-secondary); text-decoration: none; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface, #fff); }
+.li-trash-link:hover { color: var(--text-primary); }
+.li-trash-link b { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--page, #f3f1ec); }
+.li-trash-acts { display: inline-flex; gap: 8px; justify-content: flex-end; }
+.li-trash { margin-top: 18px; }

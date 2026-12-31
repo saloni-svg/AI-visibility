@@ -239,13 +239,13 @@ export default function LeadIntelSources({ client, secret, origin, options, opti
 
       {canManage && (
         <section className="card li-danger">
-          <div><h2>Remove from Lead intelligence</h2><p className="note">Deletes {client.name}&apos;s leads here and stops the lead address. Nothing changes in GoHighLevel, monday.com or the Agency dashboard.</p></div>
+          <div><h2>Remove from Lead intelligence</h2><p className="note">Moves {client.name} to Trash (Lead intelligence › Trash). You can put it back there with all its leads and orders; only an owner or admin can delete it for good. Nothing changes in GoHighLevel, monday.com or the Agency dashboard.</p></div>
           <button type="button" className="btn-secondary tt-remove" disabled={busy === "remove"} onClick={async () => {
-            if (!confirm(`Remove ${client.name} and all its leads from Lead intelligence? This can't be undone.`)) return;
+            if (!confirm(`Move ${client.name} to Trash? You can put it back from Trash.`)) return;
             setBusy("remove");
             const r = await safe(() => removeLeadClient(client.id, client.name));
             if ("error" in r) { setBusy(null); setMsg({ ok: false, text: r.error }); } else router.push("/agency/leads");
-          }}>Remove client</button>
+          }}>Move to Trash</button>
         </section>
       )}
     </>

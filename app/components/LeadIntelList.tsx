@@ -86,13 +86,13 @@ export default function LeadIntelList({ clients, available, canManage }: { clien
                       {canManage && (
                         <td className="li-right">
                           <button type="button" className="btn-secondary btn-small tt-remove" disabled={removing === row.c.id} onClick={async () => {
-                            if (!confirm(`Remove ${row.c.name} from Lead intelligence?\n\nTheir leads and lead source connections here are deleted. The client stays in the Agency dashboard.`)) return;
+                            if (!confirm(`Move ${row.c.name} to Trash?\n\nIt disappears from Lead intelligence. You can put it back from Trash with all its leads and orders; only an owner or admin can delete it for good.`)) return;
                             setRemoving(row.c.id); setRemoveError("");
                             let r: { ok: true } | { error: string };
                             try { r = await removeLeadClient(row.c.id, row.c.name); } catch { r = { error: "RyzeIQ was just updated. Reload the page (⌘R or Ctrl+R) and try again." }; }
                             setRemoving("");
                             if ("error" in r) setRemoveError(r.error); else router.refresh();
-                          }}>{removing === row.c.id ? "Removing…" : "Remove"}</button>
+                          }}>{removing === row.c.id ? "Moving…" : "Move to Trash"}</button>
                         </td>
                       )}
                     </tr>

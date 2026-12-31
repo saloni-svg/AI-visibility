@@ -46,7 +46,7 @@ async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data
 export async function listLiClients(me: Profile): Promise<{ clients: LiClientRow[]; ready: boolean }> {
   const { data, error } = await db().from("li_clients").select("*, agency_clients(name, website, team)");
   if (error) return { clients: [], ready: false };
-  const clients = ((data ?? []) as unknown as Row[]).map(toClient).filter((c) => canSee(me, c));
+  const clients = ((data ?? []) as unknown as Row[]).filter((r) => !(r as { removed_at?: string | null }).removed_at).map(toClient).filter((c) => canSee(me, c)); // not in Trash
   if (!clients.length) return { clients: [], ready: true };
   type T = { li_client: string; received_at: string; removed_at?: string | null };
   const ids = clients.map((c) => c.id);
@@ -60,17 +60,18 @@ export async function listLiClients(me: Profile): Promise<{ clients: LiClientRow
 
 // Just names, for the client switcher in Lead intelligence (the clients this person can open).
 export async function liClientNames(me: Profile): Promise<{ id: string; name: string; website: string | null }[]> {
-  const { data, error } = await db().from("li_clients").select("id, client_id, agency_clients(name, website, team)");
+  const { data, error } = await db().from("li_clients").select("*, agency_clients(name, website, team)");
   if (error) return [];
-  return ((data ?? []) as unknown as { id: string; client_id: string; agency_clients: Pick<AgencyClient, "name" | "website" | "team"> | null }[])
-    .filter((r) => r.agency_clients && canSee(me, { id: r.id, client_id: r.client_id, team: r.agency_clients.team ?? [] }))
+  return ((data ?? []) as unknown as { id: string; client_id: string; removed_at?: string | null; agency_clients: Pick<AgencyClient, "name" | "website" | "team"> | null }[])
+    .filter((r) => !r.removed_at && r.agency_clients && canSee(me, { id: r.id, client_id: r.client_id, team: r.agency_clients.team ?? [] }))
     .map((r) => ({ id: r.id, name: r.agency_clients!.name, website: r.agency_clients!.website ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getLiClient(me: Profile, id: string, withSecret = false): Promise<LiClient & { secret?: string }> {
+export async function getLiClient(me: Profile, id: string, withSecret = false, inTrashToo = false): Promise<LiClient & { secret?: string }> {
   const { data, error } = await db().from("li_clients").select("*, agency_clients(name, website, team)").eq("id", id).single();
   if (error) throw new Error(missing(error.message) ? LI_SETUP : "This client isn't in Lead intelligence.");
+  if (!inTrashToo && (data as { removed_at?: string | null }).removed_at) throw new Error("This client is in Trash. Put it back from Lead intelligence › Trash to open it.");
   const c = toClient(data as Row);
   if (!canSee(me, c)) throw new Error("You can only open the clients you work on.");
   return withSecret && isManager(me) ? { ...c, secret: (data as Row).secret } : c;
@@ -91,7 +92,11 @@ export async function addLiClient(me: Profile, clientId: string, services: strin
     crm_account: (rs as { leads_account?: string | null } | null)?.leads_account ?? null, // the one Monthly reports already uses
   };
   const { data, error } = await db().from("li_clients").insert(row).select("id").single();
-  if (error) throw new Error(missing(error.message) ? LI_SETUP : /duplicate|unique/.test(error.message) ? "That client is already in Lead intelligence." : error.message);
+  if (error && /duplicate|unique/.test(error.message)) {
+    const { data: old } = await db().from("li_clients").select("*").eq("client_id", clientId).maybeSingle();
+    throw new Error((old as { removed_at?: string | null } | null)?.removed_at ? "That client is in Trash. Open Lead intelligence › Trash and click Put back." : "That client is already in Lead intelligence.");
+  }
+  if (error) throw new Error(missing(error.message) ? LI_SETUP : error.message);
   return data.id as string;
 }
 
@@ -107,10 +112,10 @@ export async function updateLiClient(me: Profile, id: string, patch: { services?
   if (error) throw new Error(error.message);
 }
 
+// Moves the client to Trash (lib/trash.ts); deleting for good happens there.
 export async function removeLiClient(me: Profile, id: string) {
-  if (!isManager(me)) throw new Error("Only owners and admins can remove clients from Lead intelligence.");
-  const { error } = await db().from("li_clients").delete().eq("id", id);
-  if (error) throw new Error(error.message);
+  const { trashClient } = await import("./trash");
+  await trashClient(me, id);
 }
 
 const LEAD_COLS = "*"; // every column, so leads still load before migration 0032 (quality) has run

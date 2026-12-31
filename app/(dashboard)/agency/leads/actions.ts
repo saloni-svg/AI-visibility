@@ -12,6 +12,7 @@ import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 import { connectStore, NeedsApproval, normalShop, type StoreInput, type StoreResult } from "@/lib/store-connect";
 import { randomBytes } from "node:crypto";
+import { purgeClient, purgeOrder, restoreClient, restoreOrder, trashOrder } from "@/lib/trash";
 import { importOrders, recentOrders, type ImportOrder } from "@/lib/lead-orders";
 import { authorizeUrl } from "@/lib/shopify-oauth";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
@@ -69,6 +70,23 @@ export async function importOrdersAction(id: string, rows: ImportOrder[]): Promi
     revalidatePath(`/agency/leads/${id}`); revalidatePath(`/agency/leads/${id}/sources`);
     return { ok: true, ...r };
   } catch (e) { return fail(e); }
+}
+
+// Trash (lib/trash.ts): orders and clients wait there; only owners and admins delete for good.
+export async function trashOrderAction(orderId: string): Promise<Result> {
+  try { const li = await trashOrder(await me("trashOrder", { orderId }), orderId); revalidatePath(`/agency/leads/${li}`); revalidatePath("/agency/leads/trash"); return { ok: true }; } catch (e) { return fail(e); }
+}
+export async function restoreOrderAction(orderId: string): Promise<Result> {
+  try { const li = await restoreOrder(await me("restoreOrder", { orderId }), orderId); revalidatePath(`/agency/leads/${li}`); revalidatePath("/agency/leads/trash"); return { ok: true }; } catch (e) { return fail(e); }
+}
+export async function purgeOrderAction(orderId: string): Promise<Result> {
+  try { await purgeOrder(await me("deleteOrderForGood", { orderId }), orderId); revalidatePath("/agency/leads/trash"); return { ok: true }; } catch (e) { return fail(e); }
+}
+export async function restoreClientAction(id: string, name: string): Promise<Result> {
+  try { await restoreClient(await me("restoreLeadClient", { id, name }), id); revalidatePath("/agency/leads"); revalidatePath("/agency/leads/trash"); return { ok: true }; } catch (e) { return fail(e); }
+}
+export async function purgeClientAction(id: string, name: string): Promise<Result> {
+  try { await purgeClient(await me("deleteLeadClientForGood", { id, name }), id); revalidatePath("/agency/leads/trash"); return { ok: true }; } catch (e) { return fail(e); }
 }
 
 export async function syncLeadsNow(id: string): Promise<Result> {
