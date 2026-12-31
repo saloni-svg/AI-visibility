@@ -12,6 +12,7 @@ import { connectLeadSourceWithId, leadOptions } from "@/lib/lead-sources";
 import { currentProfile } from "@/lib/users";
 import { connectStore, NeedsApproval, normalShop, type StoreInput, type StoreResult } from "@/lib/store-connect";
 import { randomBytes } from "node:crypto";
+import { recentOrders } from "@/lib/lead-orders";
 import { authorizeUrl } from "@/lib/shopify-oauth";
 import { addClientLogin, removeClientLogin, resetClientPassword } from "@/lib/client-logins";
 
@@ -56,6 +57,10 @@ export async function removeLeadClient(id: string, name: string): Promise<Result
 // Polled by the open page every few seconds (not logged).
 export async function leadUpdates(id: string, since: string) {
   try { return { ok: true as const, ...(await pollLeads(await me("leadUpdates"), id, since)) }; } catch (e) { return fail(e); }
+}
+
+export async function orderUpdates(id: string) {
+  try { return { ok: true as const, orders: await recentOrders(await me("orderUpdates"), id) }; } catch (e) { return fail(e); }
 }
 
 export async function syncLeadsNow(id: string): Promise<Result> {

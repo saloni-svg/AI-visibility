@@ -6,7 +6,8 @@ import {
   ago, change, CHANNELS, duration, fromCrm, inRange, LI_STATUS, PAID, periodRange, PERIODS, VIA,
   isCall, LI_QUALITY, type Channel, type LiClient, type LiDaily, type LiLead, type LiQuality, type LiStatus, type Period,
 } from "@/lib/lead-intel-shared";
-import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates } from "../(dashboard)/agency/leads/actions";
+import { addLiLead, changeLiLead, deleteLiLead, leadSpend, leadUpdates, orderUpdates } from "../(dashboard)/agency/leads/actions";
+import { money as orderMoney, ORDER_STATUS, type LiOrder } from "@/lib/lead-orders-shared";
 import Icon from "./Icon";
 
 async function safe<T>(call: () => Promise<T>): Promise<T | { error: string }> {
@@ -53,7 +54,10 @@ function callInfo(l: LiLead) {
 }
 
 // clientView: the client's own Client dashboard (no adding or removing leads, no source set-up).
-export default function LeadIntelClient({ client, initial, daily, team, meId, canManage, clientView = false }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean; clientView?: boolean }) {
+// orders: the store's newest orders (Online store connected), shown in the Live feed with the leads.
+export default function LeadIntelClient({ client, initial, daily, team, meId, canManage, clientView = false, orders: initialOrders }: { client: LiClient; initial: LiLead[]; daily: LiDaily[]; team: Person[]; meId: string; canManage: boolean; clientView?: boolean; orders?: LiOrder[] }) {
+  const [orders, setOrders] = useState<LiOrder[]>(() => (initialOrders ?? []).slice(0, 10));
+  const knownOrders = useRef(new Set((initialOrders ?? []).map((o) => o.id)));
   const [leads, setLeads] = useState<Map<string, LiLead>>(() => new Map(initial.map((l) => [l.id, l])));
   const [live, setLive] = useState<Live>(client);
   const [checked, setChecked] = useState<number | null>(null);
@@ -72,7 +76,20 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   const names = useMemo(() => new Map(team.map((t) => [t.id, t.name])), [team]);
 
   // Live: ask for anything new or changed every 10 seconds (and when the tab comes back).
+  const watchOrders = initialOrders != null;
   const poll = useCallback(async () => {
+    if (watchOrders) {
+      safe(() => orderUpdates(client.id)).then((o) => {
+        if ("error" in o) return;
+        const added = o.orders.filter((x) => !knownOrders.current.has(x.id)).map((x) => x.id);
+        added.forEach((id) => knownOrders.current.add(id));
+        setOrders(o.orders);
+        if (added.length) {
+          setFresh((f) => new Set([...f, ...added]));
+          setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((id) => n.delete(id)); return n; }), 8000);
+        }
+      });
+    }
     const r = await safe(() => leadUpdates(client.id, since.current));
     if ("error" in r) return;
     setChecked(Date.now());
@@ -86,7 +103,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       setFresh((f) => new Set([...f, ...added]));
       setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((id) => n.delete(id)); return n; }), 8000);
     }
-  }, [client.id]);
+  }, [client.id, watchOrders]);
   useEffect(() => {
     setNow(Date.now()); poll();
     const t = setInterval(() => { if (!document.hidden) poll(); }, POLL);
@@ -107,6 +124,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
   }, [client.id, period, range]);
 
   const all = useMemo(() => [...leads.values()].sort((a, b) => b.received_at.localeCompare(a.received_at)), [leads]);
+  const feed = useMemo(() => [
+    ...all.slice(0, 5).map((l) => ({ t: l.received_at, l, o: null })),
+    ...orders.slice(0, 5).map((o) => ({ t: o.ordered_at, l: null, o })),
+  ].sort((a, b) => b.t.localeCompare(a.t)).slice(0, 5), [all, orders]);
   const inPeriod = useMemo(() => all.filter((l) => inRange(l.received_at, range.from, range.to)), [all, range]);
   const prev = useMemo(() => (range.label ? all.filter((l) => inRange(l.received_at, range.prevFrom, range.prevTo)) : []), [all, range]);
 
@@ -304,7 +325,7 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
       </div>
       {notice && <p className="field-error" role="alert">{notice}</p>}
 
-      {!all.length && (
+      {!all.length && !orders.length && (
         <section className="card li-empty">
           {clientView ? <p><b>No leads yet.</b> New leads show up here as soon as they come in.</p>
             : <p><b>No leads yet.</b> Connect where {client.name}&apos;s leads come from: the website snippet, GoHighLevel or monday.com, Google Ads lead forms, call tracking.</p>}
@@ -345,10 +366,10 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
         </section>
 
         <section className="card li-feed">
-          <div className="li-sec-head"><h2>Live feed</h2><span className="note">New leads appear here within seconds</span></div>
-          {all.length ? (
+          <div className="li-sec-head"><h2>Live feed</h2><span className="note">New leads{watchOrders ? " and orders" : ""} appear here within seconds</span></div>
+          {feed.length ? (
             <ul>
-              {all.slice(0, 5).map((l) => (
+              {feed.map(({ l, o }) => l ? (
                 <li key={l.id} className={fresh.has(l.id) ? "is-new" : ""}>
                   <span className="li-cdot" style={{ background: CHANNELS[l.channel].color }} aria-hidden="true" />
                   <div className="li-feed-main">
@@ -359,9 +380,25 @@ export default function LeadIntelClient({ client, initial, daily, team, meId, ca
                   </div>
                   <span className="note li-when">{now ? clock(l.received_at, now) : ""}</span>
                 </li>
+              ) : o && (
+                <li key={o.id} className={`li-feed-order${fresh.has(o.id) ? " is-new" : ""}`}>
+                  <span className="li-cdot" style={{ background: CHANNELS[o.channel]?.color ?? "#999" }} aria-hidden="true" />
+                  <div className="li-feed-main">
+                    <div className="li-feed-top">
+                      <button type="button" className="li-linkbtn" onClick={() => document.getElementById("li-orders")?.scrollIntoView({ behavior: "smooth" })}>
+                        🛍 Order{o.order_number ? ` ${o.order_number.startsWith("#") ? "" : "#"}${o.order_number}` : ""} · {orderMoney(Number(o.total || 0), o.currency)}
+                      </button>
+                      <span className="li-chip">{CHANNELS[o.channel]?.label ?? "Store"}</span>
+                      {o.status !== "paid" && <span className={`li-order-st is-${o.status}`}>{ORDER_STATUS[o.status]}</span>}
+                      {o.lead_id && <span className="li-lead-tag">From a lead</span>}
+                    </div>
+                    <p className="li-feed-msg">{[o.name || o.email, o.items].filter(Boolean).join(" · ") || "Online store order"}</p>
+                  </div>
+                  <span className="note li-when">{now ? clock(o.ordered_at, now) : ""}</span>
+                </li>
               ))}
             </ul>
-          ) : <p className="note">Waiting for the first lead…</p>}
+          ) : <p className="note">Waiting for the first lead{watchOrders ? " or order" : ""}…</p>}
         </section>
       </div>
 

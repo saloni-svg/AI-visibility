@@ -48,7 +48,7 @@ export const PAGE_NAMES: Record<string, string> = {
 
 // Polling and read-only calls: not logged (they'd bury everything else).
 const SKIP = new Set(["stepAnalysis", "stepContentAgent", "siteIndexStep", "positionCheckStep", "siteAuditStep", "reviewsStep",
-  "trackingRunStep", "stepSeoPlan", "leadUpdates", "leadSpend", "pageFixForGroup", "trackingCheckDetail", "googleBusinessLocations", "listWindsorAccounts"]);
+  "trackingRunStep", "stepSeoPlan", "leadUpdates", "orderUpdates", "leadSpend", "pageFixForGroup", "trackingCheckDetail", "googleBusinessLocations", "listWindsorAccounts"]);
 
 const words = (name: string) => name.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()).trim();
 export const kindOf = (action: string): LogKind => (QUERIES[action] ? "query" : "activity");

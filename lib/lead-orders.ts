@@ -172,6 +172,15 @@ export async function clientOrders(me: Profile, id: string): Promise<LiOrder[] |
   return out;
 }
 
+// The newest few orders, for the Overview's Live feed (asked for every 10 seconds).
+export async function recentOrders(me: Profile, id: string, n = 10): Promise<LiOrder[]> {
+  await getLiClient(me, id);
+  const { data, error } = await db().from("li_orders").select("id, platform, order_number, name, email, total, currency, status, items, channel, source_label, campaign, lead_id, ordered_at, details")
+    .eq("li_client", id).order("ordered_at", { ascending: false }).limit(n);
+  if (error) return [];
+  return (data ?? []).map((o) => ({ ...(o as unknown as LiOrder), lead_since: null }));
+}
+
 // For the Sources card: this month's orders, the last one, and the store's name. Call after the
 // page has checked the person can see this client.
 export async function orderStats(id: string): Promise<{ ready: boolean; month: number; last: string | null; store: string | null; testOnly: boolean }> {

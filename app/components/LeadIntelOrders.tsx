@@ -17,7 +17,7 @@ export default function LeadIntelOrders({ orders }: { orders: LiOrder[] }) {
   if (!real.length) return null;
 
   return (
-    <section className="li-orders">
+    <section className="li-orders" id="li-orders">
       <div className="li-sec-head">
         <div><h2>Orders</h2><p className="note">From the online store (Sources › Online store). A buyer who was already a lead is matched by email or phone and that lead is marked won.</p></div>
       </div>
